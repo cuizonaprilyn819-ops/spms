@@ -99,6 +99,11 @@ return [
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'verify-full'),
             'sslrootcert' => env('DB_SSLROOTCERT') ?: null,
+            // Laravel prepares a fresh statement for each query. Send its SQL and bound
+            // parameters together to avoid a separate server-side prepare round trip.
+            'options' => extension_loaded('pdo_pgsql') ? [
+                (PHP_VERSION_ID >= 80400 ? \Pdo\Pgsql::ATTR_DISABLE_PREPARES : PDO::PGSQL_ATTR_DISABLE_PREPARES) => true,
+            ] : [],
         ],
 
         'sqlsrv' => [
