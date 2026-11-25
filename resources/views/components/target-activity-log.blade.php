@@ -2,7 +2,7 @@
 @if($activity !== null)
 <section class="mt-5 overflow-hidden rounded-lg border border-gray-200 bg-white p-6 shadow-sm" aria-labelledby="target-activity-heading">
     <h2 id="target-activity-heading" class="text-lg font-bold">Target Activity Log</h2>
-    <p class="mt-2 text-sm text-gray-500">Every MOV attachment appears here without waiting for the target to be marked complete. Marked completion is a separate activity. Updates every 15 seconds while the dashboard is visible.</p>
+    <p class="mt-2 text-sm text-gray-500">MOV attachments and target completions appear as separate activities.</p>
     <div class="mt-4 overflow-x-auto">
         <table class="min-w-full text-left text-sm">
             <thead><tr><th class="p-3">Date / Time</th><th class="p-3">Person</th><th class="p-3">Office</th><th class="p-3">Target</th><th class="p-3">Activity</th></tr></thead>

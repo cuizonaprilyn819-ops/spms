@@ -1,5 +1,13 @@
 <x-app-layout>
-    <p data-dashboard-refresh role="status" class="px-6 pt-4 text-xs text-gray-500">Updates every 15 seconds while visible. Last loaded: {{ now()->format('H:i:s') }}</p>
+    @if (PHP_SAPI === 'cli-server')
+        {{-- The Windows PHP development server handles one request at a time. --}}
+        <div class="px-6 pt-4 text-xs text-gray-500">
+            Last loaded: {{ now()->format('H:i:s') }}
+            <a href="{{ route('dashboard', request()->query(), absolute: false) }}" class="ml-2 underline">Refresh dashboard</a>
+        </div>
+    @else
+        <p data-dashboard-refresh role="status" class="px-6 pt-4 text-xs text-gray-500">Updates every 15 seconds while visible. Last loaded: {{ now()->format('H:i:s') }}</p>
+    @endif
     @php
         $user = Auth::user()->loadMissing(['office', 'roles']);
         $officeRoleLabel = ($user->office?->name ?? 'No Office Assigned').' - '.($user->roles->pluck('name')->join(', ') ?: 'No Role Assigned');
@@ -158,7 +166,7 @@
                     <section class="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="employee-progress-heading">
                         <div class="border-b border-slate-100 px-6 py-5">
                             <h2 id="employee-progress-heading" class="text-lg font-bold text-spms-ink">Employee Progress</h2>
-                            <p class="mt-1 text-sm text-slate-500">{{ Auth::user()->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head']) ? 'Target and MOV progress for employees in your office.' : 'Employee progress in your campus and on targets you assigned to offices.' }} Updates every 15 seconds while this page is visible.</p>
+                            <p class="mt-1 text-sm text-slate-500">{{ Auth::user()->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head']) ? 'Target and MOV progress for employees in your office.' : 'Employee progress in your campus and on targets you assigned to offices.' }}</p>
                         </div>
                         <div class="overflow-x-auto">
                             <table class="min-w-full divide-y divide-slate-100">
