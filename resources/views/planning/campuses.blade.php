@@ -4,8 +4,34 @@
 <section class="planning-card"><h2>Campus catalogue</h2><div class="flex flex-wrap gap-2">@foreach($campuses as $campus)<span class="spms-badge" data-tone="info">{{ $campus->name }} · {{ $campus->code }}</span>@endforeach</div>
 <form class="planning-form" method="post" action="{{ route('planning.campus-store') }}">@csrf<div class="grid gap-3 sm:grid-cols-3"><label>Campus name<input name="name" required maxlength="255"></label><label>Code<input name="code" required maxlength="50"></label><label>Imported campus reference (optional)<input name="legacy_reference" type="number" min="0"></label></div><button>Add campus</button></form></section>
 <details class="planning-card"><summary>Create a university or campus office</summary><form class="planning-form" method="post" action="{{ route('planning.campus-office') }}">@csrf<label>Office name<input name="name" required></label><label>Code<input name="code" required></label>@include('planning.campus-choice')<button>Create office</button></form></details>
-<details class="planning-card"><summary>Classify existing offices</summary><p class="text-sm text-slate-600">Imported identifiers remain unchanged. Branches with existing commitments cannot be reclassified.</p>
-@foreach($offices as $office)<form class="planning-form border-b pb-4" method="post" action="{{ route('planning.campus-classify',$office) }}">@csrf<h3>{{ $office->name }} <span class="spms-badge">{{ $office->organization_scope }}</span></h3>@include('planning.campus-choice',['selectedOffice'=>$office])<button>Save classification</button></form>@endforeach</details>
+<details class="planning-card" x-data="{
+    search: '',
+    matches(office) {
+        return office.dataset.officeSearch.toLowerCase().includes(this.search.trim().toLowerCase());
+    },
+    get hasMatches() {
+        return Array.from(this.$refs.officeList.children).some(office => this.matches(office));
+    }
+}">
+    <summary>Classify existing offices</summary>
+    <p class="text-sm text-slate-600">Imported identifiers remain unchanged. Branches with existing commitments cannot be reclassified.</p>
+    <div class="planning-form" x-cloak>
+        <label for="classify-office-search">Search offices</label>
+        <input id="classify-office-search" type="search" x-model="search" placeholder="Search by office name or code" aria-controls="classify-office-results">
+    </div>
+    <p class="mt-4 text-sm text-slate-600" role="status" x-show="search.trim() && !hasMatches" x-cloak>No offices match your search.</p>
+    <div id="classify-office-results" x-ref="officeList">
+        @foreach($offices as $office)
+            <form class="planning-form border-b pb-4" method="post" action="{{ route('planning.campus-classify', $office) }}"
+                data-office-search="{{ $office->name }} {{ $office->code }}" x-show="matches($el)">
+                @csrf
+                <h3>{{ $office->name }} <span class="spms-badge">{{ $office->organization_scope }}</span></h3>
+                @include('planning.campus-choice', ['selectedOffice' => $office])
+                <button>Save classification</button>
+            </form>
+        @endforeach
+    </div>
+</details>
 <section class="planning-card"><h2>Planning Officer assignments</h2><p class="text-sm text-slate-600">Access grants supplement the existing Planning Officer role. Central grants cover the university; campus grants cover the selected campus.</p>
 @foreach($grants as $grant)<div class="flex flex-wrap items-center justify-between gap-3 border-b py-3"><p>{{ $grant->user->name }} · <span class="spms-badge" data-tone="primary">{{ $grant->campus?->name ?? 'Central university' }}</span></p><form method="post" action="{{ route('planning.grant-revoke',$grant) }}">@csrf @method('DELETE')<button class="spms-button spms-button-danger">Revoke scope</button></form></div>@endforeach
 <form class="planning-form" method="post" action="{{ route('planning.grant') }}">@csrf<label>Planning Officer<select name="user_id" required>@foreach($people->filter(fn($p)=>$p->hasRole('Planning Officer')) as $person)<option value="{{ $person->id }}">{{ $person->name }}</option>@endforeach</select></label><label>Access scope<select name="scope"><option value="campus">Selected campus</option><option value="central">Central university</option></select></label><label>Campus (leave blank for central)<select name="campus_id"><option value="">Central university</option>@foreach($campuses as $campus)<option value="{{ $campus->id }}">{{ $campus->name }}</option>@endforeach</select></label><label>Assignment basis<textarea name="reason" required maxlength="1000"></textarea></label><button>Save planning scope</button></form></section>
