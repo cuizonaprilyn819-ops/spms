@@ -29,19 +29,25 @@ class TargetActivityLog
             ->whereNotNull('events.completed_at')
             ->selectRaw("events.id as event_id, targets.id as target_id, targets.title as target_title, actors.name as actor, offices.name as office, events.completed_at as occurred_at, 'Marked complete' as action, targets.unit_of_measure as detail");
 
+        $administrator = $viewer->hasRole('Administrator');
+        $canSeeAllActivity = $administrator || $viewer->hasRole('Planning Officer');
+        $director = $viewer->hasRole('Campus Director');
+        $accessibleOfficeIds = $administrator ? [] : app(PlanningOrganization::class)->accessibleOfficeIds($viewer);
+        $managedOfficeIds = $canSeeAllActivity || $director ? [] : app(TargetHierarchy::class)->managedOfficeIds($viewer);
+
         foreach ([$uploads, $completions] as $query) {
-            if (! $viewer->hasRole('Administrator')) {
+            if (! $administrator) {
                 $query->whereIn('targets.id', OfficeTarget::select('id'));
                 $query->where(fn ($q) => $q->whereNull('targets.performance_target_id')->orWhereNull('offices.id')
-                    ->orWhereIn('offices.id', app(PlanningOrganization::class)->accessibleOfficeIds($viewer)));
+                    ->orWhereIn('offices.id', $accessibleOfficeIds));
             }
-            if ($viewer->hasAnyRole(['Administrator', 'Planning Officer'])) {
+            if ($canSeeAllActivity) {
                 continue;
             }
-            if ($viewer->hasRole('Campus Director')) {
+            if ($director) {
                 $query->where('targets.created_by', $viewer->id);
             } else {
-                $query->whereIn('offices.id', app(TargetHierarchy::class)->managedOfficeIds($viewer))
+                $query->whereIn('offices.id', $managedOfficeIds)
                     ->whereExists(fn ($q) => $q->selectRaw('1')->from('office_target_office as assigned_office')
                         ->whereColumn('assigned_office.office_target_id', 'targets.id')
                         ->whereColumn('assigned_office.office_id', 'offices.id'));

@@ -153,16 +153,14 @@ class DashboardController extends Controller
             }
         });
 
-        $targetIds = $targetQuery->pluck('id');
-        $progressByTarget = Accomplishment::query()
-            ->whereIn('performance_target_id', $targetIds)
-            ->selectRaw('performance_target_id, MAX(completion_percentage) as progress')
-            ->groupBy('performance_target_id')
-            ->pluck('progress', 'performance_target_id');
+        $progressByTarget = $targetQuery->select('performance_targets.id')
+            ->selectSub(Accomplishment::query()->selectRaw('MAX(completion_percentage)')
+                ->whereColumn('performance_target_id', 'performance_targets.id'), 'progress')
+            ->toBase()->get()->pluck('progress', 'id');
 
         $completed = $progressByTarget->filter(fn ($progress) => (float) $progress >= 100)->count();
         $inProgress = $progressByTarget->filter(fn ($progress) => (float) $progress > 0 && (float) $progress < 100)->count();
-        $notStarted = max(0, $targetIds->count() - $completed - $inProgress);
+        $notStarted = max(0, $progressByTarget->count() - $completed - $inProgress);
 
         $managedOffices = app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user);
         $officeTargets = OfficeTarget::whereNull('performance_target_id');
@@ -176,8 +174,7 @@ class DashboardController extends Controller
         } else {
             $officeTargets->whereHas('assignedEmployees', fn ($q) => $q->whereKey($user->id));
         }
-        $officeTargetIds = $officeTargets->pluck('id');
-        $movQuery = TargetMov::whereIn('office_target_id', $officeTargetIds);
+        $movQuery = TargetMov::whereIn('office_target_id', (clone $officeTargets)->select('id'));
         if (count($managedOffices) > 0) {
             $movQuery->where(function ($query) use ($user, $managedOffices) {
                 $query->whereIn('office_id', $managedOffices);
@@ -186,14 +183,19 @@ class DashboardController extends Controller
         } elseif (! $user->hasRole('Campus Director')) {
             $movQuery->where('user_id', $user->id);
         }
+        $totals = DB::query()
+            ->selectSub($officeTargets->selectRaw('COUNT(*)'), 'office_targets')
+            ->selectSub(Accomplishment::where('submitted_by', $user->id)->selectRaw('COUNT(*)'), 'accomplishments')
+            ->selectSub(DB::query()->fromSub($movQuery->select('office_target_id', 'user_id')->distinct(), 'submissions')
+                ->selectRaw('COUNT(*)'), 'mov_submissions')
+            ->first();
         $completed += $officeProgress->filter(fn ($row) => $row['percent'] !== null && $row['percent'] >= 100)->count();
         $inProgress += $officeProgress->filter(fn ($row) => $row['percent'] !== null && $row['percent'] > 0 && $row['percent'] < 100)->count();
         $notStarted += $officeProgress->filter(fn ($row) => $row['percent'] === null || $row['percent'] <= 0)->count();
 
         return [
-            'assignedTargets' => $targetIds->count() + $officeTargetIds->count(),
-            'submittedAccomplishments' => Accomplishment::where('submitted_by', $user->id)->count()
-                + DB::query()->fromSub((clone $movQuery)->select('office_target_id', 'user_id')->distinct(), 'submissions')->count(),
+            'assignedTargets' => $progressByTarget->count() + (int) $totals->office_targets,
+            'submittedAccomplishments' => (int) $totals->accomplishments + (int) $totals->mov_submissions,
             'accomplishedTargets' => $completed,
             'progress' => [
                 'Completed' => $completed,
