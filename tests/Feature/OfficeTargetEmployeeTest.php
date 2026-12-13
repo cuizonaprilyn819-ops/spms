@@ -55,7 +55,18 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($report));
         $this->patch($ratingUrl, $rating)->assertForbidden();
         $this->actingAs($otherHead)->patch($ratingUrl, $rating)->assertForbidden();
-        $this->actingAs($head)->get(route('ipcrs.show', $report))->assertOk()->assertSee('Save rating');
+        $ratingLink = route('ipcrs.show', $report).'#ipcr-rating';
+        $this->get(route('office-targets.show', $target))->assertOk()->assertDontSee($ratingLink);
+        $report->update(['status' => 'draft']);
+        $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('The Planning Officer approved the MOV for this target.')
+            ->assertSee('Rate it')->assertSee('Waiting for the employee to submit the IPCR.')
+            ->assertDontSee($ratingLink);
+        $this->actingAs($employee)->patch(route('report-workflow.submit', ['ipcr', $report]))
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('Rate it')->assertSee($ratingLink);
+        $this->get(route('ipcrs.show', $report))->assertOk()->assertSee('Save rating')->assertSee('id="ipcr-rating"', false);
         $this->patch($ratingUrl, $rating)->assertSessionHasNoErrors()->assertRedirect();
         $this->assertEquals(4, $report->fresh()->average_rating);
         $this->assertEquals($head->id, $report->fresh()->approved_by);

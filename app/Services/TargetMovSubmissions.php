@@ -20,7 +20,7 @@ class TargetMovSubmissions
 
         // Keep the newest file as the batch's pagination key. Files without a batch
         // ID were uploaded independently and retain their own review records.
-        $submissions = (clone $visible)->with('employee:id,name')
+        $submissions = (clone $visible)->with('employee:id,name,office_id')
             ->whereNotExists(fn (Builder $newer) => $newer->from('target_movs as newer')
                 ->whereColumn('newer.office_target_id', 'target_movs.office_target_id')
                 ->whereColumn('newer.user_id', 'target_movs.user_id')

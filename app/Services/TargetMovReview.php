@@ -63,7 +63,12 @@ class TargetMovReview
         $officeId = $report->employee?->office_id;
         $file = $officeId ? $this->latest($report->office_target_id, $report->employee_id, $officeId) : null;
 
-        if ($file?->planningReview?->action !== self::APPROVED
+        return $file && $this->approvalMatches($file, $raterId);
+    }
+
+    public function approvalMatches(TargetMov $file, ?int $raterId = null): bool
+    {
+        if ($file->planningReview?->action !== self::APPROVED
             || ($raterId !== null && (int) $file->planningReview->actor_id === $raterId)
             || ! $this->filesAvailable($file)) {
             return false;

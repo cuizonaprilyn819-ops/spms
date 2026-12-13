@@ -64,7 +64,7 @@
         <p class="mt-4 text-sm text-amber-800">Waiting for the Planning Officer to approve the latest MOV before you can rate it.</p>
     @endif
     @if($requiresMovReview ? ($reviewable && $approvedMov) : $canReview)
-        <form method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')
+        <form @if($requiresMovReview) id="ipcr-rating" @endif method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')
             @if($type === 'ipcr' && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at))
                 <fieldset class="space-y-4">
                     <legend class="text-base font-bold text-spms-ink">Reviewer ratings <span class="text-sm font-normal text-gray-500">(0–5)</span></legend>

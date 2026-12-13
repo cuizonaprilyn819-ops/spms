@@ -59,13 +59,19 @@
     @endif
     @endif
     @endif
-    @php($submissions = app(\App\Services\TargetMovSubmissions::class)->forTarget($target, $user, $isDirector, $canReview, $reviewOffices))
+    @php
+        $submissions = app(\App\Services\TargetMovSubmissions::class)->forTarget($target, $user, $isDirector, $canReview, $reviewOffices);
+        $headSubmissions = $requiresMovReview ? $submissions->getCollection()->filter(fn ($item) => $item['latest']
+            && $movReview->isResponsibleHead($user, $target->offices->find($item['file']->office_id), (int) $item['file']->user_id)) : collect();
+        $headApproved = $headSubmissions->filter(fn ($item) => $item['review']->planningReview?->action === \App\Services\TargetMovReview::APPROVED);
+        $reportsToRate = $headApproved->isEmpty() ? collect() : \App\Models\Ipcr::where('office_target_id', $target->id)
+            ->whereIn('employee_id', $headApproved->pluck('file.user_id'))->get()->keyBy('employee_id');
+    @endphp
     <div class="mt-5 space-y-4">
-        @forelse($submissions as $submission)
+        @forelse($submissions as $index => $submission)
             @php($mov = $submission['file'])
             @php($reviewOffice = $target->offices->find($mov->office_id))
-            @if($requiresMovReview && $submission['latest'] && $movReview->isResponsibleHead($user, $reviewOffice, (int) $mov->user_id)
-                && $submission['review']->planningReview?->action !== \App\Services\TargetMovReview::APPROVED)
+            @if($headSubmissions->has($index) && !$headApproved->has($index))
                 <p class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
                     {{ $mov->employee->name }} · Waiting for the Planning Officer to approve the latest MOV before you can rate it.
                 </p>
@@ -84,7 +90,8 @@
                 @endforeach
                 @if($requiresMovReview)
                     <x-target-mov-planning-review :file="$submission['review']" :latest="$submission['latest']"
-                        :can-decide="$reviewOffice && $movReview->canDecide($user, $mov, $reviewOffice)" />
+                        :can-decide="$reviewOffice && $movReview->canDecide($user, $mov, $reviewOffice)"
+                        :show-rating="$headApproved->has($index)" :report="$reportsToRate->get($mov->user_id)" />
                 @endif
                 @if($requiresMovReview && $submission['review']->planningReview)
                     <details class="mt-4">
