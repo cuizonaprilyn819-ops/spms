@@ -6,8 +6,8 @@
     $canReview = $reviewable && Auth::user()->hasAnyRole(['Administrator', 'Planning Officer', 'HR Head', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']) && (int) $report->prepared_by !== (int) Auth::id() && (int) $report->employee_id !== (int) Auth::id();
     $movReview = app(\App\Services\TargetMovReview::class);
     $requiresMovReview = $report instanceof \App\Models\Ipcr && $movReview->required($report->officeTarget);
-    $canRate = $requiresMovReview && $reviewable && $movReview->canRate(Auth::user(), $report);
-    $approvedMov = $canRate && $movReview->approvedEvidence($report, Auth::id());
+    $responsibleHead = $requiresMovReview && !$report->isApproved() && $movReview->canRate(Auth::user(), $report);
+    $approvedMov = $responsibleHead && $movReview->approvedEvidence($report, Auth::id());
 @endphp
 @if(($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))
 <section class="mb-4 space-y-3 rounded-lg border bg-white p-4 text-sm">
@@ -60,10 +60,10 @@
         </form>
     </details>
     @endif
-    @if($canRate && !$approvedMov)
-        <p class="mt-4 text-sm text-amber-800">Waiting for the Planning Officer to approve the latest MOV.</p>
+    @if($responsibleHead && !$approvedMov)
+        <p class="mt-4 text-sm text-amber-800">Waiting for the Planning Officer to approve the latest MOV before you can rate it.</p>
     @endif
-    @if($requiresMovReview ? $approvedMov : $canReview)
+    @if($requiresMovReview ? ($reviewable && $approvedMov) : $canReview)
         <form method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')
             @if($type === 'ipcr' && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at))
                 <fieldset class="space-y-4">

@@ -63,6 +63,14 @@
     <div class="mt-5 space-y-4">
         @forelse($submissions as $submission)
             @php($mov = $submission['file'])
+            @php($reviewOffice = $target->offices->find($mov->office_id))
+            @if($requiresMovReview && $submission['latest'] && $movReview->isResponsibleHead($user, $reviewOffice, (int) $mov->user_id)
+                && $submission['review']->planningReview?->action !== \App\Services\TargetMovReview::APPROVED)
+                <p class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                    {{ $mov->employee->name }} · Waiting for the Planning Officer to approve the latest MOV before you can rate it.
+                </p>
+                @continue
+            @endif
             <details class="rounded-lg border border-gray-200 p-4" @if($submission['latest']) open @endif>
                 <summary class="cursor-pointer text-sm font-semibold text-spms-ink">
                     {{ $submission['latest'] ? 'Latest submission' : 'Earlier submission' }}
@@ -75,7 +83,6 @@
                     <x-mov-preview :mov="$file" />
                 @endforeach
                 @if($requiresMovReview)
-                    @php($reviewOffice = $target->offices->find($mov->office_id))
                     <x-target-mov-planning-review :file="$submission['review']" :latest="$submission['latest']"
                         :can-decide="$reviewOffice && $movReview->canDecide($user, $mov, $reviewOffice)" />
                 @endif

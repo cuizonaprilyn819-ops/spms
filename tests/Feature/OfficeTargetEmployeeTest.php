@@ -33,7 +33,10 @@ class OfficeTargetEmployeeTest extends TestCase
         $ratingUrl = route('report-workflow.approve', ['ipcr', $report]);
         $reviewUrl = route('target-movs.review', $old);
 
-        $this->actingAs($head)->get(route('ipcrs.show', $report))->assertOk()
+        $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('Waiting for the Planning Officer to approve the latest MOV before you can rate it.')
+            ->assertDontSee('Evidence review')->assertDontSee('Approve MOV');
+        $this->get(route('ipcrs.show', $report))->assertOk()
             ->assertSee('Waiting for the Planning Officer')->assertDontSee('Save rating');
         $this->patch($ratingUrl, $rating)->assertUnprocessable();
         $this->patch($reviewUrl, ['decision' => 'approved'])->assertForbidden();

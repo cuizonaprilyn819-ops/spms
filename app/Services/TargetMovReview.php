@@ -38,7 +38,7 @@ class TargetMovReview
             && $this->isResponsibleHead($reviewer, $report->employee?->office, (int) $report->employee_id);
     }
 
-    private function isResponsibleHead(User $reviewer, ?Office $office, int $employeeId): bool
+    public function isResponsibleHead(User $reviewer, ?Office $office, int $employeeId): bool
     {
         if ($office && (int) $office->head_id === $employeeId) {
             $office = $office->parentOffice;
