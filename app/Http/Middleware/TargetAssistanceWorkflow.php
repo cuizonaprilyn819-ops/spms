@@ -2,11 +2,13 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Ipcr;
 use App\Models\OfficeTarget;
 use App\Models\TargetAssistance;
 use App\Models\WorkflowAudit;
 use App\Services\AssistanceForms;
 use App\Services\TargetConflictReview;
+use App\Services\TargetMovReview;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -41,11 +43,14 @@ class TargetAssistanceWorkflow
             }
         }
         $name = preg_replace('/^api\./', '', $r->route()?->getName() ?? '');
+        $savingMovRating = false;
         if ($name === 'report-workflow.approve' || preg_match('/^(opcrs|dpcrs|upcrs|ipcrs)\.approve$/', $name)) {
             $type = $r->route('type') ?? rtrim(explode('.', $name)[0], 's');
             $id = $r->route('report') ?? $r->route($type);
             $model = $id instanceof Model ? $id : $forms->subjects->resolve($type, (int) $id);
-            if ($model->status !== 'approved') {
+            $savingMovRating = $name === 'report-workflow.approve' && $model instanceof Ipcr
+                && app(TargetMovReview::class)->required($model->officeTarget);
+            if (! $savingMovRating && $model->status !== 'approved') {
                 app(TargetConflictReview::class)->assertApproval($model, $r->user());
             }
         }
@@ -56,6 +61,9 @@ class TargetAssistanceWorkflow
         foreach ($accepted as $a) {
             $a->update(['accepted_at' => now()]);
             WorkflowAudit::record($a, 'AI wording accepted and saved', ['text' => $a->original], ['text' => $a->suggestion, 'subject_kind' => $a->subject_kind, 'subject_id' => $a->subject_id, 'field' => $a->field]);
+        }
+        if ($savingMovRating) {
+            return $response;
         }
         $subject = null;
         try {

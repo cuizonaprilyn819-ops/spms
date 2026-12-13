@@ -86,7 +86,12 @@ class OfficeTargetEmployeeTest extends TestCase
         \Illuminate\Support\Facades\Http::assertSent(fn ($request) => str_starts_with($request['input'], "Return the suggested ratings as JSON.\n")
             && $request['text']['format']['strict'] === true);
         $this->assertNull($report->fresh()->average_rating);
+        config(['spms.target_assistance.enabled' => true]);
+        \Illuminate\Support\Facades\Queue::fake();
+        $scan = app(\App\Services\TargetConflictReview::class)->scan($report, $employee, ai: true, publish: true);
+        $this->assertSame('pending', $scan->status);
         $this->patch($ratingUrl, $rating)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame('pending', $scan->fresh()->status);
         $this->assertEquals(4, $report->fresh()->average_rating);
         $this->assertEquals(5, $report->fresh()->quality_rating);
         $this->assertEquals(3, $report->fresh()->timeliness_rating);
