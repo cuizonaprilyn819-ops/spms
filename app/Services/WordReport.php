@@ -8,6 +8,18 @@ class WordReport
 
     public function generate(array $report): string
     {
+        $ipcr = $report['type'] === 'ipcr';
+        $body = $ipcr ? app(IpcrWordLayout::class)->body($report['forms']) : $this->genericBody($report);
+        $width = $ipcr ? 20160 : 15840;
+        $document = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            .'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$body
+            .'<w:sectPr><w:pgSz w:w="'.$width.'" w:h="12240" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360"/></w:sectPr></w:body></w:document>';
+
+        return $this->documentPackage($document);
+    }
+
+    private function genericBody(array $report): string
+    {
         $body = $this->paragraph($report['title'], 'Title');
         $body .= $this->paragraph('Generated '.$report['generatedAt']->format('F d, Y h:i A'));
         foreach ($report['forms'] as $index => $form) {
@@ -28,9 +40,11 @@ class WordReport
             $body .= $this->table($report['formHeaders'], $form['rows']);
         }
         if (! $report['forms']) $body .= $this->paragraph('No form records available.');
-        $document = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            .'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$body
-            .'<w:sectPr><w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360"/></w:sectPr></w:body></w:document>';
+        return $body;
+    }
+
+    private function documentPackage(string $document): string
+    {
         return $this->package([
             '[Content_Types].xml' => '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
             '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',

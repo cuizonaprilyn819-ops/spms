@@ -2,6 +2,8 @@
 
 IPCR PDF downloads use the same legal-landscape layout for preview and approved exports, based on the supplied `IPCR(format).pdf`. The template uses installed Arial on Windows and Helvetica when Arial is unavailable.
 
+IPCR Word downloads use editable legal-landscape tables and Arial, using the same reference layout and report data. Longer entries can expand rows or continue to additional pages.
+
 The template follows the reference's commitment statement, signature blocks, rating scale, target columns, empty target slots, rating summary, development comments, legend and blank page before the MOV inventory. Longer data and additional target rows can extend the tables to more pages.
 
 - Employee identity and position come from the report employee, including when another person prepared it.

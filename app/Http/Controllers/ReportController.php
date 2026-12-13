@@ -193,7 +193,7 @@ class ReportController extends Controller
 
     private function wordDownload(string $type, ?int $finishedId = null): Response
     {
-        $report = $this->reportData($type, true, $finishedId);
+        $report = $this->reportData($type, true, $finishedId, $type === 'ipcr');
         return response(app(\App\Services\WordReport::class)->generate($report), 200, [
             'Content-Type' => \App\Services\WordReport::MIME,
             'Content-Disposition' => 'attachment; filename="'.$this->filename($type, 'docx', $finishedId).'"',

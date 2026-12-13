@@ -49,7 +49,9 @@ class WordReportExportTest extends TestCase
             $this->assertStringContainsString('<w:tblHeader/>', $xml);
             if ($type === 'ipcr') {
                 $this->assertStringContainsString('Maintenance &lt;review&gt; &amp; café', $xml);
-                $this->assertStringContainsString('Editable report &amp; review', $xml);
+                $this->assertStringContainsString('w:w="20160" w:h="12240" w:orient="landscape"', $xml);
+                $this->assertStringContainsString('Comments and Recommendation for Development Purposes', $xml);
+                $this->assertStringNotContainsString('>IPCR Report<', $xml);
             }
         }
         $this->assertSame(4, ReportGeneration::where('format', 'word')->count());
@@ -59,14 +61,17 @@ class WordReportExportTest extends TestCase
     {
         $this->seed(RoleSeeder::class);
         $employee = User::factory()->create()->assignRole('Employee');
-        $own = Ipcr::factoryLike()->create(['employee' => $employee, 'title' => 'My editable report', 'status' => 'approved']);
-        $other = Ipcr::factoryLike()->create(['upcr' => $own->upcr, 'title' => 'Private other report', 'status' => 'approved']);
+        $own = Ipcr::factoryLike()->create(['employee' => $employee, 'success_indicators' => 'My editable indicator', 'status' => 'approved']);
+        $other = Ipcr::factoryLike()->create(['upcr' => $own->upcr, 'success_indicators' => 'Private other indicator', 'status' => 'approved']);
         $draftUpcr = \App\Models\Upcr::factoryLike()->create(['dpcr' => $own->upcr->dpcr]);
         $draft = Ipcr::factoryLike()->create(['upcr' => $draftUpcr, 'employee' => $employee, 'title' => 'My draft']);
         $xml = $this->documentXml($this->actingAs($employee)->get(route('reports.word', 'ipcr'))->assertOk()->getContent());
-        $this->assertStringContainsString('My editable report', $xml);
-        $this->assertStringNotContainsString('Private other report', $xml);
-        $this->get(route('reports.finished.word', ['ipcr', $own->id]))->assertOk();
+        $this->assertStringContainsString('My editable indicator', $xml);
+        $this->assertStringNotContainsString('Private other indicator', $xml);
+        $final = $this->get(route('reports.finished.word', ['ipcr', $own->id]))->assertOk();
+        $finalXml = $this->documentXml($final->getContent());
+        $this->assertStringContainsString('w:w="20160" w:h="12240" w:orient="landscape"', $finalXml);
+        $this->assertStringContainsString('MEANS OF VERIFICATION (MOV)', $finalXml);
         $entry = ReportGeneration::latest('id')->first();
         $this->assertSame('word', $entry->format);
         $this->assertSame([$own->id], $entry->record_ids);
