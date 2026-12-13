@@ -2,7 +2,8 @@ param(
     [ValidateRange(1024, 65535)]
     [int]$Port = 8891,
     [string]$PhpPath,
-    [switch]$NoMovWorker
+    [switch]$NoMovWorker,
+    [switch]$MovWorkerOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -96,6 +97,18 @@ if ($connectionSettings['DB_CONNECTION'] -eq 'pgsql' -and
 
 $env:APP_ENV = 'local'
 $env:APP_URL = "http://127.0.0.1:$Port"
+$portProbe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
+try {
+    $portProbe.ExclusiveAddressUse = $true
+    $portProbe.Start()
+} catch [System.Net.Sockets.SocketException] {
+    if ($_.Exception.SocketErrorCode -eq [System.Net.Sockets.SocketError]::AddressAlreadyInUse) {
+        throw "Port $Port is already in use. Stop the existing local server before restarting SPMS, or choose another port with -Port."
+    }
+    throw
+} finally {
+    $portProbe.Stop()
+}
 $publicPath = Join-Path $repoPath 'public'
 $routerPath = Join-Path $repoPath 'scripts/local-router.php'
 $movWorker = $null
@@ -103,10 +116,11 @@ $serverProcess = $null
 $relayProcess = $null
 $logDirectory = Join-Path $repoPath 'storage/logs'
 $artisanPath = '"' + (Join-Path $repoPath 'artisan') + '"'
-$workerArgs = @($phpOptions) + @('-d', 'max_execution_time=0', $artisanPath, 'queue:work', 'mov-processing', '--queue=mov-processing,target-assistance', '--sleep=2', '--tries=1', '--timeout=600', '--memory=384')
+$queues = if ($MovWorkerOnly) { 'mov-processing' } else { 'mov-processing,target-assistance' }
+$workerArgs = @($phpOptions) + @('-d', 'max_execution_time=0', $artisanPath, 'queue:work', 'mov-processing', "--queue=$queues", '--sleep=2', '--tries=1', '--timeout=600', '--memory=384')
 function Start-SpmsMovWorker {
     $process = Start-Process -FilePath $phpExecutable -ArgumentList $workerArgs -WorkingDirectory $repoPath -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDirectory "mov-worker-$Port.log") -RedirectStandardError (Join-Path $logDirectory "mov-worker-$Port-error.log") -PassThru
-    Write-Host "MOV and target conflict background worker started (PID $($process.Id))."
+    Write-Host "Background worker started for $queues (PID $($process.Id))."
     return $process
 }
 Push-Location $publicPath
