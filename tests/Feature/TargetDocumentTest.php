@@ -129,17 +129,30 @@ class TargetDocumentTest extends TestCase
         $supervisor->assignRole('Supervisor');
         $cycle = EvaluationCycle::create(['year' => 2026, 'semester' => EvaluationCycle::SECOND_SEMESTER, 'status' => EvaluationCycle::STATUS_OPEN]);
         $proposal = ['program' => 'Reporting', 'program_outcome' => 'Timely institutional reports', 'title' => 'Reports', 'success_indicator' => 'Four submitted reports', 'target_value' => 4, 'unit_of_measure' => 'reports', 'weight' => 20, 'weight_reason' => 'Source weight', 'deadline' => '2026-12-31', 'source_excerpt' => 'Submit four reports.', 'cd_only' => false, 'classification_reason' => 'Office reporting', 'suggested_offices' => [['office_id' => $office->id, 'reason' => 'Reporting responsibility', 'allocation_percentage' => 100, 'allocated_target_value' => 4]]];
+        $proposal = [...$proposal, 'program' => null, 'program_outcome' => null, 'goal_hierarchy' => [
+            'category' => 'CORE FUNCTIONS', 'category_weight' => 75, 'goal_title' => 'AS PROGRAM CHAIRPERSON (BSIT)',
+            'goal_weight' => 35, 'objective' => 'Review academic requirements',
+        ]];
+        $facultyTarget = [...$proposal, 'title' => 'Faculty reports', 'success_indicator' => 'Submit one faculty report',
+            'goal_hierarchy' => [...$proposal['goal_hierarchy'], 'goal_title' => 'AS PLAIN FACULTY', 'goal_weight' => 30]];
         $response = fn ($data) => ['status' => 'completed', 'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode($data)]]]]];
-        Http::fakeSequence()->push($response(['summary' => 'Reporting targets', 'warnings' => '', 'targets' => [$proposal, $proposal, [...$proposal, 'cd_only' => true]]]))
+        Http::fakeSequence()->push($response(['summary' => 'Reporting targets', 'warnings' => '', 'targets' => [$proposal, $proposal, $facultyTarget, [...$proposal, 'cd_only' => true]]]))
             ->push($response(['briefings' => [['office_id' => $office->id, 'wording' => 'Prepare four office reports.', 'summary' => 'Office reporting', 'recommendation' => 'delegate', 'reason' => 'Delegate if staff capacity permits.']]]));
         $this->actingAs($planner)->post(route('target-documents.store'), ['evaluation_cycle_id' => $cycle->id, 'file' => UploadedFile::fake()->create('main-campus.pdf', 10, 'application/pdf')])->assertSessionHasNoErrors()->assertRedirect();
         $document = TargetDocument::sole();
         $storage->assertExists($document->path);
         $this->post(route('target-documents.analyze', $document))->assertRedirect();
         $this->assertSame('review', $document->fresh()->status);
-        $this->get(route('target-documents.show', $document))->assertOk();
-        $this->assertSame(2, $document->drafts()->count());
+        $page = $this->get(route('target-documents.show', $document))->assertOk()
+            ->assertSeeInOrder(['CORE FUNCTIONS (75%)', 'AS PROGRAM CHAIRPERSON (BSIT) (35%)', 'Review academic requirements', 'Four submitted reports', 'AS PLAIN FACULTY (30%)', 'Review academic requirements', 'Submit one faculty report']);
+        $html = new \DOMDocument;
+        @$html->loadHTML($page->getContent());
+        $xpath = new \DOMXPath($html);
+        $this->assertSame(1, $xpath->query('//details[summary[contains(., "CORE FUNCTIONS")]]/details[summary[contains(., "AS PLAIN FACULTY")]]/details[summary[contains(., "Review academic requirements")]]/article')->length);
+        $this->assertDatabaseCount('office_targets', 0);
+        $this->assertSame(3, $document->drafts()->count());
         $draft = $document->drafts()->first();
+        $this->assertSame($proposal['goal_hierarchy'], $draft->proposal['goal_hierarchy']);
         $this->get(route('target-drafts.review', $draft))->assertOk()
             ->assertViewHas('offices', fn ($offices) => $offices->modelKeys() === [$office->id]);
         $cdOnly = $document->drafts()->latest('id')->first();

@@ -10,6 +10,7 @@
 <section class="planning-card">
     @unless($draft->document->isManual())<p class="text-sm text-slate-600">Review extracted OPCR target</p>@endunless
     <h2>{{ $draft->proposal['title'] }}</h2>
+    <x-document-goal-path :proposal="$draft->proposal" />
     @if($draft->proposal['source_excerpt'])<blockquote>{{ $draft->proposal['source_excerpt'] }}</blockquote>@endif
     @if($draft->performance_target_id)
         <p>Already added to an OPCR draft as target #{{ $draft->performance_target_id }}.</p>

@@ -214,7 +214,7 @@ class TargetDocumentController extends Controller
                 foreach ($result['mappings'] as $mapping) {
                     $draft = TargetDocumentDraft::whereKey($drafts[$mapping['target_index']]->id)->lockForUpdate()->firstOrFail();
                     $before[$draft->id] = $draft->proposal;
-                    $draft->update(['proposal' => [...$draft->proposal, 'program' => $mapping['program'], 'program_outcome' => $mapping['program_outcome']]]);
+                    $draft->update(['proposal' => [...$draft->proposal, ...\Illuminate\Support\Arr::only($mapping, ['program', 'program_outcome', 'goal_hierarchy'])]]);
                     $after[$draft->id] = $draft->proposal;
                 }
                 WorkflowAudit::record($locked, 'Source program and outcome hierarchy re-read', $before, ['drafts' => $after, 'warnings' => $result['warnings']]);

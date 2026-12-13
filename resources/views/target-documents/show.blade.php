@@ -41,7 +41,7 @@
                 </form>
                 <form method="POST" action="{{ route('target-documents.hierarchy', $document) }}" class="mt-5" x-data="{ busy: false }" @submit="busy = true">
                     @csrf
-                    <button type="submit" :disabled="busy" class="rounded-lg border border-blue-300 px-4 py-2 text-sm font-semibold text-spms-navy disabled:opacity-50" x-text="busy ? 'Re-reading source table…' : 'Re-read programs and outcomes'">Re-read programs and outcomes</button>
+                    <button type="submit" :disabled="busy" class="rounded-lg border border-blue-300 px-4 py-2 text-sm font-semibold text-spms-navy disabled:opacity-50" x-text="busy ? 'Re-reading source table…' : 'Re-read goal hierarchy'">Re-read goal hierarchy</button>
                     <p class="mt-2 text-xs text-gray-600">Rechecks the source table and merged cells. Existing targets and assignments are kept. Blank or unreadable source cells will be flagged.</p>
                 </form>
                 @endif
@@ -51,18 +51,38 @@
             @endif
         </section>
         @if($document->drafts->isNotEmpty())<x-target-weight-summary :document="$document" />@endif
-        @foreach($document->drafts->groupBy(fn ($d) => $d->proposal['program'] ?? 'Program not identified — check source') as $program => $programDrafts)
-        <details class="rounded-xl border bg-white p-6"><summary class="cursor-pointer text-lg font-bold">{{ $program }}</summary>
-            @foreach($programDrafts->groupBy(fn ($d) => $d->proposal['program_outcome'] ?? 'Outcome not identified — check source') as $outcome => $outcomeDrafts)
-            <details class="mt-4 rounded-lg border p-4"><summary class="cursor-pointer font-semibold">{{ $outcome }}</summary>
-                @foreach($outcomeDrafts as $draft)
+        @php
+            $weightedHeading = function ($label, $weight, $fallback) {
+                $label = trim($label ?? '');
+                if ($label === '') return $fallback;
+                return $weight === null ? $label : $label.' ('.rtrim(rtrim(number_format($weight, 2, '.', ''), '0'), '.').'%)';
+            };
+            $goals = $document->drafts->groupBy(fn ($draft) => $weightedHeading(
+                $draft->proposal['goal_hierarchy']['category'] ?? null,
+                $draft->proposal['goal_hierarchy']['category_weight'] ?? null,
+                'Goal not identified',
+            ));
+        @endphp
+        @foreach($goals as $goal => $goalDrafts)
+        <details class="rounded-xl border border-gray-200 bg-white p-6"><summary class="cursor-pointer break-words text-lg font-bold"><span class="sr-only">Goal </span>{{ $goal }}</summary>
+            @foreach($goalDrafts->groupBy(fn ($draft) => $weightedHeading(
+                $draft->proposal['goal_hierarchy']['goal_title'] ?? $draft->proposal['program'] ?? null,
+                $draft->proposal['goal_hierarchy']['goal_weight'] ?? null,
+                'Goal title not identified',
+            )) as $goalTitle => $titleDrafts)
+            <details class="mt-4 rounded-lg border border-gray-200 p-4"><summary class="cursor-pointer break-words font-semibold"><span class="sr-only">Goal title </span>{{ $goalTitle }}</summary>
+                @foreach($titleDrafts->groupBy(fn ($draft) => $draft->proposal['goal_hierarchy']['objective'] ?? $draft->proposal['program_outcome'] ?? 'Objective not identified') as $objective => $objectiveDrafts)
+                <details class="mt-4 rounded-lg border border-gray-200 p-4"><summary class="cursor-pointer break-words font-semibold"><span class="sr-only">Objective </span>{{ $objective }}</summary>
+                @foreach($objectiveDrafts as $draft)
                 <article class="mt-4 border-t pt-4"><h3 class="font-bold">{{ $draft->proposal['title'] }}</h3>
                     <p class="mt-2 text-sm">{{ $draft->proposal['success_indicator'] }}</p>
                     <p class="mt-2 text-sm font-semibold">Weight: {{ isset($draft->proposal['weight']) ? number_format($draft->proposal['weight'], 2).'%' : 'Needs review' }} · Measure: {{ $draft->proposal['target_value'] ?? 'Quantity needs review' }} {{ $draft->proposal['unit_of_measure'] ?? 'Unit needs review' }}</p>
                     @if($draft->proposal['weight_reason'] ?? null)<p class="mt-1 text-xs text-gray-600">Weight basis: {{ $draft->proposal['weight_reason'] }}</p>@endif
                     <blockquote class="mt-3 border-l-4 pl-4 text-sm">{{ $draft->proposal['source_excerpt'] }}</blockquote>
-                    <a href="{{ route('target-drafts.review', $draft) }}" class="mt-3 inline-block rounded-lg border px-4 py-2 font-semibold">{{ $draft->office_target_id ? 'View assignment' : 'Review target' }}</a>
+                    <a href="{{ route('target-drafts.review', $draft) }}" class="mt-3 inline-block rounded-lg border px-4 py-2 font-semibold">{{ $draft->office_target_id ? 'View assignment' : ($draft->performance_target_id ? 'View imported target' : 'Review target') }}</a>
                 </article>
+                @endforeach
+                </details>
                 @endforeach
             </details>
             @endforeach

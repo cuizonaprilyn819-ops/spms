@@ -10,6 +10,7 @@
         @endif
         <section class="rounded-xl border border-gray-200 bg-white p-6">
             <h2 class="text-lg font-bold">{{ $proposal['title'] }}</h2>
+            <x-document-goal-path :proposal="$proposal" />
             <p class="mt-2 text-sm text-gray-600">{{ $proposal['classification_reason'] }}</p>
             <blockquote class="mt-4 whitespace-pre-line border-l-4 border-blue-200 pl-4 text-sm">{{ $proposal['source_excerpt'] }}</blockquote>
         </section>

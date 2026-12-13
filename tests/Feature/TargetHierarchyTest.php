@@ -61,16 +61,21 @@ class TargetHierarchyTest extends TestCase
         $document->update(['status' => 'review']);
         $target = OfficeTarget::create(['title' => 'Keep assigned target', 'success_indicator' => 'One curriculum', 'target_value' => 1, 'weight' => 10, 'unit_of_measure' => 'curricula', 'priority' => 'medium', 'deadline' => '2026-12-31', 'created_by' => $document->created_by]);
         $draft = $document->drafts()->create(['proposal' => $this->target(), 'office_target_id' => $target->id]);
-        Http::fakeSequence()->push($this->response(['warnings' => '', 'mappings' => [['target_index' => 0, 'program' => 'Curricular reform', 'program_outcome' => 'Competitive graduates']]]));
+        $goalHierarchy = ['category' => 'CORE FUNCTIONS', 'category_weight' => 75,
+            'goal_title' => 'AS PROGRAM CHAIRPERSON (BSIT)', 'goal_weight' => 35, 'objective' => 'Facilitates enrollment'];
+        Http::fakeSequence()->push($this->response(['warnings' => '', 'mappings' => [
+            ['target_index' => 0, 'program' => null, 'program_outcome' => null, 'goal_hierarchy' => $goalHierarchy],
+        ]]));
         $other = User::factory()->create()->assignRole('Planning Officer');
         $this->actingAs($other)->post(route('target-documents.hierarchy', $document))->assertForbidden();
         $this->actingAs(User::findOrFail($document->created_by))->post(route('target-documents.hierarchy', $document))->assertRedirect();
         $this->assertSame('review', $document->fresh()->status);
-        $this->assertSame('Curricular reform', $draft->fresh()->proposal['program']);
+        $this->assertSame($goalHierarchy, $draft->fresh()->proposal['goal_hierarchy']);
         $this->assertSame($target->id, $draft->fresh()->office_target_id);
         $this->assertDatabaseCount('office_targets', 1);
         $this->assertDatabaseCount('target_document_drafts', 1);
-        $this->get(route('target-documents.show', $document))->assertOk()->assertSee('Re-read programs and outcomes');
+        $this->get(route('target-documents.show', $document))->assertOk()->assertSee('Re-read goal hierarchy')
+            ->assertSeeInOrder(['CORE FUNCTIONS (75%)', 'AS PROGRAM CHAIRPERSON (BSIT) (35%)', 'Facilitates enrollment']);
         Http::assertSentCount(1);
     }
 
