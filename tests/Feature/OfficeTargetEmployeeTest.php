@@ -29,7 +29,7 @@ class OfficeTargetEmployeeTest extends TestCase
         $storage->put('initial.pdf', 'Example file');
         $report = \App\Models\Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $employee->id, 'prepared_by' => $employee->id,
             'title' => 'Maintenance IPCR', 'status' => 'submitted']);
-        $rating = ['quality_rating' => 5, 'efficiency_rating' => 4, 'timeliness_rating' => 3];
+        $rating = ['quality_rating' => 5, 'efficiency_rating' => 4, 'timeliness_rating' => 3, 'rating_remarks' => 'Checklist verified. Completion date reviewed by the office head.'];
         $ratingUrl = route('report-workflow.approve', ['ipcr', $report]);
         $suggestUrl = route('report-workflow.suggest-ratings', $report);
         $reviewUrl = route('target-movs.review', $old);
@@ -90,6 +90,7 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->assertEquals(4, $report->fresh()->average_rating);
         $this->assertEquals(5, $report->fresh()->quality_rating);
         $this->assertEquals(3, $report->fresh()->timeliness_rating);
+        $this->assertSame($rating['rating_remarks'], $report->fresh()->rating_remarks);
         $this->assertEquals($head->id, $report->fresh()->approved_by);
     }
 
