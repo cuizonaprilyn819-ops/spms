@@ -7,6 +7,8 @@ use App\Models\EvaluationCycle;
 use App\Models\Office;
 use App\Models\PlanningGrant;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 class PlanningOrganization
@@ -29,33 +31,57 @@ class PlanningOrganization
 
     public function accessibleOfficeIds(User $user): array
     {
-        if ($user->hasRole('Administrator')) {
-            return Office::pluck('id')->all();
-        }
-        $offices = Office::get(['id', 'parent_office_id', 'head_id', 'organization_scope', 'campus', 'campus_id'])->keyBy('id');
-        $planner = $user->hasRole('Planning Officer');
-        $grants = $planner ? PlanningGrant::where('user_id', $user->id)->get() : collect();
-        $central = $grants->contains('scope', 'central');
-        $campuses = $grants->where('scope', 'campus')->pluck('campus_id')->all();
+        return $this->officePermissions($user)['accessible'];
+    }
 
-        return $offices->filter(function ($office) use ($user, $offices, $planner, $central, $campuses) {
-            if ((int) $user->office_id === $office->id) {
-                return true;
+    public function ownedOfficeIds(User $user): array
+    {
+        return $this->officePermissions($user)['owned'];
+    }
+
+    private function officePermissions(User $user): array
+    {
+        return $this->rememberForGet($user, 'offices', function () use ($user) {
+            if ($user->hasRole('Administrator')) {
+                $ids = Office::pluck('id')->all();
+
+                return ['accessible' => $ids, 'owned' => $ids, 'plan' => $ids];
             }
-            if ($planner && ($office->organization_scope === 'legacy' ? (int) $office->campus === (int) config('hinunangan.campus_id') : ($central || in_array($office->campus_id, $campuses, true)))) {
-                return true;
-            }
-            $seen = [];
-            while ($office && ! isset($seen[$office->id])) {
-                if ((int) $office->head_id === $user->id) {
-                    return true;
+
+            $offices = Office::get(['id', 'parent_office_id', 'head_id', 'organization_scope', 'campus', 'campus_id'])->keyBy('id');
+            $planner = $user->hasRole('Planning Officer');
+            $grants = $planner ? PlanningGrant::where('user_id', $user->id)->get() : collect();
+            $central = $grants->contains('scope', 'central');
+            $campuses = $grants->where('scope', 'campus')->pluck('campus_id')->filter()->all();
+            $owned = $plan = $accessible = [];
+
+            foreach ($offices as $office) {
+                $granted = $planner && ($office->organization_scope === 'legacy'
+                    ? (int) $office->campus === (int) config('hinunangan.campus_id')
+                    : ($central || in_array($office->campus_id, $campuses, true)));
+                $isHead = (int) $office->head_id === $user->id;
+                if ($granted || $isHead) {
+                    $owned[] = $office->id;
                 }
-                $seen[$office->id] = true;
-                $office = $offices->get($office->parent_office_id);
+
+                $seen = [];
+                $headed = false;
+                $ancestor = $office;
+                while ($ancestor && ! isset($seen[$ancestor->id])) {
+                    $seen[$ancestor->id] = true;
+                    $headed = $headed || (int) $ancestor->head_id === $user->id;
+                    $ancestor = $offices->get($ancestor->parent_office_id);
+                }
+                if ($granted || ($headed && ! $ancestor)) {
+                    $plan[] = $office->id;
+                }
+                if ($granted || $headed || (int) $user->office_id === $office->id) {
+                    $accessible[] = $office->id;
+                }
             }
 
-            return false;
-        })->modelKeys();
+            return ['accessible' => $accessible, 'owned' => $owned, 'plan' => $plan];
+        });
     }
 
     public function isScoped(Office $office): bool
@@ -166,8 +192,38 @@ class PlanningOrganization
         return $this->hasGrant($user, $office) || (int) $office->head_id === $user->id;
     }
 
+    public function visiblePlans(User $user): Builder
+    {
+        $query = CommitmentPlan::query();
+        if ($user->hasRole('Administrator')) {
+            return $query;
+        }
+
+        $officeIds = $this->officePermissions($user)['plan'];
+
+        return $query->where(fn ($plans) => $plans
+            ->where('prepared_by', $user->id)->orWhere('reviewer_id', $user->id)
+            ->orWhere('employee_id', $user->id)->orWhereIn('office_id', $officeIds));
+    }
+
     public function visiblePlanIds(User $user): array
     {
-        return CommitmentPlan::with('office')->get()->filter(fn ($p) => $this->canView($user, $p))->modelKeys();
+        return $this->rememberForGet($user, 'plans', fn () => $this->visiblePlans($user)->pluck('id')->all());
+    }
+
+    private function rememberForGet(User $user, string $scope, callable $resolve): array
+    {
+        $request = app()->bound('request') ? app('request') : null;
+        if (! $request instanceof Request || ! $request->isMethod('GET')) {
+            return $resolve();
+        }
+
+        // Reuse authorization lookups within a page, while writes always read current permissions.
+        $key = self::class.'.'.$scope.'.'.$user->id;
+        if (! $request->attributes->has($key)) {
+            $request->attributes->set($key, $resolve());
+        }
+
+        return $request->attributes->get($key);
     }
 }

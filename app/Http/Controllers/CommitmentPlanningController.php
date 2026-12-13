@@ -72,21 +72,28 @@ class CommitmentPlanningController extends Controller
         $user = $request->user();
         $organization = $this->planning->organization;
         $managesPlanning = $user->hasAnyRole(['Administrator', 'Planning Officer']);
-        $plans = CommitmentPlan::with(['office', 'cycle', 'employee'])->latest()->get()->filter(fn ($plan) => $organization->canView($user, $plan));
-        $offices = Office::forCampus()->with(['head', 'planningReviewer'])->orderBy('name')->get();
-        $ownedOffices = $offices->filter(fn ($office) => $organization->isOwner($user, $office));
+        $plans = $organization->visiblePlans($user)->with(['office', 'cycle', 'employee'])->latest()->get();
+        $offices = Office::forCampus()->orderBy('name')->get();
+        $ownedIds = $organization->ownedOfficeIds($user);
+        $ownedOffices = $offices->whereIn('id', $ownedIds);
         $planOffices = $offices->filter(fn ($office) => $office->is_active && $office->hierarchy_verified_at
             && ($ownedOffices->contains($office) || ($office->id === $user->office_id && trim($user->planning_duties ?? '') !== '')));
-        $parentOfficeIds = $offices->filter(fn ($office) => $ownedOffices->contains($office) || $office->id === $user->office_id)
-            ->flatMap(fn ($office) => [$office->id, $office->parent_office_id])->filter()->unique()->all();
-        $parents = CommitmentPlan::with('office')->get()->filter(fn ($plan) => $organization->canView($user, $plan) || in_array($plan->office_id, $parentOfficeIds, true));
-        $people = User::with('office')->orderBy('name')->get()->filter(fn ($person) => $person->id === $user->id || ($person->office && $organization->isOwner($user, $person->office)));
-
-        $proposals = TargetProposal::with(['office', 'reviewOffice', 'cycle', 'author'])
-            ->whereNull('proposal->kind')->latest()->get()
-            ->filter(fn ($proposal) => $proposal->submitted_by === $user->id || ($proposal->reviewOffice && $organization->isOwner($user, $proposal->reviewOffice)));
         $cycles = EvaluationCycle::orderByDesc('year')->get();
         $openPlanningCycles = $cycles->filter(fn ($cycle) => $cycle->planning_enabled && $cycle->isOpen());
+        $parents = $plans;
+        if ($openPlanningCycles->isNotEmpty() && $planOffices->isNotEmpty()) {
+            $parentOfficeIds = $offices->filter(fn ($office) => $ownedOffices->contains($office) || $office->id === $user->office_id)
+                ->flatMap(fn ($office) => [$office->id, $office->parent_office_id])->filter()->unique()->all();
+            $parents = $parents->merge(CommitmentPlan::with('office')->whereIn('office_id', $parentOfficeIds)
+                ->whereKeyNot($plans->modelKeys())->get());
+        }
+        $people = User::with('office')->orderBy('name')
+            ->when(! $user->hasRole('Administrator'), fn ($query) => $query
+                ->where(fn ($person) => $person->whereKey($user->id)->orWhereIn('office_id', $ownedIds)))->get();
+
+        $proposals = TargetProposal::with(['office', 'reviewOffice', 'cycle', 'author'])
+            ->whereNull('proposal->kind')->where(fn ($query) => $query
+                ->where('submitted_by', $user->id)->orWhereIn('review_office_id', $ownedIds))->latest()->get();
 
         return view('planning.index', [
             'plans' => $plans,
@@ -103,7 +110,7 @@ class CommitmentPlanningController extends Controller
             'planOffices' => $planOffices,
             'setupOffices' => $managesPlanning ? $ownedOffices : collect(),
             'people' => $people,
-            'dutiesPeople' => $people->filter(fn ($person) => $user->hasRole('Administrator') || ($person->office && $organization->isOwner($user, $person->office))),
+            'dutiesPeople' => $people->filter(fn ($person) => $user->hasRole('Administrator') || in_array($person->office_id, $ownedIds, true)),
             'myProposals' => $proposals->where('submitted_by', $user->id),
             'reviewProposals' => $proposals->where('submitted_by', '!=', $user->id),
         ]);
