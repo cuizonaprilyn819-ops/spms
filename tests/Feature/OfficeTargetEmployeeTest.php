@@ -83,6 +83,8 @@ class OfficeTargetEmployeeTest extends TestCase
             ]]]],
         ])]);
         $this->postJson($suggestUrl)->assertOk()->assertJsonPath('quality_rating', 4)->assertJsonPath('timeliness_rating', null);
+        \Illuminate\Support\Facades\Http::assertSent(fn ($request) => str_starts_with($request['input'], "Return the suggested ratings as JSON.\n")
+            && $request['text']['format']['strict'] === true);
         $this->assertNull($report->fresh()->average_rating);
         $this->patch($ratingUrl, $rating)->assertSessionHasNoErrors()->assertRedirect();
         $this->assertEquals(4, $report->fresh()->average_rating);
