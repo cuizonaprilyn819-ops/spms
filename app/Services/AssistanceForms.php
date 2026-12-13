@@ -28,7 +28,8 @@ class AssistanceForms
     /** Resolve an existing, allowlisted form action without making a request to it. */
     public function resolve(string $action, array $values, User $u, bool $edit = true): array
     {
-        $path = trim(preg_replace('#^/api/#', '/', parse_url($action, PHP_URL_PATH) ?? ''), '/');
+        $path = trim(parse_url($action, PHP_URL_PATH) ?? '', '/');
+        $path = preg_replace('#^api/#', '', $path);
         $m = null;
         $fields = null;
         $narrative = false;

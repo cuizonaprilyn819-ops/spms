@@ -73,6 +73,28 @@ class ReportTargetWordingTest extends TestCase
         $this->assertDatabaseCount('target_assistances', 2);
     }
 
+    public function test_employee_can_save_an_accepted_wording_suggestion_through_the_ipcr_api(): void
+    {
+        extract($this->fixture());
+        $ipcr->delete();
+        $user->syncRoles(['Employee']);
+        config(['spms.target_assistance.enabled' => true, 'spms.ai.enabled' => false]);
+        $this->mock(\App\Services\AiAssistant::class, fn ($mock) => $mock->shouldReceive('draft')->once()
+            ->andReturn('University articles IPCR'));
+        $payload = ['office_target_id' => $target->id, 'employee_id' => $user->id, 'title' => 'Articles IPCR', 'success_indicators' => '44 articles submitted'];
+        $this->actingAs($user)->postJson(route('target-assistance.preview'), [
+            'action' => route('ipcrs.store'), 'values' => $payload, 'field' => 'title',
+        ])->assertOk();
+        $suggestion = \App\Models\TargetAssistance::sole();
+
+        $response = $this->postJson('/api/ipcrs', [...$payload, 'title' => $suggestion->suggestion, 'ai_assistance' => [$suggestion->id]])
+            ->assertOk()->assertJsonStructure(['redirect']);
+        $report = Ipcr::sole();
+        $response->assertJsonPath('redirect', route('ipcrs.show', $report));
+        $this->assertSame('University articles IPCR', $report->title);
+        $this->assertNotNull($suggestion->fresh()->accepted_at);
+    }
+
     public function test_new_ipcr_from_an_assigned_target_is_already_paraphrased(): void
     {
         extract($this->fixture());
