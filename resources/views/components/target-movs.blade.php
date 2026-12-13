@@ -3,7 +3,13 @@
     $user = Auth::user();
     $canSubmit = $target->assignedEmployees()->whereKey($user->id)->exists() && $target->offices()->whereKey($user->office_id)->exists();
     $managed = app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user);
-    $canReview = $target->offices()->whereIn('offices.id', $managed)->exists();
+    $movReview = app(\App\Services\TargetMovReview::class);
+    $requiresMovReview = $movReview->required($target);
+    $planningOffices = $requiresMovReview && $user->hasRole('Planning Officer')
+        ? $target->offices->filter(fn ($office) => $movReview->canReviewOffice($user, $office))->modelKeys()
+        : [];
+    $reviewOffices = array_unique([...$managed, ...$planningOffices]);
+    $canReview = $target->offices->whereIn('id', $reviewOffices)->isNotEmpty();
     $isDirector = $user->hasAnyRole(['Campus Director', 'Planning Officer']) && (int) $target->created_by === (int) $user->id;
 @endphp
 @if($canSubmit || $canReview || $isDirector)
@@ -53,7 +59,7 @@
     @endif
     @endif
     @endif
-    @php($submissions = app(\App\Services\TargetMovSubmissions::class)->forTarget($target, $user, $isDirector, $canReview, $managed))
+    @php($submissions = app(\App\Services\TargetMovSubmissions::class)->forTarget($target, $user, $isDirector, $canReview, $reviewOffices))
     <div class="mt-5 space-y-4">
         @forelse($submissions as $submission)
             @php($mov = $submission['file'])
@@ -68,7 +74,19 @@
                 @foreach($submission['files'] as $file)
                     <x-mov-preview :mov="$file" />
                 @endforeach
-                <x-evidence-analysis :evidence="$submission['review']" :poll="$submission['latest']" />
+                @if($requiresMovReview)
+                    @php($reviewOffice = $target->offices->find($mov->office_id))
+                    <x-target-mov-planning-review :file="$submission['review']" :latest="$submission['latest']"
+                        :can-decide="$reviewOffice && $movReview->canDecide($user, $mov, $reviewOffice)" />
+                @endif
+                @if($requiresMovReview && $submission['review']->planningReview)
+                    <details class="mt-4">
+                        <summary class="cursor-pointer text-sm font-semibold text-spms-navy">AI findings</summary>
+                        <x-evidence-analysis :evidence="$submission['review']" :poll="false" :actions="false" />
+                    </details>
+                @else
+                    <x-evidence-analysis :evidence="$submission['review']" :poll="$submission['latest']" />
+                @endif
             </details>
         @empty
             <p class="text-sm text-gray-500">No MOV submitted yet.</p>

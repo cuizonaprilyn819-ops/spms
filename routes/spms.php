@@ -127,6 +127,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::patch('office-targets/{officeTarget}/accept', [OfficeTargetController::class, 'acceptTarget'])->name('office-targets.accept');
     Route::post('office-targets/{officeTarget}/movs', [TargetMovController::class, 'store'])->name('target-movs.store');
     Route::patch('office-targets/{officeTarget}/complete', [TargetMovController::class, 'complete'])->name('target-movs.complete');
+    Route::patch('target-movs/{targetMov}/review', [TargetMovController::class, 'review'])->middleware('role:Planning Officer')->name('target-movs.review');
     Route::get('target-movs/{targetMov}/download', [TargetMovController::class, 'download'])->name('target-movs.download');
     Route::get('target-movs/{targetMov}/preview', [TargetMovController::class, 'preview'])->name('target-movs.preview');
     Route::middleware('role:Administrator|Planning Officer|Campus Director|Supervisor|Division Head|Unit Head|HR Head|Employee')->group(function () {

@@ -8,6 +8,56 @@ use Tests\TestCase;
 class OfficeTargetEmployeeTest extends TestCase
 {
     use RefreshDatabase;
+    public function test_planning_officer_returns_or_approves_mov_before_the_office_head_can_rate(): void
+    {
+        $this->seed(\Database\Seeders\RoleSeeder::class);
+        $storage = \Illuminate\Support\Facades\Storage::fake('local');
+        $office = Office::factory()->activeForCampus()->create();
+        $head = User::factory()->create(['office_id' => $office->id])->assignRole('Supervisor');
+        $otherHead = User::factory()->create(['office_id' => $office->id])->assignRole('Supervisor');
+        $office->update(['head_id' => $head->id]);
+        $employee = User::factory()->create(['office_id' => $office->id])->assignRole('Employee');
+        $planner = User::factory()->create()->assignRole('Planning Officer');
+        $period = \App\Models\EvaluationCycle::create(['year' => 2026, 'semester' => '2nd Semester', 'status' => 'open']);
+        $target = OfficeTarget::create(['title' => 'Maintenance', 'success_indicator' => 'One checklist',
+            'target_value' => 1, 'unit_of_measure' => 'activity', 'weight' => 20, 'priority' => 'medium',
+            'deadline' => '2026-12-31', 'created_by' => $planner->id, 'evaluation_cycle_id' => $period->id]);
+        $target->offices()->attach($office->id, ['allocated_target_value' => 1]);
+        $target->assignedEmployees()->attach($employee->id, ['assigned_by' => $head->id, 'accepted_at' => now(), 'allocated_target_value' => 1, 'completed_value' => 1]);
+        $old = \App\Models\TargetMov::create(['office_target_id' => $target->id, 'user_id' => $employee->id, 'office_id' => $office->id,
+            'accomplishment' => 'Initial checklist', 'path' => 'initial.pdf', 'original_name' => 'initial.pdf']);
+        $storage->put('initial.pdf', 'Example file');
+        $report = \App\Models\Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $employee->id, 'prepared_by' => $employee->id,
+            'title' => 'Maintenance IPCR', 'status' => 'submitted']);
+        $rating = ['quality_rating' => 5, 'efficiency_rating' => 4, 'timeliness_rating' => 3];
+        $ratingUrl = route('report-workflow.approve', ['ipcr', $report]);
+        $reviewUrl = route('target-movs.review', $old);
+
+        $this->actingAs($head)->get(route('ipcrs.show', $report))->assertOk()
+            ->assertSee('Waiting for the Planning Officer')->assertDontSee('Save rating');
+        $this->patch($ratingUrl, $rating)->assertUnprocessable();
+        $this->patch($reviewUrl, ['decision' => 'approved'])->assertForbidden();
+        $this->actingAs($planner)->get(route('office-targets.show', $target))->assertOk()->assertSee('Approve MOV');
+        $this->patch($reviewUrl, ['decision' => 'returned'])->assertSessionHasErrors('mov_review_reason');
+        $this->patch($reviewUrl, ['decision' => 'returned', 'mov_review_reason' => 'Include the system identifier.'])->assertSessionHasNoErrors()->assertRedirect();
+        $this->actingAs($employee)->get(route('office-targets.show', $target))->assertOk()->assertSee('Include the system identifier.');
+        $this->assertNotEmpty(app(\App\Services\ReportEvidence::class)->issues($report));
+        $this->actingAs($head)->patch($ratingUrl, $rating)->assertUnprocessable();
+
+        $revised = \App\Models\TargetMov::create(['office_target_id' => $target->id, 'user_id' => $employee->id, 'office_id' => $office->id,
+            'accomplishment' => 'Revised checklist', 'path' => 'revised.pdf', 'original_name' => 'revised.pdf']);
+        $storage->put('revised.pdf', 'Example revised file');
+        $this->actingAs($planner)->patch($reviewUrl, ['decision' => 'approved'])->assertUnprocessable();
+        $this->patch(route('target-movs.review', $revised), ['decision' => 'approved'])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($report));
+        $this->patch($ratingUrl, $rating)->assertForbidden();
+        $this->actingAs($otherHead)->patch($ratingUrl, $rating)->assertForbidden();
+        $this->actingAs($head)->get(route('ipcrs.show', $report))->assertOk()->assertSee('Save rating');
+        $this->patch($ratingUrl, $rating)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertEquals(4, $report->fresh()->average_rating);
+        $this->assertEquals($head->id, $report->fresh()->approved_by);
+    }
+
     public function test_only_assigned_office_supervisor_can_assign_employees(): void
     {
         config(['spms.ai.enabled' => false]);

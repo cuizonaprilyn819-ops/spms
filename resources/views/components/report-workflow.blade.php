@@ -1,5 +1,14 @@
 @props(['report', 'type'])
-@php($reportContext = app(\App\Services\ReportTargetContext::class)->display($report))
+@php
+    $reportContext = app(\App\Services\ReportTargetContext::class)->display($report);
+    $pcrCycle = app(\App\Services\PcrCompliance::class)->cycle($report);
+    $reviewable = in_array($report->status, [$report::STATUS_SUBMITTED, $report::STATUS_RESUBMITTED], true);
+    $canReview = $reviewable && Auth::user()->hasAnyRole(['Administrator', 'Planning Officer', 'HR Head', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']) && (int) $report->prepared_by !== (int) Auth::id() && (int) $report->employee_id !== (int) Auth::id();
+    $movReview = app(\App\Services\TargetMovReview::class);
+    $requiresMovReview = $report instanceof \App\Models\Ipcr && $movReview->required($report->officeTarget);
+    $canRate = $requiresMovReview && $reviewable && $movReview->canRate(Auth::user(), $report);
+    $approvedMov = $canRate && $movReview->approvedEvidence($report, Auth::id());
+@endphp
 @if(($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))
 <section class="mb-4 space-y-3 rounded-lg border bg-white p-4 text-sm">
 <div><h3 class="font-bold">Strategic Program</h3><p class="mt-1 whitespace-pre-line">{{ $reportContext['strategic_program'] ?? 'Not specified in source' }}</p></div>
@@ -7,17 +16,20 @@
 @if($reportContext['paraphrased_at'] ?? null)<p class="text-xs text-gray-500">AI wording prepared for review. Compare with the source before submission.</p>@endif
 </section>
 @endif
-@php($pcrCycle = app(\App\Services\PcrCompliance::class)->cycle($report))
 @if($report->commitmentPlan)
     <div class="spms-alert rounded border border-blue-200 bg-blue-50 p-4" data-tone="info"><a class="font-semibold underline" href="{{ route('planning.show',$report->commitmentPlan) }}">Open commitment planning and its revision history</a><p>Commitments {{ $report->commitmentPlan->state }} · Final performance report {{ $report->status }}</p></div>
 @endif
-@php($reviewable = in_array($report->status, [$report::STATUS_SUBMITTED, $report::STATUS_RESUBMITTED], true))
 <section class="mt-6 rounded-lg border border-gray-200 bg-white p-5">
-    @php($canReview = $reviewable && Auth::user()->hasAnyRole(['Administrator', 'Planning Officer', 'HR Head', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']) && (int) $report->prepared_by !== (int) Auth::id() && (int) $report->employee_id !== (int) Auth::id())
+
     @if($report->isEditableBy(Auth::id()))
         @php($evidenceIssues = app(\App\Services\ReportEvidence::class)->issues($report))
         @if($evidenceIssues)
-        <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><h3 class="font-semibold">MOV required before submission</h3><ul class="mt-2 list-disc space-y-1 pl-5">@foreach($evidenceIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul><p class="mt-2">Select each target, answer its questions, and upload the related MOV files together for AI analysis. The combined evidence must demonstrate the full assigned target.</p></div>
+        <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><h3 class="font-semibold">MOV required before submission</h3><ul class="mt-2 list-disc space-y-1 pl-5">@foreach($evidenceIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul>
+        @if($requiresMovReview)
+            <a class="mt-2 inline-block font-semibold underline" href="{{ route('office-targets.show', $report->office_target_id) }}#target-movs">Open MOV submission</a>
+        @else
+            <p class="mt-2">Select each target, answer its questions, and upload the related MOV files together for AI analysis. The combined evidence must demonstrate the full assigned target.</p>
+        @endif</div>
         @endif
     @endif
     @if($errors->has('mov'))<p role="alert" class="mb-4 text-sm text-red-700">{{ $errors->first('mov') }}</p>@endif
@@ -37,7 +49,7 @@
 
         </div>
     </div>
-    @if($canReview)
+    @if($canReview && !$requiresMovReview)
     <details id="return-corrections-{{ $type }}-{{ $report->id }}" class="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4" @if($errors->has('remarks')) open @endif>
         <summary class="cursor-pointer text-sm font-semibold text-amber-800">Return for correction</summary>
         <form method="POST" action="{{ route('report-workflow.return', [$type, $report]) }}" class="mt-4 space-y-3">@csrf @method('PATCH')
@@ -48,7 +60,10 @@
         </form>
     </details>
     @endif
-    @if($canReview)
+    @if($canRate && !$approvedMov)
+        <p class="mt-4 text-sm text-amber-800">Waiting for the Planning Officer to approve the latest MOV.</p>
+    @endif
+    @if($requiresMovReview ? $approvedMov : $canReview)
         <form method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')
             @if($type === 'ipcr' && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at))
                 <fieldset class="space-y-4">
@@ -71,7 +86,7 @@
                     </div>
                 </fieldset>
             @endif
-            <div class="flex justify-end border-t border-gray-100 pt-4"><button class="inline-flex items-center justify-center rounded-md bg-spms-green px-5 py-2.5 text-sm font-semibold text-white">Approve</button></div>
+            <div class="flex justify-end border-t border-gray-100 pt-4"><button class="inline-flex items-center justify-center rounded-md bg-spms-green px-5 py-2.5 text-sm font-semibold text-white">{{ $requiresMovReview ? 'Save rating' : 'Approve' }}</button></div>
         </form>
     @endif
     <x-pcr-compliance :report="$report" :type="$type" />

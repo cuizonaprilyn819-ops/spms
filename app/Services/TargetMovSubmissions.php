@@ -51,7 +51,7 @@ class TargetMovSubmissions
                 'latest' => $file->id === (int) $latestIds[$file->user_id],
             ];
         });
-        (new Collection($submissions->getCollection()->pluck('review')->all()))->load('analysis');
+        (new Collection($submissions->getCollection()->pluck('review')->all()))->load(['analysis', 'planningReview']);
 
         return $submissions;
     }

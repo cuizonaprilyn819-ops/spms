@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Office;
 use App\Models\OfficeTarget;
 use App\Models\TargetMov;
 use App\Models\User;
+use App\Models\WorkflowAudit;
 use App\Notifications\TargetCompletedNotification;
 use App\Notifications\TargetMovSubmittedNotification;
+use App\Notifications\TargetMovReviewNotification;
 use App\Services\CommitmentPlanning;
+use App\Services\TargetMovReview;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -94,11 +98,60 @@ class TargetMovController extends Controller
             throw $exception;
         }
 
+        if (app(TargetMovReview::class)->required($officeTarget)) {
+            User::role('Planning Officer')->whereKeyNot($user->id)->get()
+                ->filter(fn (User $officer) => app(TargetMovReview::class)->canReviewOffice($officer, $user->office))
+                ->each->notify(new TargetMovReviewNotification($uploaded[0]->setRelation('target', $officeTarget), 'pending'));
+        }
+
         foreach ($context ? [$uploaded[0]] : $uploaded as $evidence) {
             app(\App\Services\EvidenceProcessing::class)->queue($evidence, (bool) config('spms.ai.enabled'));
         }
 
         return back()->with('mov_status', 'MOV submitted successfully. Your office heads and assigning Campus Director have been notified.');
+    }
+
+    public function review(Request $request, TargetMov $targetMov, TargetMovReview $review)
+    {
+        $data = $request->validate([
+            'decision' => ['required', 'in:approved,returned'],
+            'mov_review_reason' => ['required_if:decision,returned', 'nullable', 'string', 'max:5000'],
+        ]);
+
+        $file = DB::transaction(function () use ($request, $targetMov, $review, $data) {
+            $target = OfficeTarget::whereKey($targetMov->office_target_id)->lockForUpdate()->firstOrFail();
+            $office = $target->offices()->whereKey($targetMov->office_id)->first();
+            abort_unless($office && $review->canDecide($request->user(), $targetMov, $office), 403);
+            abort_unless($review->required($target), 422, 'This target uses another review workflow.');
+            abort_unless($target->assignedEmployees()->whereKey($targetMov->user_id)->where('users.office_id', $office->id)->wherePivotNotNull('accepted_at')->exists(), 422, 'This employee assignment is no longer active.');
+            $latest = $review->latest($target->id, $targetMov->user_id, $office->id);
+            abort_unless($latest?->is($targetMov), 422, 'Review the latest submission.');
+            abort_if($latest->planningReview, 422, 'This submission already has a review decision.');
+            abort_if($data['decision'] === 'approved' && ! $review->filesAvailable($latest), 422, 'Every file in the submission must be available before approval.');
+
+            WorkflowAudit::record($latest, $data['decision'] === 'approved' ? TargetMovReview::APPROVED : TargetMovReview::RETURNED, null, [
+                'reason' => $data['mov_review_reason'] ?? null,
+                'target_snapshot' => $data['decision'] === 'approved' ? $review->snapshot($latest) : null,
+            ]);
+
+            return $latest->setRelation('target', $target);
+        });
+
+        $recipients = collect([$file->employee]);
+        if ($data['decision'] === 'approved') {
+            $office = Office::findOrFail($file->office_id);
+            if ((int) $office->head_id === (int) $file->user_id) {
+                $office = $office->parentOffice;
+            }
+            if ($office) {
+                $recipients = $recipients->concat($office->head ? [$office->head] : $office->targetHeads);
+            }
+        }
+        $recipients->filter()->unique('id')->each->notify(
+            new TargetMovReviewNotification($file, $data['decision'], $data['mov_review_reason'] ?? null),
+        );
+
+        return back()->with('mov_status', $data['decision'] === 'approved' ? 'MOV approved. The office head can now rate the submitted IPCR.' : 'MOV returned to the employee.');
     }
 
     public function download(Request $request, TargetMov $targetMov)
@@ -130,7 +183,9 @@ class TargetMovController extends Controller
         $canReview = in_array((int) $targetMov->office_id, $managed)
             && $targetMov->target->offices()->whereKey($targetMov->office_id)->exists();
         $isAssigningDirector = $user->hasAnyRole(['Campus Director', 'Planning Officer']) && (int) $targetMov->target->created_by === (int) $user->id;
-        abort_unless((int) $targetMov->user_id === (int) $user->id || $canReview || $isAssigningDirector, 403);
+        $canPlanReview = $user->hasRole('Planning Officer') && $targetMov->target->offices()->whereKey($targetMov->office_id)->get()
+            ->contains(fn (Office $office) => app(TargetMovReview::class)->canReviewOffice($user, $office));
+        abort_unless((int) $targetMov->user_id === (int) $user->id || $canReview || $isAssigningDirector || $canPlanReview, 403);
         abort_unless(Storage::disk('local')->exists($targetMov->path), 404);
     }
 }

@@ -110,6 +110,8 @@ class ReportWorkflowController extends Controller
     public function returnForCorrection(Request $request, string $type, int $report): RedirectResponse
     {
         $form = $this->report($type, $report);
+        abort_if($form instanceof Ipcr && app(\App\Services\TargetMovReview::class)->required($form->officeTarget),
+            422, 'The Planning Officer returns the MOV from the assigned target.');
         $this->authorizeReviewer($request, $form);
         abort_unless(in_array($form->status, [$form::STATUS_SUBMITTED, $form::STATUS_RESUBMITTED], true), 422);
         $data = $request->validate(['remarks' => ['required', 'string', 'max:5000']]);
@@ -122,7 +124,12 @@ class ReportWorkflowController extends Controller
     public function approve(Request $request, string $type, int $report): RedirectResponse
     {
         $form = $this->report($type, $report);
-        $this->authorizeReviewer($request, $form);
+        $movReview = app(\App\Services\TargetMovReview::class);
+        if ($form instanceof Ipcr && $movReview->required($form->officeTarget)) {
+            abort_unless($movReview->canRate($request->user(), $form), 403, 'Only the responsible office head can rate this IPCR.');
+        } else {
+            $this->authorizeReviewer($request, $form);
+        }
         if ($plan = $form->commitmentPlan) {
             foreach ($plan->targets as $target) {
                 $summary = app(CommitmentPlanning::class)->summary($target);
@@ -166,6 +173,9 @@ class ReportWorkflowController extends Controller
     private function transition(Model $form, string $to, int $actor, ?string $remarks, array $extra = []): void
     {
         DB::transaction(function () use ($form, $to, $actor, $remarks, $extra): void {
+            $movReview = app(\App\Services\TargetMovReview::class);
+            $reviewTarget = $to === 'approved' && $form instanceof Ipcr && $form->office_target_id
+                ? \App\Models\OfficeTarget::whereKey($form->office_target_id)->lockForUpdate()->firstOrFail() : null;
             $current = $form->newQuery()->whereKey($form->id)->lockForUpdate()->firstOrFail();
             if (in_array($to, ['submitted', 'resubmitted'])) {
                 abort_unless($current->isEditableBy($actor), 403);
@@ -173,6 +183,9 @@ class ReportWorkflowController extends Controller
                 $extra['submitted_at'] = now();
             } elseif (in_array($to, ['approved', 'returned'])) {
                 abort_unless(in_array($current->status, ['submitted', 'resubmitted']), 422);
+            }
+            if ($movReview->required($reviewTarget)) {
+                abort_unless($movReview->approvedEvidence($current, $actor), 422, 'The Planning Officer must approve the latest MOV before the office head rates this IPCR.');
             }
             $from = $current->status;
             $form->setRawAttributes($current->getAttributes(), true);

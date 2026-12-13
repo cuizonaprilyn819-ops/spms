@@ -12,6 +12,10 @@ class ReportEvidence
     public function issues(Model $report): array
     {
         if ($report instanceof Ipcr && $report->office_target_id) {
+            $review = app(TargetMovReview::class);
+            if ($review->required($report->officeTarget)) {
+                return $review->approvedEvidence($report) ? [] : ['The Planning Officer must approve your latest MOV before you submit this IPCR for rating.'];
+            }
             $files = TargetMov::with('analysis')->where('office_target_id', $report->office_target_id)->where('user_id', $report->employee_id)->get();
             return $this->check($files, 'Your assigned target');
         }

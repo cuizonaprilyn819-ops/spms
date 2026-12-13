@@ -71,7 +71,10 @@ class ReportController extends Controller
                 ->through(fn ($record) => $this->archiveRow($selectedType, $record));
 
         return view('reports.index', [
-            'reviewQueue' => request()->user()->hasRole('Planning Officer') ? collect(self::MODELS)->flatMap(fn ($model, $type) => $model::whereIn('status', ['submitted', 'resubmitted'])->with('preparedBy')->get()->map(fn ($report) => ['type' => $type, 'report' => $report])) : collect(),
+            'reviewQueue' => request()->user()->hasRole('Planning Officer') ? collect(self::MODELS)->flatMap(fn ($model, $type) => $model::whereIn('status', ['submitted', 'resubmitted'])
+                ->when($type === 'ipcr', fn ($query) => $query->whereDoesntHave('officeTarget', fn ($target) => $target
+                    ->whereNull('performance_target_id')->whereHas('evaluationCycle', fn ($cycle) => $cycle->where('planning_enabled', false))))
+                ->with('preparedBy')->get()->map(fn ($report) => ['type' => $type, 'report' => $report])) : collect(),
             'reports' => $reports,
             'myReportTypes' => $myReportTypes,
             'myReports' => $myReports,
