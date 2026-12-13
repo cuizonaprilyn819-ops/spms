@@ -4,6 +4,7 @@
     $canSubmit = $target->assignedEmployees()->whereKey($user->id)->exists() && $target->offices()->whereKey($user->office_id)->exists();
     $managed = app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user);
     $movReview = app(\App\Services\TargetMovReview::class);
+    $uploadsLocked = $canSubmit && $movReview->uploadsLocked($target->id, $user->id);
     $requiresMovReview = $movReview->required($target);
     $planningOffices = $requiresMovReview && $user->hasRole('Planning Officer')
         ? $target->offices->filter(fn ($office) => $movReview->canReviewOffice($user, $office))->modelKeys()
@@ -17,7 +18,9 @@
     <h2 class="text-lg font-bold text-spms-ink">Means of Verification (MOV)</h2>
     @if(session('mov_status'))<p role="status" class="mt-3 text-sm text-green-700">{{ session('mov_status') }}</p>@endif
     @if($errors->any())<div role="alert" class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
-    @if($canSubmit)
+    @if($uploadsLocked)
+        <p class="mt-3 text-sm text-green-800">{{ \App\Services\TargetMovReview::UPLOAD_LOCKED }}</p>
+    @elseif($canSubmit)
     @php
         $assignment = $target->assignedEmployees()->whereKey($user->id)->first();
     @endphp
@@ -90,7 +93,8 @@
                 @if($requiresMovReview)
                     <x-target-mov-planning-review :file="$submission['review']"
                         :can-decide="$reviewOffice && $movReview->canDecide($user, $mov, $reviewOffice)"
-                        :show-rating="$headApproved->has($index)" :report="$reportsToRate->get($mov->user_id)" />
+                        :show-rating="$headApproved->has($index)" :report="$reportsToRate->get($mov->user_id)"
+                        :uploads-locked="$uploadsLocked && (int) $mov->user_id === $user->id" />
                 @endif
                 @if($requiresMovReview && $submission['review']->planningReview)
                     <details class="mt-4">
@@ -98,7 +102,7 @@
                         <x-evidence-analysis :evidence="$submission['review']" :poll="false" :actions="false" />
                     </details>
                 @else
-                    <x-evidence-analysis :evidence="$submission['review']" />
+                    <x-evidence-analysis :evidence="$submission['review']" :actions="!$uploadsLocked" />
                 @endif
             </details>
         @empty

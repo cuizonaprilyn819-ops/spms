@@ -49,6 +49,8 @@ class TargetMovController extends Controller
         abort_unless($user->office_id
             && $officeTarget->assignedEmployees()->whereKey($user->id)->wherePivotNotNull('accepted_at')->exists()
             && $officeTarget->offices()->whereKey($user->office_id)->exists(), 403);
+        $review = app(TargetMovReview::class);
+        abort_if($review->uploadsLocked($officeTarget->id, $user->id), 422, TargetMovReview::UPLOAD_LOCKED);
         $data = $request->validate([
             'accomplishment' => ['required', 'string', 'max:5000'],
             'completed_value' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'],
@@ -64,8 +66,9 @@ class TargetMovController extends Controller
         $paths = [];
         $uploaded = [];
         try {
-            DB::transaction(function () use ($officeTarget, $user, $data, $request, $context, &$paths, &$uploaded) {
+            DB::transaction(function () use ($officeTarget, $user, $data, $request, $context, $review, &$paths, &$uploaded) {
                 OfficeTarget::whereKey($officeTarget->id)->lockForUpdate()->firstOrFail();
+                abort_if($review->uploadsLocked($officeTarget->id, $user->id), 422, TargetMovReview::UPLOAD_LOCKED);
                 $assignment = DB::table('office_target_employee')->where('office_target_id', $officeTarget->id)->where('user_id', $user->id)->lockForUpdate()->firstOrFail();
                 if (isset($data['completed_value'])) {
                     if ($assignment->allocated_target_value === null) {

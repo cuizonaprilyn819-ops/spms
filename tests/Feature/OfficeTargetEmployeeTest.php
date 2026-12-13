@@ -97,6 +97,23 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->assertEquals(3, $report->fresh()->timeliness_rating);
         $this->assertSame($rating['rating_remarks'], $report->fresh()->rating_remarks);
         $this->assertEquals($head->id, $report->fresh()->approved_by);
+
+        $targetPage = route('office-targets.show', $target);
+        $this->actingAs($employee)->get($targetPage)->assertOk()
+            ->assertSee('MOV uploads are closed for this assignment.')
+            ->assertSee('revised.pdf')->assertDontSee('Upload MOV files');
+        $this->get(route('movs.create', ['office_target_id' => $target->id]))
+            ->assertRedirect($targetPage.'#target-movs');
+        $this->get(route('movs.create'))->assertOk()->assertDontSee('value="office:'.$target->id.'"', false);
+        $this->post(route('target-movs.store', $target), [
+            'accomplishment' => 'Another checklist',
+            'files' => [\Illuminate\Http\UploadedFile::fake()->create('another.pdf', 10, 'application/pdf')],
+        ])->assertUnprocessable();
+        $this->post(route('movs.store'), [
+            'target_ref' => 'office:'.$target->id, 'mov_flow' => 'files-first',
+            'files' => [\Illuminate\Http\UploadedFile::fake()->create('another.pdf', 10, 'application/pdf')],
+        ])->assertUnprocessable();
+        $this->assertDatabaseCount('target_movs', 2);
     }
 
     public function test_only_assigned_office_supervisor_can_assign_employees(): void
@@ -179,6 +196,16 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->get(route('ipcrs.show', $ipcr))->assertSee('View Target MOV')->assertDontSee('IPCR Files');
         $this->get(route('reports.pdf', 'ipcr'))->assertOk();
         $this->get(route('reports.excel', 'ipcr'))->assertOk();
+        $files = [];
+        for ($i = 0; $i < 21; $i++) {
+            $files[] = \Illuminate\Http\UploadedFile::fake()->create('proof'.$i.'.pdf', 10, 'application/pdf');
+        }
+        $this->post($upload, ['accomplishment' => 'Too many files', 'files' => $files])->assertSessionHasErrors('files');
+        $this->assertDatabaseCount('target_movs', 1);
+        $this->post($upload, ['accomplishment' => 'Five supporting files', 'files' => array_slice($files, 0, 5)])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertDatabaseCount('target_movs', 6);
+        $this->assertSame(2, $supervisor->notifications()->where('type', \App\Notifications\TargetMovSubmittedNotification::class)->count());
         $ipcr->update(['status' => \App\Models\Ipcr::STATUS_SUBMITTED]);
         $approvalUrl = route('report-workflow.approve', ['ipcr', $ipcr]);
         $this->actingAs($supervisor)->patch($approvalUrl)->assertSessionHasErrors(['quality_rating', 'efficiency_rating', 'timeliness_rating']);
@@ -199,16 +226,6 @@ class OfficeTargetEmployeeTest extends TestCase
         }
         $this->actingAs($supervisor)->patch($completionUrl)->assertForbidden();
         $this->actingAs($employee);
-        $files = [];
-        for ($i = 0; $i < 21; $i++) {
-            $files[] = \Illuminate\Http\UploadedFile::fake()->create('proof'.$i.'.pdf', 10, 'application/pdf');
-        }
-        $this->post($upload, ['accomplishment' => 'Too many files', 'files' => $files])->assertSessionHasErrors('files');
-        $this->assertDatabaseCount('target_movs', 1);
-        $this->post($upload, ['accomplishment' => 'Five supporting files', 'files' => array_slice($files, 0, 5)])
-            ->assertSessionHasNoErrors()->assertRedirect();
-        $this->assertDatabaseCount('target_movs', 6);
-        $this->assertSame(2, $supervisor->notifications()->where('type', \App\Notifications\TargetMovSubmittedNotification::class)->count());
         foreach ([$supervisor, $director] as $viewer) {
             $this->actingAs($viewer)->get(route('dashboard'))->assertOk()
                 ->assertSee($employee->name)->assertDontSee($outsider->name)

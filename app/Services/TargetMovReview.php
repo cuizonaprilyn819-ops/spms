@@ -7,12 +7,26 @@ use App\Models\Office;
 use App\Models\OfficeTarget;
 use App\Models\TargetMov;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Storage;
 
 class TargetMovReview
 {
     public const APPROVED = 'Planning Officer approved MOV';
     public const RETURNED = 'Planning Officer returned MOV';
+    public const UPLOAD_LOCKED = 'The rating is finalized. MOV uploads are closed for this assignment.';
+
+    public function finalizedTargetsFor(int $employeeId): Builder
+    {
+        return Ipcr::query()->select('office_target_id')
+            ->where('employee_id', $employeeId)->where('status', Ipcr::STATUS_APPROVED)
+            ->whereNotNull('office_target_id');
+    }
+
+    public function uploadsLocked(int $targetId, int $employeeId): bool
+    {
+        return $this->finalizedTargetsFor($employeeId)->where('office_target_id', $targetId)->exists();
+    }
 
     public function required(?OfficeTarget $target): bool
     {

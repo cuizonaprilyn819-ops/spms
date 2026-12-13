@@ -45,6 +45,9 @@ class MovQuestions
     public function prepare(Request $request, string $reference): string
     {
         $snapshot = $this->snapshot($request->user(), $reference);
+        if (str_starts_with($reference, 'office:')) {
+            abort_if(app(TargetMovReview::class)->uploadsLocked((int) substr($reference, 7), $request->user()->id), 422, TargetMovReview::UPLOAD_LOCKED);
+        }
         if (! config('spms.ai.enabled') || ! config('spms.ai.api_key') || ! config('spms.ai.model')) throw new RuntimeException('AI is not configured. Ask the administrator to configure AI before preparing MOV questions.');
         $response = Http::withToken(config('spms.ai.api_key'))->connectTimeout(10)->timeout(45)->post('https://api.openai.com/v1/responses', [
             'model' => config('spms.ai.model'), 'store' => false, 'max_output_tokens' => 2500,

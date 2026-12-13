@@ -40,6 +40,7 @@ class MovController extends Controller
     public function create(): View|RedirectResponse
     {
         $user = request()->user();
+        $review = app(\App\Services\TargetMovReview::class);
         try {
             $token = request()->validate(['questionnaire_token' => ['nullable', 'uuid']])['questionnaire_token'] ?? null;
             $questionnaire = $token ? app(\App\Services\MovQuestions::class)->questionnaire(request(), $token) : null;
@@ -47,8 +48,15 @@ class MovController extends Controller
             return redirect()->route('movs.create')->withErrors(['questions' => 'Prepare fresh AI questions for your target before uploading MOV.']);
         }
         $progress = null;
+        $officeTargetId = (int) request()->query('office_target_id');
         if ($questionnaire && str_starts_with($questionnaire['target_ref'], 'office:')) {
-            $assignment = \App\Models\OfficeTarget::find(substr($questionnaire['target_ref'], 7))?->assignedEmployees()->whereKey($user->id)->first()?->pivot;
+            $officeTargetId = (int) substr($questionnaire['target_ref'], 7);
+        }
+        if ($officeTargetId && $review->uploadsLocked($officeTargetId, $user->id)) {
+            return redirect()->to(route('office-targets.show', $officeTargetId).'#target-movs');
+        }
+        if ($questionnaire && str_starts_with($questionnaire['target_ref'], 'office:')) {
+            $assignment = \App\Models\OfficeTarget::find($officeTargetId)?->assignedEmployees()->whereKey($user->id)->first()?->pivot;
             if ($assignment && ! $assignment->completed_at) $progress = $assignment;
         }
         return view('movs.create', [
@@ -57,6 +65,7 @@ class MovController extends Controller
             'questionnaireToken' => $token,
             'targets' => $this->uploadableReportTargets()->with('targetable')->latest()->get(),
             'officeTargets' => \App\Models\OfficeTarget::whereNull('performance_target_id')->whereHas('assignedEmployees', fn ($q) => $q->whereKey($user->id)->whereNotNull('office_target_employee.accepted_at'))
+                ->whereNotIn('id', $review->finalizedTargetsFor($user->id))
                 ->whereHas('offices', fn ($q) => $q->whereKey($user->office_id ?? 0))->with('evaluationCycle')->latest()->get(),
         ]);
     }
