@@ -12,9 +12,22 @@
     $assistanceCanView=$assistanceSubject && $subjectAdapters->canView(auth()->user(),$assistanceSubject);
 @endphp
 @if($assistanceCanView)
-<section class="planning-card mx-auto my-6 max-w-7xl" aria-label="Target assistance">
-    <div class="flex flex-wrap items-center justify-between gap-4"><div><h2 class="font-semibold">Target conflict review</h2><p class="mt-1 text-sm text-slate-600">Check saved targets. Draft results stay private; submitted findings notify the responsible parties.</p></div>
-    <div class="flex flex-wrap gap-3"><form method="post" action="{{ route('target-conflicts.scan') }}">@csrf<input type="hidden" name="kind" value="{{ $subjectAdapters->kind($assistanceSubject) }}"><input type="hidden" name="id" value="{{ $assistanceSubject->id }}"><button class="is-secondary" data-action-icon="search">Check target conflicts</button></form><a class="text-violet-700 underline" href="{{ route('target-conflicts.index') }}">Target conflicts</a></div></div>
+<section class="planning-card mx-auto my-6 max-w-7xl" aria-labelledby="target-conflict-heading">
+    <div class="flex flex-col items-start gap-4 px-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+        <div class="min-w-0 flex-1">
+            <h2 id="target-conflict-heading" class="text-base font-semibold text-spms-ink">Target conflict review</h2>
+            <p class="mt-1 text-sm text-slate-600">Check saved targets. Draft results stay private. Submitted findings notify the responsible parties.</p>
+        </div>
+        <div class="flex shrink-0 flex-wrap items-center gap-3" data-action-plain>
+            <form method="post" action="{{ route('target-conflicts.scan') }}">
+                @csrf
+                <input type="hidden" name="kind" value="{{ $subjectAdapters->kind($assistanceSubject) }}">
+                <input type="hidden" name="id" value="{{ $assistanceSubject->id }}">
+                <button type="submit" class="spms-button spms-button-primary inline-flex items-center justify-center">Check target conflicts</button>
+            </form>
+            <a class="spms-button spms-button-secondary inline-flex items-center justify-center" href="{{ route('target-conflicts.index') }}">View conflict checks</a>
+        </div>
+    </div>
 </section>
 @endif
 <div data-target-assistance-config data-preview="{{ route('target-assistance.preview') }}" data-scan="{{ route('target-conflicts.scan') }}"></div>
