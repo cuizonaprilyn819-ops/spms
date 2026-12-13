@@ -32,7 +32,7 @@ class OfficeTargetProgressTest extends TestCase
         $this->actingAs($employee);
         foreach ([1, 1] as $quantity) {
             $this->post($url, ['accomplishment' => 'First session delivered', 'completed_value' => $quantity,
-                'files' => [UploadedFile::fake()->create('evidence.pdf', 10, 'application/pdf')]])->assertSessionHasNoErrors()->assertRedirect();
+                'files' => [UploadedFile::fake()->create('evidence.png', 10, 'image/png')]])->assertSessionHasNoErrors()->assertRedirect();
         }
         $row = app(OfficeTargetProgress::class)->forUser($head)->sole();
         $this->assertEquals(1, $row['completed']);
@@ -40,7 +40,7 @@ class OfficeTargetProgressTest extends TestCase
         $this->assertTrue($row['overdue']);
         $this->assertEmpty(app(OfficeTargetProgress::class)->forUser($outsider));
         $this->post($url, ['accomplishment' => 'Invalid', 'completed_value' => 3,
-            'files' => [UploadedFile::fake()->create('invalid.pdf', 10, 'application/pdf')]])->assertSessionHasNoErrors();
+            'files' => [UploadedFile::fake()->create('invalid.png', 10, 'image/png')]])->assertSessionHasNoErrors();
         $this->assertSame(3, \App\Models\TargetMov::count());
         $this->actingAs($head)->get(route('dashboard'))->assertOk()->assertSee('100%')
             ->assertViewHas('personalDashboard', fn ($data) => $data['progress']['In progress'] === 0 && $data['progress']['Completed'] === 1);

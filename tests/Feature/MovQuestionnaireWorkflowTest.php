@@ -39,7 +39,7 @@ class MovQuestionnaireWorkflowTest extends TestCase
 
     private function findings(bool $satisfied): array
     {
-        return ['summary' => $satisfied ? 'Two articles are evidenced.' : 'The files do not establish two published articles.', 'user_data_summary' => 'The user reports two university articles.', 'file_findings_summary' => $satisfied ? 'Two distinct dated articles are visible.' : 'Only one article is visible; the other file is unrelated.', 'discrepancies' => $satisfied ? '' : 'The claimed second article is not evidenced.', 'supported' => true, 'satisfies_target' => $satisfied, 'target_assessment' => $satisfied ? 'The two-article allocation is satisfied.' : 'The confirmed allocation requires two articles.', 'statement' => $satisfied ? 'Submitted 2 articles to the university platform.' : 'Submitted 1 evidenced article.', 'source_excerpts' => ['article1.pdf page 1: publication record.', 'article2.pdf page 1: supporting record.'], 'limitations' => ''];
+        return ['summary' => $satisfied ? 'Two articles are evidenced.' : 'The files do not establish two published articles.', 'user_data_summary' => 'The user reports two university articles.', 'file_findings_summary' => $satisfied ? 'Two distinct dated articles are visible.' : 'Only one article is visible; the other file is unrelated.', 'discrepancies' => $satisfied ? '' : 'The claimed second article is not evidenced.', 'supported' => true, 'satisfies_target' => $satisfied, 'target_assessment' => $satisfied ? 'The two-article allocation is satisfied.' : 'The confirmed allocation requires two articles.', 'statement' => $satisfied ? 'Submitted 2 articles to the university platform.' : 'Submitted 1 evidenced article.', 'source_excerpts' => ['article1.png page 1: publication record.', 'article2.png page 1: supporting record.'], 'limitations' => ''];
     }
 
     public function test_question_failure_is_visible_to_browser_api_and_native_page(): void
@@ -102,7 +102,7 @@ class MovQuestionnaireWorkflowTest extends TestCase
             ->assertSee('Upload MOV and analyze files')->assertSee('name="files[]"', false)->assertDontSee('name="questionnaire_token"', false);
         Http::assertNothingSent();
         $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'target_ref' => 'office:'.$target->id,
-            'files' => [UploadedFile::fake()->createWithContent('articles.pdf', '%PDF-1.4 partial record'), UploadedFile::fake()->createWithContent('support.pdf', '%PDF-1.4 supporting record')]])->assertSessionHasNoErrors()->assertRedirect();
+            'files' => [$this->movImage('articles.png'), $this->movImage('support.png')]])->assertSessionHasNoErrors()->assertRedirect();
         $file = TargetMov::with('analysis')->firstOrFail();
         $this->assertFalse($file->analysis->findings['satisfies_target']);
         $this->assertNull($file->analysis->statement);
@@ -122,7 +122,7 @@ class MovQuestionnaireWorkflowTest extends TestCase
         $this->assertFalse($file->fresh()->analysis->findings['satisfies_target']);
         $this->assertNotEmpty(app(ReportEvidence::class)->issues($report));
         Http::assertSentCount(2);
-        Http::assertSent(fn ($r) => str_contains(json_encode($r['input']), 'Campus 6') && str_contains(json_encode($r['input']), 'input_file'));
+        Http::assertSent(fn ($r) => str_contains(json_encode($r['input']), 'Campus 6') && str_contains(json_encode($r['input']), 'input_image'));
     }
 
     public function test_complete_files_need_no_questions_or_user_typed_metadata(): void
@@ -130,7 +130,7 @@ class MovQuestionnaireWorkflowTest extends TestCase
         [, $target] = $this->fixture();
         Http::fakeSequence()->push($this->response([...$this->findings(true), 'mov_title' => 'Published article records', 'mov_description' => 'Two dated university articles.', 'followup_questions' => []]));
         $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'target_ref' => 'office:'.$target->id,
-            'files' => [UploadedFile::fake()->createWithContent('articles.pdf', '%PDF-1.4 complete records')]])->assertSessionHasNoErrors()->assertRedirect();
+            'files' => [$this->movImage('articles.png')]])->assertSessionHasNoErrors()->assertRedirect();
         $file = TargetMov::with('analysis')->firstOrFail();
         $this->assertTrue($file->analysis->findings['satisfies_target']);
         $this->assertNotNull($file->analysis->statement);
@@ -146,7 +146,7 @@ class MovQuestionnaireWorkflowTest extends TestCase
             'mov_title' => 'Simulated maintenance evidence', 'mov_description' => 'A simulated test record.', 'followup_questions' => [],
         ]));
         $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'target_ref' => 'office:'.$target->id,
-            'files' => [UploadedFile::fake()->createWithContent('simulated.pdf', '%PDF-1.4 simulated test')]])->assertSessionHasNoErrors();
+            'files' => [$this->movImage('simulated.png')]])->assertSessionHasNoErrors();
         $file = TargetMov::with('analysis')->firstOrFail();
         $this->assertSame('completed', $file->analysis->status);
         $this->assertFalse($file->analysis->findings['supported']);
@@ -166,13 +166,13 @@ class MovQuestionnaireWorkflowTest extends TestCase
         $target = \App\Models\PerformanceTarget::factoryLike()->create(['targetable' => $report]);
         Http::fakeSequence()->push($this->response([...$this->findings(true), 'mov_title' => 'Report evidence', 'mov_description' => 'Supporting report records.', 'followup_questions' => []]));
         $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'target_ref' => 'report:'.$target->id,
-            'files' => [UploadedFile::fake()->createWithContent('records.pdf', '%PDF-1.4 report records')]])->assertSessionHasNoErrors()->assertRedirect();
+            'files' => [$this->movImage('records.png')]])->assertSessionHasNoErrors()->assertRedirect();
         $file = \App\Models\Mov::sole();
         $this->assertTrue($file->analysis->findings['satisfies_target']);
         $this->get(route('movs.show', $file))->assertOk()->assertSee('Report evidence');
         $this->actingAs(User::factory()->create()->assignRole('Employee'))
             ->postJson(route('movs.store'), ['mov_flow' => 'files-first', 'target_ref' => 'report:'.$target->id,
-                'files' => [UploadedFile::fake()->createWithContent('foreign.pdf', '%PDF-1.4 unauthorized')]])->assertForbidden();
+                'files' => [$this->movImage('foreign.png')]])->assertForbidden();
         $this->assertDatabaseCount('movs', 1);
         Http::assertSentCount(1);
     }
@@ -187,9 +187,9 @@ class MovQuestionnaireWorkflowTest extends TestCase
         $this->get($start->headers->get('Location'))->assertOk()->assertSee('How many articles')->assertSee('Which platform')->assertSee('name="files[]"', false);
         // The questionnaire upload must work without typing a title or description.
         $data = ['target_ref' => 'office:'.$target->id, 'questionnaire_token' => $query['questionnaire_token'], 'completed_value' => 2];
-        $this->post(route('movs.store'), [...$data, 'answers' => ['q1' => 2], 'files' => [UploadedFile::fake()->createWithContent('article1.pdf', '%PDF-1.4 first record')]])->assertSessionHasErrors('answers.q2');
+        $this->post(route('movs.store'), [...$data, 'answers' => ['q1' => 2], 'files' => [$this->movImage('article1.png')]])->assertSessionHasErrors('answers.q2');
         $this->assertDatabaseCount('target_movs', 0);
-        $this->post(route('movs.store'), [...$data, 'answers' => ['q1' => 2, 'q2' => 'University platform'], 'files' => [UploadedFile::fake()->createWithContent('article1.pdf', '%PDF-1.4 first record'), UploadedFile::fake()->createWithContent('article2.pdf', '%PDF-1.4 second record')]])->assertSessionHasNoErrors()->assertRedirect();
+        $this->post(route('movs.store'), [...$data, 'answers' => ['q1' => 2, 'q2' => 'University platform'], 'files' => [$this->movImage('article1.png'), $this->movImage('article2.png')]])->assertSessionHasNoErrors()->assertRedirect();
         $files = TargetMov::with('analysis')->get();
         $this->assertCount(2, $files);
         foreach ($files as $file) {
@@ -200,10 +200,10 @@ class MovQuestionnaireWorkflowTest extends TestCase
             $this->assertEquals(2, $file->submission_context['answers']['q1']);
         }
         Http::assertSentCount(2);
-        Http::assertSent(fn ($request) => str_contains($request['instructions'], 'Inspect ALL') && count(array_filter($request['input'][0]['content'], fn ($c) => $c['type'] === 'input_file')) === 2 && str_contains(json_encode($request['input']), 'University platform'));
+        Http::assertSent(fn ($request) => str_contains($request['instructions'], 'Inspect ALL') && count(array_filter($request['input'][0]['content'], fn ($c) => $c['type'] === 'input_image')) === 2 && str_contains(json_encode($request['input']), 'University platform'));
         $response = $this->get(route('office-targets.show', $target))->assertOk()
             ->assertSee('User-provided data')->assertSee('Findings from uploaded files')->assertSee('Your submitted answers')
-            ->assertSee('article1.pdf')->assertSee('article2.pdf');
+            ->assertSee('article1.png')->assertSee('article2.png');
         $this->assertSame(1, substr_count($response->getContent(), '>Evidence review</h3>'));
 
         $later = TargetMov::create([
@@ -212,7 +212,7 @@ class MovQuestionnaireWorkflowTest extends TestCase
         ]);
         $response = $this->get(route('office-targets.show', $target))->assertOk()
             ->assertSee('Latest submission')->assertDontSee('Earlier submission')
-            ->assertDontSee('article1.pdf')->assertDontSee('article2.pdf')->assertSee('later.pdf');
+            ->assertDontSee('article1.png')->assertDontSee('article2.png')->assertSee('later.pdf');
         $this->assertMatchesRegularExpression('/<details[^>]*\bopen\b[^>]*>\s*<summary[^>]*>\s*Latest submission/', $response->getContent());
         $later->delete();
         $report = Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $user->id, 'prepared_by' => $user->id, 'title' => 'Articles IPCR', 'status' => 'draft']);
@@ -226,13 +226,13 @@ class MovQuestionnaireWorkflowTest extends TestCase
         [$user, $target] = $this->fixture();
         Http::fakeSequence()->push($this->response($this->questions()))->push($this->response($this->findings(false)));
         $base = ['target_ref' => 'office:'.$target->id, 'title' => 'Article files', 'completed_value' => 2, 'answers' => ['q1' => 2, 'q2' => 'University platform']];
-        $this->post(route('movs.store'), [...$base, 'files' => [UploadedFile::fake()->createWithContent('proof.pdf', '%PDF-1.4 record')]])->assertSessionHasErrors('questionnaire_token');
+        $this->post(route('movs.store'), [...$base, 'files' => [$this->movImage('proof.png')]])->assertSessionHasErrors('questionnaire_token');
         $start = $this->post(route('movs.questions'), ['target_ref' => 'office:'.$target->id]);
         parse_str(parse_url($start->headers->get('Location'), PHP_URL_QUERY), $query);
         $target->assignedEmployees()->updateExistingPivot($user->id, ['allocated_target_value' => 3]);
-        $this->post(route('movs.store'), [...$base, ...$query, 'files' => [UploadedFile::fake()->createWithContent('proof.pdf', '%PDF-1.4 record')]])->assertSessionHasErrors('questions');
+        $this->post(route('movs.store'), [...$base, ...$query, 'files' => [$this->movImage('proof.png')]])->assertSessionHasErrors('questions');
         $target->assignedEmployees()->updateExistingPivot($user->id, ['allocated_target_value' => 2]);
-        $this->post(route('movs.store'), [...$base, ...$query, 'files' => [UploadedFile::fake()->createWithContent('proof.pdf', '%PDF-1.4 unrelated record')]])->assertSessionHasNoErrors();
+        $this->post(route('movs.store'), [...$base, ...$query, 'files' => [$this->movImage('proof.png')]])->assertSessionHasNoErrors();
         $this->assertFalse(TargetMov::sole()->analysis->findings['satisfies_target']);
         $report = Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $user->id, 'prepared_by' => $user->id, 'title' => 'IPCR', 'status' => 'draft']);
         $this->patch(route('report-workflow.submit', ['ipcr', $report]))->assertSessionHasErrors('mov');
@@ -249,7 +249,7 @@ class MovQuestionnaireWorkflowTest extends TestCase
         Http::fakeSequence()->push($this->response($this->questions()))->push($this->response($this->findings(true)));
         $start = $this->post(route('movs.questions'), ['target_ref' => 'report:'.$target->id])->assertSessionHasNoErrors();
         parse_str(parse_url($start->headers->get('Location'), PHP_URL_QUERY), $query);
-        $this->post(route('movs.store'), ['target_ref' => 'report:'.$target->id, ...$query, 'answers' => ['q1' => 2, 'q2' => 'University platform'], 'title' => 'Private evidence answers', 'files' => [UploadedFile::fake()->createWithContent('articles.pdf', '%PDF-1.4 two records')]])->assertSessionHasNoErrors()->assertRedirect();
+        $this->post(route('movs.store'), ['target_ref' => 'report:'.$target->id, ...$query, 'answers' => ['q1' => 2, 'q2' => 'University platform'], 'title' => 'Private evidence answers', 'files' => [$this->movImage('articles.png')]])->assertSessionHasNoErrors()->assertRedirect();
         $mov = \App\Models\Mov::sole();
         $this->assertSame('completed', $mov->analysis->status);
         $this->get(route('movs.show', $mov))->assertOk()->assertSee('University platform')->assertSee('User-provided data');
@@ -262,5 +262,9 @@ class MovQuestionnaireWorkflowTest extends TestCase
             $this->get(route('movs.create', $query))->assertRedirect(route('movs.create'))->assertSessionHasErrors('questions');
         });
         Http::assertSentCount(2);
+    }
+    private function movImage(string $filename): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent($filename, file_get_contents(public_path('images/logoslsu.png')));
     }
 }

@@ -50,10 +50,10 @@ class MultipleMovUploadTest extends TestCase
         $target->offices()->attach($user->office_id, ['allocated_target_value' => 1]);
         $target->assignedEmployees()->attach($user, ['accepted_at' => now(), 'allocated_target_value' => 1, 'assigned_by' => $user->id]);
         $base = ['target_ref' => 'office:'.$target->id, 'title' => 'Maintenance photos'];
-        $tooMany = array_map(fn ($i) => UploadedFile::fake()->create('proof'.$i.'.pdf', 1, 'application/pdf'), range(1, 21));
+        $tooMany = array_map(fn ($i) => UploadedFile::fake()->create('proof'.$i.'.png', 1, 'image/png'), range(1, 21));
         $this->post(route('movs.store'), [...$base, 'files' => $tooMany])->assertSessionHasErrors('files');
-        $this->post(route('movs.store'), [...$base, 'files' => [UploadedFile::fake()->create('good.pdf', 1, 'application/pdf'), UploadedFile::fake()->create('bad.exe', 1, 'application/octet-stream')]])->assertSessionHasErrors('files.1');
-        $tooLarge = array_map(fn ($i) => UploadedFile::fake()->create('large'.$i.'.pdf', 9 * 1024, 'application/pdf'), range(1, 4));
+        $this->post(route('movs.store'), [...$base, 'files' => [UploadedFile::fake()->create('good.png', 1, 'image/png'), UploadedFile::fake()->create('bad.exe', 1, 'application/octet-stream')]])->assertSessionHasErrors('files.1');
+        $tooLarge = array_map(fn ($i) => UploadedFile::fake()->create('large'.$i.'.png', 9 * 1024, 'image/png'), range(1, 4));
         $this->post(route('movs.store'), [...$base, 'files' => $tooLarge])->assertSessionHasErrors('files');
         $this->assertDatabaseCount('target_movs', 0);
         $this->assertSame([], Storage::disk('local')->allFiles());

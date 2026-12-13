@@ -30,7 +30,7 @@ class DirectorTargetNotificationTest extends TestCase
         $target->assignedEmployees()->attach($head->id, ['assigned_by' => $head->id, 'accepted_at' => now(), 'allocated_target_value' => 1]);
         $this->actingAs($head)->post(route('target-movs.store', $target), [
             'accomplishment' => 'Records reviewed', 'completed_value' => 1,
-            'files' => [UploadedFile::fake()->create('report.pdf', 10, 'application/pdf'), UploadedFile::fake()->create('evidence.pdf', 10, 'application/pdf')],
+            'files' => [UploadedFile::fake()->create('report.png', 10, 'image/png'), UploadedFile::fake()->create('evidence.png', 10, 'image/png')],
         ])->assertSessionHasNoErrors()->assertRedirect();
         $notice = $director->notifications()->where('type', TargetMovSubmittedNotification::class)->sole();
         $this->assertEquals($target->id, $notice->data['target_id']);

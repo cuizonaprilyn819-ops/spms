@@ -51,7 +51,7 @@ class OfficeTargetEmployeeTest extends TestCase
 
         $revised = \App\Models\TargetMov::create(['office_target_id' => $target->id, 'user_id' => $employee->id, 'office_id' => $office->id,
             'accomplishment' => 'Revised checklist', 'path' => 'revised.pdf', 'original_name' => 'revised.pdf']);
-        $storage->put('revised.pdf', 'Example revised file');
+        $storage->put('revised.pdf', "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF");
         $this->actingAs($planner)->patch($reviewUrl, ['decision' => 'approved'])->assertUnprocessable();
         $this->patch(route('target-movs.review', $revised), ['decision' => 'approved'])->assertSessionHasNoErrors()->assertRedirect();
         $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($report));
@@ -102,16 +102,17 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->actingAs($employee)->get($targetPage)->assertOk()
             ->assertSee('MOV uploads are closed for this assignment.')
             ->assertSee('revised.pdf')->assertDontSee('Upload MOV files');
+        $this->get(route('target-movs.preview', $revised))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->get(route('movs.create', ['office_target_id' => $target->id]))
             ->assertRedirect($targetPage.'#target-movs');
         $this->get(route('movs.create'))->assertOk()->assertDontSee('value="office:'.$target->id.'"', false);
         $this->post(route('target-movs.store', $target), [
             'accomplishment' => 'Another checklist',
-            'files' => [\Illuminate\Http\UploadedFile::fake()->create('another.pdf', 10, 'application/pdf')],
+            'files' => [\Illuminate\Http\UploadedFile::fake()->create('another.png', 10, 'image/png')],
         ])->assertUnprocessable();
         $this->post(route('movs.store'), [
             'target_ref' => 'office:'.$target->id, 'mov_flow' => 'files-first',
-            'files' => [\Illuminate\Http\UploadedFile::fake()->create('another.pdf', 10, 'application/pdf')],
+            'files' => [\Illuminate\Http\UploadedFile::fake()->create('another.png', 10, 'image/png')],
         ])->assertUnprocessable();
         $this->assertDatabaseCount('target_movs', 2);
     }
@@ -153,27 +154,27 @@ class OfficeTargetEmployeeTest extends TestCase
         $storage = \Illuminate\Support\Facades\Storage::fake('local');
         $upload = route('target-movs.store', $target);
         $this->post($upload, ['accomplishment' => 'Completed the assigned work.',
-            'files' => [\Illuminate\Http\UploadedFile::fake()->create('evidence.pdf', 20, 'application/pdf')]])
+            'files' => [\Illuminate\Http\UploadedFile::fake()->createWithContent('evidence.png', file_get_contents(public_path('images/logoslsu.png')))]])
             ->assertSessionHasNoErrors()->assertRedirect();
         $mov = \App\Models\TargetMov::sole();
         $this->assertEquals($target->id, $mov->office_target_id);
         foreach ([$employee, $supervisor, $director] as $viewer) {
             $this->actingAs($viewer)->get(route('movs.index'))->assertOk()
-                ->assertSee('evidence.pdf')->assertSee($target->title)
+                ->assertSee('evidence.png')->assertSee($target->title)
                 ->assertSee('Assigned Office Target Evidence');
         }
-        $this->actingAs($outsider)->get(route('movs.index'))->assertOk()->assertDontSee('evidence.pdf');
+        $this->actingAs($outsider)->get(route('movs.index'))->assertOk()->assertDontSee('evidence.png');
         $this->actingAs($employee);
         $storage->assertExists($mov->path);
         $this->assertSame(1, $supervisor->notifications()->where('type', \App\Notifications\TargetMovSubmittedNotification::class)->count());
-        $this->get(route('target-movs.download', $mov))->assertDownload('evidence.pdf');
-        \Illuminate\Support\Facades\Storage::disk('local')->put($mov->path, "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF");
-        $this->get(route('target-movs.preview', $mov))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get(route('target-movs.download', $mov))->assertDownload('evidence.png');
+        $preview = $this->get(route('target-movs.preview', $mov))->assertOk();
+        $this->assertContains($preview->headers->get('Content-Type'), ['image/png', 'image/webp']);
         $this->post($upload, ['accomplishment' => 'Word document', 'files' => [\Illuminate\Http\UploadedFile::fake()->create('document.docx', 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')]])->assertSessionHasErrors('files.0');
         $this->post($upload, ['accomplishment' => 'Bad file', 'files' => [\Illuminate\Http\UploadedFile::fake()->create('bad.txt', 10, 'text/plain')]])->assertSessionHasErrors('files.0');
-        $this->post($upload, ['accomplishment' => 'Large file', 'files' => [\Illuminate\Http\UploadedFile::fake()->create('big.pdf', 10241, 'application/pdf')]])->assertSessionHasErrors('files.0');
+        $this->post($upload, ['accomplishment' => 'Large file', 'files' => [\Illuminate\Http\UploadedFile::fake()->create('big.png', 10241, 'image/png')]])->assertSessionHasErrors('files.0');
         $this->actingAs($supervisor)->get(route('office-targets.show', $target))->assertOk()->assertSee('Completed the assigned work.');
-        $this->get(route('target-movs.download', $mov))->assertDownload('evidence.pdf');
+        $this->get(route('target-movs.download', $mov))->assertDownload('evidence.png');
         $this->post($upload)->assertForbidden();
         $this->actingAs($outsider)->post($upload)->assertForbidden();
         $this->get(route('target-movs.download', $mov))->assertForbidden();
@@ -198,7 +199,7 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->get(route('reports.excel', 'ipcr'))->assertOk();
         $files = [];
         for ($i = 0; $i < 21; $i++) {
-            $files[] = \Illuminate\Http\UploadedFile::fake()->create('proof'.$i.'.pdf', 10, 'application/pdf');
+            $files[] = \Illuminate\Http\UploadedFile::fake()->create('proof'.$i.'.png', 10, 'image/png');
         }
         $this->post($upload, ['accomplishment' => 'Too many files', 'files' => $files])->assertSessionHasErrors('files');
         $this->assertDatabaseCount('target_movs', 1);

@@ -43,7 +43,7 @@ class EvidenceAi
                 'pdf' => 'application/pdf', 'jpg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp',
                 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
                 'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                default => throw new RuntimeException('Export this MOV as PDF or an image and upload it again for analysis.'),
+                default => throw new RuntimeException('Upload this MOV as a JPEG, PNG, or WebP image for analysis.'),
             };
             $file = in_array($extension, ['jpg', 'jpeg', 'png', 'webp'], true)
                 ? ['type' => 'input_image', 'image_url' => 'data:'.$mime.';base64,'.base64_encode($bytes)]

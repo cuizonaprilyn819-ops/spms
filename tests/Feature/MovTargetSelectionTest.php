@@ -25,11 +25,11 @@ class MovTargetSelectionTest extends TestCase
         $mine->assignedEmployees()->attach($user, ['accepted_at' => now(), 'allocated_target_value' => 1, 'assigned_by' => $user->id]);
         $pending->assignedEmployees()->attach($user, ['allocated_target_value' => 1, 'assigned_by' => $user->id]);
         $this->actingAs($user)->get(route('movs.create'))->assertOk()->assertSee('Select target for this MOV')->assertSee('My maintenance')->assertDontSee('Pending acceptance')->assertDontSee('General evidence');
-        $this->post(route('movs.store'), ['target_ref' => 'office:'.$pending->id, 'title' => 'Evidence', 'file' => UploadedFile::fake()->createWithContent('proof.pdf', '%PDF-1.4 fixture')])->assertForbidden();
+        $this->post(route('movs.store'), ['target_ref' => 'office:'.$pending->id, 'title' => 'Evidence', 'file' => UploadedFile::fake()->create('proof.png', 1, 'image/png')])->assertForbidden();
         $this->assertSame([], Storage::disk('local')->allFiles());
         $token = $this->prepareMovQuestions('office:'.$mine->id);
         $this->mock(\App\Services\EvidenceAi::class, fn ($mock) => $mock->shouldReceive('analyze')->once()->withArgs(fn ($mov) => $mov instanceof TargetMov && $mov->office_target_id === $mine->id));
-        $this->post(route('movs.store'), ['questionnaire_token' => $token, 'completed_value' => 1, 'answers' => ['q1' => 1, 'q2' => 'Maintenance completed.'], 'target_ref' => 'office:'.$mine->id, 'title' => 'Maintenance evidence', 'description' => 'Completed maintenance', 'file' => UploadedFile::fake()->createWithContent('proof.pdf', '%PDF-1.4 fixture')])->assertSessionHasNoErrors()->assertRedirect(route('office-targets.show', $mine).'#target-movs');
+        $this->post(route('movs.store'), ['questionnaire_token' => $token, 'completed_value' => 1, 'answers' => ['q1' => 1, 'q2' => 'Maintenance completed.'], 'target_ref' => 'office:'.$mine->id, 'title' => 'Maintenance evidence', 'description' => 'Completed maintenance', 'file' => UploadedFile::fake()->create('proof.png', 1, 'image/png')])->assertSessionHasNoErrors()->assertRedirect(route('office-targets.show', $mine).'#target-movs');
         $mov = TargetMov::sole();
         $this->assertEquals($mine->id, $mov->office_target_id);
         $this->assertSame($user->id, $mov->user_id);
@@ -44,8 +44,8 @@ class MovTargetSelectionTest extends TestCase
         $user = User::factory()->create()->assignRole('Employee');
         $other = \App\Models\PerformanceTarget::factoryLike()->create();
         $this->actingAs($user)->get(route('movs.create'))->assertOk()->assertViewHas('targets', fn ($targets) => $targets->isEmpty());
-        $this->post(route('movs.store'), ['title' => 'Evidence', 'file' => UploadedFile::fake()->createWithContent('proof.pdf', '%PDF-1.4 fixture')])->assertSessionHasErrors('performance_target_id');
-        $this->post(route('movs.store'), ['target_ref' => 'report:'.$other->id, 'title' => 'Evidence', 'file' => UploadedFile::fake()->createWithContent('proof.pdf', '%PDF-1.4 fixture')])->assertForbidden();
+        $this->post(route('movs.store'), ['title' => 'Evidence', 'file' => UploadedFile::fake()->create('proof.png', 1, 'image/png')])->assertSessionHasErrors('performance_target_id');
+        $this->post(route('movs.store'), ['target_ref' => 'report:'.$other->id, 'title' => 'Evidence', 'file' => UploadedFile::fake()->create('proof.png', 1, 'image/png')])->assertForbidden();
         $this->assertSame([], Storage::disk('public')->allFiles());
     }
 

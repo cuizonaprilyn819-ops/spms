@@ -78,6 +78,7 @@
                         notice: '',
                         validateFiles(files) {
                             if (files.length > {{ \App\Support\MovUpload::MAX_FILES }}) return 'Select at most 20 files.';
+                            if (files.some(file => !/\.(jpe?g|png|webp)$/i.test(file.name))) return 'Select JPEG, PNG, or WebP images only.';
                             if (files.some(file => file.size > 10 * 1024 * 1024)) return 'Each file must be 10 MB or smaller.';
                             if (files.reduce((sum, file) => sum + file.size, 0) > {{ \App\Support\MovUpload::MAX_TOTAL_BYTES }}) return 'Select up to 35 MB per batch.';
                             return '';
@@ -102,14 +103,14 @@
                     }">
                         <x-input-label for="files" :value="__('MOV Files')" />
                         <input id="files" x-ref="files" name="files[]" type="file" multiple required
-                            accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" aria-describedby="mov-file-limits"
+                            accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}" aria-describedby="mov-file-limits"
                             :class="{ 'sr-only': enabled }"
                             @change="if (!enabled) { $el.setCustomValidity(validateFiles(Array.from($el.files))); $el.reportValidity(); }"
                             @invalid="if (enabled) { $event.preventDefault(); notice = 'Select at least one MOV file.'; $refs.addFiles.focus(); }"
                             class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm file:mr-4 file:rounded-lg file:border-0 file:bg-spms-navy file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white focus:border-spms-sky focus:outline-none focus:ring-spms-sky">
                         <div x-cloak x-show="enabled" class="mt-1 space-y-2 rounded-lg border border-gray-300 p-3">
                             <input x-ref="picker" type="file" class="hidden" multiple
-                                accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" @change="addFiles($el)">
+                                accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}" @change="addFiles($el)">
                             <div class="flex flex-wrap items-center gap-3">
                                 <button x-ref="addFiles" type="button" @click="$refs.picker.click()" aria-describedby="mov-file-limits"
                                     class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-spms-navy px-4 py-2 text-sm font-semibold text-white hover:bg-spms-navy-hover focus:outline-none focus:ring-2 focus:ring-spms-sky">
@@ -130,7 +131,7 @@
                             </ul>
                             <p x-show="notice" x-text="notice" role="alert" class="text-sm text-red-700"></p>
                         </div>
-                        <p id="mov-file-limits" class="mt-2 text-xs text-gray-500">Up to 20 files per submission, 10 MB per file and 35 MB total. Assigned targets accept PDF, JPG, PNG or WebP. Report targets also accept DOCX and XLSX.</p>
+                        <p id="mov-file-limits" class="mt-2 text-xs text-gray-500">JPEG, PNG, and WebP images only. Up to 20 images per submission, 10 MB per image and 35 MB total.</p>
                         <x-input-error :messages="$errors->get('files')" class="mt-2" />
                         @foreach($errors->get('files.*') as $messages)<x-input-error :messages="$messages" class="mt-2" />@endforeach
                         <x-input-error :messages="$errors->get('file')" class="mt-2" />

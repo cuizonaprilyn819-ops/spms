@@ -27,7 +27,7 @@ class MovNotificationPerspectiveTest extends TestCase
         $target = OfficeTarget::create(['title' => 'University articles', 'success_indicator' => 'Two articles', 'target_value' => 2, 'unit_of_measure' => 'articles', 'weight' => 10, 'deadline' => '2026-12-31', 'priority' => 'medium', 'created_by' => $submitter->id]);
         $target->offices()->attach($office->id, ['allocated_target_value' => 2]);
         $target->assignedEmployees()->attach($submitter, ['accepted_at' => now(), 'allocated_target_value' => 2, 'assigned_by' => $submitter->id]);
-        $this->actingAs($submitter)->post(route('movs.store'), ['target_ref' => 'office:'.$target->id, 'title' => 'Article evidence', 'files' => [UploadedFile::fake()->create('article1.pdf', 1, 'application/pdf'), UploadedFile::fake()->create('article2.pdf', 1, 'application/pdf')]])->assertSessionHasNoErrors()->assertRedirect();
+        $this->actingAs($submitter)->post(route('movs.store'), ['target_ref' => 'office:'.$target->id, 'title' => 'Article evidence', 'files' => [UploadedFile::fake()->create('article1.png', 1, 'image/png'), UploadedFile::fake()->create('article2.png', 1, 'image/png')]])->assertSessionHasNoErrors()->assertRedirect();
         $own = $submitter->notifications()->sole()->data;
         $parentNotice = $director->notifications()->sole()->data;
         $this->assertSame('You submitted your evidence for "University articles" to your supervisor.', $own['message']);

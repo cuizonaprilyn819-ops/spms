@@ -80,13 +80,13 @@ class BrowserApiTest extends TestCase
         $this->post('/api/movs', [
             'target_ref' => 'report:'.$target->id,
             'title' => 'API Evidence',
-            'file' => UploadedFile::fake()->create('evidence.pdf', 50, 'application/pdf'),
+            'file' => UploadedFile::fake()->create('evidence.png', 50, 'image/png'),
         ])->assertOk()->assertJsonStructure(['redirect']);
         $mov = Mov::firstOrFail();
         $this->assertSame($user->id, $mov->uploaded_by);
         $storage->assertExists($mov->file_path);
         $this->getJson('/api/movs/'.$mov->id)->assertOk()->assertJsonStructure(['html']);
-        $this->get('/api/movs/'.$mov->id.'/download')->assertDownload('evidence.pdf');
+        $this->get('/api/movs/'.$mov->id.'/download')->assertDownload('evidence.png');
     }
 
     public function test_ipcr_listing_does_not_expose_another_employees_records(): void

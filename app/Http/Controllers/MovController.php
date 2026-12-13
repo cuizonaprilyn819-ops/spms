@@ -98,9 +98,9 @@ class MovController extends Controller
             'title' => ['required_without:questionnaire_token', 'nullable', 'string', 'max:255'],
             'questionnaire_token' => ['nullable', 'uuid'],
             'description' => ['nullable', 'string', 'max:2000'],
-            'file' => ['required_without:files', 'nullable', 'prohibits:files', 'file', 'mimes:pdf,docx,xlsx,jpg,jpeg,png,webp', 'max:10240'],
+            'file' => ['required_without:files', 'nullable', 'prohibits:files', ...\App\Support\MovUpload::IMAGE_RULES],
             'files' => ['required_without:file', 'nullable', 'prohibits:file', 'array', 'min:1', 'max:'.\App\Support\MovUpload::MAX_FILES],
-            'files.*' => ['required', 'file', 'mimes:pdf,docx,xlsx,jpg,jpeg,png,webp', 'max:10240'],
+            'files.*' => ['required', ...\App\Support\MovUpload::IMAGE_RULES],
         ]);
         $files = $request->file('files') ?: [$request->file('file')];
         \App\Support\MovUpload::checkTotal($files);

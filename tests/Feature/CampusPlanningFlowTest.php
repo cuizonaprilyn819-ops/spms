@@ -128,7 +128,7 @@ class CampusPlanningFlowTest extends TestCase
             $plans[] = $plan;
             $targets[] = $line;
         }
-        $this->actingAs($this->employee)->post(route('planning.output', $line), ['reference' => 'DEMO-BATCH-2', 'quantity' => 2, 'details' => 'Two simulated exchange deployments', 'evidence' => UploadedFile::fake()->create('demo.pdf', 1, 'application/pdf')])->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($this->employee)->post(route('planning.output', $line), ['reference' => 'DEMO-BATCH-2', 'quantity' => 2, 'details' => 'Two simulated exchange deployments', 'evidence' => UploadedFile::fake()->create('demo.png', 1, 'image/png')])->assertRedirect()->assertSessionHasNoErrors();
         $output = PlanningOutput::sole();
         $this->actingAs($this->admin)->post(route('planning.output-validate', $output))->assertRedirect()->assertSessionHasNoErrors();
         foreach ($targets as $target) {

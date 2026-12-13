@@ -55,7 +55,7 @@ class TargetMovController extends Controller
             'accomplishment' => ['required', 'string', 'max:5000'],
             'completed_value' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'],
             'files' => ['required', 'array', 'min:1', 'max:'.\App\Support\MovUpload::MAX_FILES],
-            'files.*' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
+            'files.*' => ['required', ...\App\Support\MovUpload::IMAGE_RULES],
         ]);
         \App\Support\MovUpload::checkTotal($request->file('files'));
         $context = app(\App\Services\MovQuestions::class)->submission($request, 'office:'.$officeTarget->id);

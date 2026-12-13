@@ -8,6 +8,8 @@ class MovUpload
 {
     public const MAX_FILES = 20;
     public const MAX_TOTAL_BYTES = 35 * 1024 * 1024;
+    public const IMAGE_RULES = ['file', 'mimetypes:image/jpeg,image/png,image/webp', 'extensions:jpg,jpeg,png,webp', 'max:10240'];
+    public const IMAGE_ACCEPT = '.jpg,.jpeg,.png,.webp';
 
     public static function checkTotal(array $files): void
     {

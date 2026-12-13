@@ -112,7 +112,7 @@ class CommitmentPlanningTest extends TestCase
             $employee->assignRole('Employee');
             [$ip,$it] = $this->link($up, $ut, $unit, 'ipcr', $amount, $employee);
             $this->approve($ip);
-            $this->actingAs($employee)->post(route('planning.output', $it), ['reference' => 'BATCH-'.$unit->id, 'details' => 'New completed requests', 'quantity' => $amount, 'evidence' => UploadedFile::fake()->create('proof.pdf', 1, 'application/pdf')])->assertRedirect()->assertSessionHasNoErrors();
+            $this->actingAs($employee)->post(route('planning.output', $it), ['reference' => 'BATCH-'.$unit->id, 'details' => 'New completed requests', 'quantity' => $amount, 'evidence' => UploadedFile::fake()->create('proof.png', 1, 'image/png')])->assertRedirect()->assertSessionHasNoErrors();
             $out = PlanningOutput::where('performance_target_id', $it->id)->sole();
             $this->actingAs($this->reviewer)->post(route('planning.output-validate', $out))->assertRedirect();
             $this->assertSame('draft', $ip->report->fresh()->status);
@@ -228,7 +228,7 @@ class CommitmentPlanningTest extends TestCase
     public function test_outputs_are_not_double_counted_and_overachievement_keeps_original_commitment(): void
     {
         [$office,$root,$source] = $this->root('count', 10);
-        $payload = ['reference' => 'UNIQUE-1', 'details' => 'Extra requests completed', 'quantity' => 12, 'evidence' => UploadedFile::fake()->create('proof.pdf', 1, 'application/pdf')];
+        $payload = ['reference' => 'UNIQUE-1', 'details' => 'Extra requests completed', 'quantity' => 12, 'evidence' => UploadedFile::fake()->create('proof.png', 1, 'image/png')];
         $this->actingAs($office->head)->post(route('planning.output', $source), $payload)->assertRedirect()->assertSessionHasNoErrors();
         $this->post(route('planning.output', $source), $payload)->assertStatus(422);
         $this->assertDatabaseCount('planning_outputs', 1);
@@ -282,7 +282,7 @@ class CommitmentPlanningTest extends TestCase
     {
         [$office,$root,$target] = $this->root('count', 10);
         foreach ([['C1', 4], ['C2', 4], ['C3', 7]] as [$reference,$quantity]) {
-            $this->actingAs($office->head)->post(route('planning.output', $target), ['reference' => $reference, 'quantity' => $quantity, 'submission_mode' => 'cumulative', 'details' => 'Cumulative requests', 'evidence' => UploadedFile::fake()->create('proof.pdf', 1, 'application/pdf')])->assertRedirect()->assertSessionHasNoErrors();
+            $this->actingAs($office->head)->post(route('planning.output', $target), ['reference' => $reference, 'quantity' => $quantity, 'submission_mode' => 'cumulative', 'details' => 'Cumulative requests', 'evidence' => UploadedFile::fake()->create('proof.png', 1, 'image/png')])->assertRedirect()->assertSessionHasNoErrors();
         }
         $this->assertEquals(7, $this->engine->summary($target)['reported']);
         $out = PlanningOutput::where('reference', 'C2')->sole();
@@ -293,9 +293,9 @@ class CommitmentPlanningTest extends TestCase
     public function test_supplementary_evidence_never_adds_another_quantity(): void
     {
         [$office,$root,$target] = $this->root('count', 10);
-        $this->actingAs($office->head)->post(route('planning.output', $target), ['reference' => 'EVIDENCE-1', 'details' => 'Ten requests', 'quantity' => 10, 'evidence' => UploadedFile::fake()->create('first.pdf', 1, 'application/pdf')])->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($office->head)->post(route('planning.output', $target), ['reference' => 'EVIDENCE-1', 'details' => 'Ten requests', 'quantity' => 10, 'evidence' => UploadedFile::fake()->create('first.png', 1, 'image/png')])->assertRedirect()->assertSessionHasNoErrors();
         $out = PlanningOutput::sole();
-        $this->post(route('planning.output-evidence', $out), ['evidence' => UploadedFile::fake()->create('extra.pdf', 1, 'application/pdf')])->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('planning.output-evidence', $out), ['evidence' => UploadedFile::fake()->create('extra.png', 1, 'image/png')])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertEquals(10, $this->engine->summary($target)['reported']);
         $this->assertDatabaseCount('planning_outputs', 1);
         $this->get(route('planning.output-download', $out).'?attachment=0')->assertOk();
@@ -311,7 +311,7 @@ class CommitmentPlanningTest extends TestCase
         [$pb,$tb] = $this->link($root, $target, $b, 'dpcr', 1);
         $tb->update(['contributes_only' => true, 'quantity' => 0]);
         $this->approve($pb);
-        $this->actingAs($a->head)->post(route('planning.output', $ta), ['reference' => 'EVENT-1', 'details' => 'One joint event', 'quantity' => 1, 'evidence' => UploadedFile::fake()->create('proof.pdf', 1, 'application/pdf')])->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($a->head)->post(route('planning.output', $ta), ['reference' => 'EVENT-1', 'details' => 'One joint event', 'quantity' => 1, 'evidence' => UploadedFile::fake()->create('proof.png', 1, 'image/png')])->assertRedirect()->assertSessionHasNoErrors();
         $out = PlanningOutput::sole();
         $this->actingAs($b->head)->post(route('planning.contribution', $out), ['performance_target_id' => $tb->id, 'details' => 'Contributed logistics'])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseCount('planning_contributions', 1);
@@ -378,7 +378,7 @@ class CommitmentPlanningTest extends TestCase
         [$office,$root,$target] = $this->root('count', 10);
         $ratings = ['quality_rating' => 4, 'efficiency_rating' => 4, 'timeliness_rating' => 4, 'remarks' => 'Evidence reviewed'];
         $this->actingAs($this->reviewer)->post(route('planning.rate', $target), $ratings)->assertStatus(422);
-        $this->actingAs($office->head)->post(route('planning.output', $target), ['reference' => 'FINAL-1', 'details' => 'Completed requests', 'quantity' => 10, 'evidence' => UploadedFile::fake()->createWithContent('proof.pdf', '%PDF-1.4 evidence fixture')])->assertRedirect();
+        $this->actingAs($office->head)->post(route('planning.output', $target), ['reference' => 'FINAL-1', 'details' => 'Completed requests', 'quantity' => 10, 'evidence' => UploadedFile::fake()->createWithContent('proof.png', file_get_contents(public_path('images/logoslsu.png')))])->assertRedirect();
         $this->actingAs($this->reviewer)->post(route('planning.output-validate', PlanningOutput::sole()))->assertRedirect();
         $this->post(route('planning.rate', $target), $ratings)->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('draft', $root->report->fresh()->status);

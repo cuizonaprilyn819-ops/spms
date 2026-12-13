@@ -104,7 +104,7 @@
 @if($plan->state==='approved' && ($plan->employee_id===auth()->id() || (!$plan->employee_id && $plan->office->head_id===auth()->id())))<details class="mt-4"><summary>Record supporting output</summary><p class="text-sm text-gray-600">Use a unique business reference for each output or non-overlapping batch. Choose new output or a cumulative total. Keep the same method for this assignment; repeated totals are not added together.</p><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output',$t) }}">
 @csrf<label>Reporting method<select name="submission_mode"><option value="incremental">New output only</option><option value="cumulative">Cumulative total for this assignment</option></select></label><label>Unique output / batch reference<input name="reference" required></label><label>Details<textarea name="details" required></textarea></label><label>Quantity for the selected reporting method<input name="quantity" type="number" step="0.01" min="0.01" value="{{ $t->measurement==='rate' ? 1 : '' }}" required></label>
 @if($t->measurement==='rate')<div class="grid gap-3 sm:grid-cols-2"><label>Cases meeting the standard<input name="numerator" type="number" step="0.01" min="0" required></label><label>Total cases<input name="denominator" type="number" step="0.01" min="0.01" required></label></div>
-@endif<label>Supporting evidence (PDF or image)<input type="file" name="evidence" required accept=".pdf,.png,.jpg,.jpeg"></label><button>Submit reported output</button></form></details>
+@endif<label>Supporting evidence (JPEG, PNG, or WebP)<input type="file" name="evidence" required accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}"></label><button>Submit reported output</button></form></details>
 @endif
 @if($canManage && $t->measurement==='shared')<details class="mt-4"><summary>Record a contribution without counting another output</summary><form class="planning-form" method="post" action="{{ route('planning.contribution', $s['outputs']->first()?->id ?? 0) }}">
 @csrf<input type="hidden" name="performance_target_id" value="{{ $t->id }}"><label>Contribution details<textarea name="details" required></textarea></label><p>Use the accountable owner’s output record. If none is listed below, its owner must report it first.</p><button
@@ -116,7 +116,7 @@
 <a class="ml-3 text-blue-700 underline" href="{{ route('planning.output-download',$out) }}?attachment={{ $index }}">{{ $file['name'] }}</a>
 @endforeach
 @if($out->submitted_by===auth()->id() && $plan->report->status!=='approved')
-<details class="mt-3"><summary>Add supporting file without changing quantity</summary><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output-evidence',$out) }}">@csrf<label>Additional evidence<input type="file" name="evidence" accept=".pdf,.jpg,.jpeg,.png" required></label><button>Add supporting file</button></form></details>
+<details class="mt-3"><summary>Add supporting file without changing quantity</summary><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output-evidence',$out) }}">@csrf<label>Additional evidence (JPEG, PNG, or WebP)<input type="file" name="evidence" accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}" required></label><button>Add supporting file</button></form></details>
 @endif
 
 @if($out->target->plan->reviewer_id===auth()->id() && !$out->validated_at)<form class="planning-form" method="post" action="{{ route('planning.output-validate',$out) }}">

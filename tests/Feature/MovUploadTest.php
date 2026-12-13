@@ -74,7 +74,8 @@ class MovUploadTest extends TestCase
         $response->assertSee('Monitoring Photo');
     }
 
-    public function test_unsupported_mov_file_types_are_rejected(): void
+    #[DataProvider('rejectedMovFiles')]
+    public function test_unsupported_mov_file_types_are_rejected(string $filename, string $mimeType): void
     {
         Storage::fake('public');
         $this->seed(RoleSeeder::class);
@@ -85,8 +86,9 @@ class MovUploadTest extends TestCase
         $response = $this
             ->actingAs($user)
             ->post(route('movs.store'), [
+                'performance_target_id' => $this->uploadTarget($user)->id,
                 'title' => 'Invalid MOV',
-                'file' => UploadedFile::fake()->create('script.exe', 12, 'application/octet-stream'),
+                'file' => UploadedFile::fake()->create($filename, 12, $mimeType),
             ]);
 
         $response->assertSessionHasErrors('file');
@@ -102,10 +104,22 @@ class MovUploadTest extends TestCase
     public static function acceptedMovFiles(): array
     {
         return [
+            'jpg' => ['evidence.jpg', 'image/jpeg'],
+            'jpeg' => ['evidence.jpeg', 'image/jpeg'],
+            'png' => ['evidence.png', 'image/png'],
+            'webp' => ['evidence.webp', 'image/webp'],
+        ];
+    }
+
+    public static function rejectedMovFiles(): array
+    {
+        return [
             'pdf' => ['evidence.pdf', 'application/pdf'],
             'docx' => ['evidence.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
             'xlsx' => ['evidence.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
-            'jpg' => ['evidence.jpg', 'image/jpeg'],
+            'gif' => ['evidence.gif', 'image/gif'],
+            'svg' => ['evidence.svg', 'image/svg+xml'],
+            'renamed pdf' => ['evidence.png', 'application/pdf'],
         ];
     }
 }

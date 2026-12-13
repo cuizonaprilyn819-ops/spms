@@ -29,7 +29,7 @@ class PerformanceTargetEvidenceTest extends TestCase
         $this->post(route('movs.store'), [
             'performance_target_id' => $target->id,
             'title' => 'Signed target evidence',
-            'file' => UploadedFile::fake()->create('evidence.pdf', 10, 'application/pdf'),
+            'file' => UploadedFile::fake()->create('evidence.png', 10, 'image/png'),
         ])->assertSessionHasNoErrors()->assertRedirect();
         $mov = $target->movs()->sole();
         $this->assertEquals($target->id, $mov->performanceTarget->id);
@@ -52,7 +52,7 @@ class PerformanceTargetEvidenceTest extends TestCase
         $this->actingAs($user)->post(route('movs.store'), [
             'performance_target_id' => 999999,
             'title' => 'Invalid target',
-            'file' => UploadedFile::fake()->create('evidence.pdf', 10, 'application/pdf'),
+            'file' => UploadedFile::fake()->create('evidence.png', 10, 'image/png'),
         ])->assertSessionHasErrors('performance_target_id');
         $this->assertSame(0, Mov::count());
         $this->assertEmpty(Storage::disk('public')->allFiles());

@@ -38,7 +38,7 @@ class EvidenceBatchAi
             foreach ($files as $file) {
                 $name = $file->original_name;
                 $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-                $mime = match ($extension) { 'pdf' => 'application/pdf', 'jpg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', default => throw new RuntimeException('Unsupported MOV format. Upload PDF, images, DOCX or XLSX.') };
+                $mime = match ($extension) { 'pdf' => 'application/pdf', 'jpg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', default => throw new RuntimeException('Unsupported MOV format. Upload a JPEG, PNG, or WebP image.') };
                 $bytes = Storage::disk($isReport ? 'public' : 'local')->get($isReport ? $file->file_path : $file->path);
                 if ($bytes === '') throw new RuntimeException('A MOV file is empty. Upload readable evidence and retry.');
                 $content[] = ['type' => 'input_text', 'text' => 'Evidence file '.$file->id.': '.$name];

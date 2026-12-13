@@ -148,7 +148,7 @@ class MultiCampusPlanningTest extends TestCase
             $employee->assignRole('Employee');
             [$ip, $it] = $this->child($up, $ut, $unit, 'ipcr', $share, $employee);
             $this->approve($ip);
-            $this->actingAs($employee)->post(route('planning.output', $it), ['reference' => 'EXCHANGE-'.$i, 'details' => 'Verified deployment batch', 'quantity' => $share, 'evidence' => UploadedFile::fake()->create('evidence.pdf', 1, 'application/pdf')])->assertRedirect()->assertSessionHasNoErrors();
+            $this->actingAs($employee)->post(route('planning.output', $it), ['reference' => 'EXCHANGE-'.$i, 'details' => 'Verified deployment batch', 'quantity' => $share, 'evidence' => UploadedFile::fake()->create('evidence.png', 1, 'image/png')])->assertRedirect()->assertSessionHasNoErrors();
             $out = PlanningOutput::where('performance_target_id', $it->id)->sole();
             $this->actingAs($this->admin)->post(route('planning.output-validate', $out))->assertRedirect();
             $this->get(route('ipcrs.show', $ip->report))->assertRedirect(route('planning.show', $ip));
@@ -343,7 +343,7 @@ class MultiCampusPlanningTest extends TestCase
             [$division, $divisionTarget] = $this->child($campusPlan, $campusTarget, $this->departments[$i], 'dpcr', 1);
             $this->approve($division);
             if ($i === 1) {
-                $this->actingAs($this->departments[$i]->head)->post(route('planning.output', $divisionTarget), ['reference' => 'SOUTH-DEPLOYMENT', 'details' => 'Private south campus evidence', 'quantity' => 1, 'evidence' => UploadedFile::fake()->create('private-proof.pdf', 1, 'application/pdf')])->assertRedirect()->assertSessionHasNoErrors();
+                $this->actingAs($this->departments[$i]->head)->post(route('planning.output', $divisionTarget), ['reference' => 'SOUTH-DEPLOYMENT', 'details' => 'Private south campus evidence', 'quantity' => 1, 'evidence' => UploadedFile::fake()->create('private-proof.png', 1, 'image/png')])->assertRedirect()->assertSessionHasNoErrors();
             }
         }
         $planner = User::factory()->create();
