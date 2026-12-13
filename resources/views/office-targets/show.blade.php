@@ -1,5 +1,25 @@
 <x-app-layout>
-<x-slot name="header"><div class="flex items-center justify-between gap-4"><div><h2 class="text-xl font-bold text-spms-ink">{{ $target->title }}</h2><p class="mt-1 text-sm text-gray-500">Assigned by {{ $target->createdBy?->name }}</p></div><div class="flex gap-2">@if(Auth::user()->hasRole('Administrator') || $target->created_by === Auth::id())<a href="{{ route('office-targets.edit', $target) }}" class="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-spms-ink">Edit</a>@endif @if($target->file_path)<a href="{{ route('office-targets.download', $target) }}" class="rounded-lg bg-spms-navy px-5 py-2.5 text-sm font-semibold text-white">Download Reference</a>@endif</div></div></x-slot>
+@php
+    $canEdit = Auth::user()->hasRole('Administrator') || $target->created_by === Auth::id();
+@endphp
+<x-slot name="header">
+    <div class="flex flex-col items-start gap-4 sm:flex-row">
+        <div class="min-w-0 flex-1 break-words">
+            <h2 class="text-xl font-bold text-spms-ink">{{ $target->title }}</h2>
+            <p class="mt-1 text-sm text-gray-500">Assigned by {{ $target->createdBy?->name }}</p>
+        </div>
+        @if($canEdit || $target->file_path)
+            <div class="flex max-w-full shrink-0 flex-wrap gap-2">
+                @if($canEdit)
+                    <a href="{{ route('office-targets.edit', $target) }}" class="shrink-0 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-spms-ink">Edit</a>
+                @endif
+                @if($target->file_path)
+                    <a href="{{ route('office-targets.download', $target) }}" class="shrink-0 whitespace-nowrap rounded-lg bg-spms-navy px-5 py-2.5 text-sm font-semibold text-white">Download Reference</a>
+                @endif
+            </div>
+        @endif
+    </div>
+</x-slot>
 <div class="py-8"><div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8"><div class="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
 @if($target->strategic_goal || $target->strategic_objective)<div class="mb-8 rounded-lg border border-blue-200 bg-blue-50/40 p-5"><p class="text-xs font-bold uppercase tracking-wide text-spms-navy">Breakthrough Goal</p><h3 class="mt-1 text-lg font-bold text-spms-ink">{{ $target->strategic_goal }}</h3><div class="mt-4 border-t border-blue-200 pt-4"><p class="text-xs font-bold uppercase tracking-wide text-spms-navy">Strategic Objective</p><p class="mt-1 font-semibold text-spms-ink">{{ $target->strategic_objective }}</p></div></div>@endif
 @hasanyrole('Administrator|Planning Officer|Campus Director|Supervisor|Division Head|Unit Head|HR Head')
