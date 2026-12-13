@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Notifications\TargetAssignedNotification;
 use App\Services\PlanningOrganization;
 use App\Services\TargetHierarchy;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -43,6 +44,11 @@ class OfficeTarget extends Model
     public function evaluationCycle(): BelongsTo
     {
         return $this->belongsTo(EvaluationCycle::class);
+    }
+
+    public function scopeAssignedTo(Builder $query, User $user): Builder
+    {
+        return $query->whereHas('assignedEmployees', fn ($employees) => $employees->whereKey($user->id));
     }
 
     public function assignedEmployees(): BelongsToMany

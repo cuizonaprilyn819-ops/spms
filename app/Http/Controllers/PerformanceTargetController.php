@@ -24,7 +24,7 @@ class PerformanceTargetController extends Controller
         } elseif ($user->hasAnyRole(['Campus Director', 'Planning Officer'])) {
             $officeTargets->where('created_by', $user->id);
         } elseif (! $user->hasRole('Administrator')) {
-            $officeTargets->whereHas('assignedEmployees', fn ($q) => $q->whereKey($user->id));
+            $officeTargets->assignedTo($user);
         }
         $targets = PerformanceTarget::with(['targetable', 'createdBy'])
             ->currentPlanningRevision()

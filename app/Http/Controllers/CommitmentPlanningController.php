@@ -90,6 +90,9 @@ class CommitmentPlanningController extends Controller
 
         return view('planning.index', [
             'plans' => $plans,
+            'assignedOfficeTargets' => OfficeTarget::with(['createdBy', 'evaluationCycle'])
+                ->whereNull('performance_target_id')->assignedTo($user)
+                ->latest()->orderByDesc('id')->paginate(10, pageName: 'assigned_page')->withQueryString()->fragment('assigned-targets'),
             'parentPlans' => $parents,
             'cycles' => $cycles,
             'manualEntries' => $managesPlanning ? TargetDocument::where('path', '')

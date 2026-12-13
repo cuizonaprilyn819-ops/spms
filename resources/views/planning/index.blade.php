@@ -15,7 +15,10 @@
     $hasSetup = $dutiesPeople->isNotEmpty() || $setupOffices->isNotEmpty() || $activationCycles->isNotEmpty() || $user->hasRole('Administrator');
 @endphp
 <nav class="spms-section-nav" aria-label="Planning sections">
-    <a href="#plans" aria-current="location">My commitments</a>
+    @if($user->usesMyReports() || $assignedOfficeTargets->total())
+        <a href="#assigned-targets" aria-current="location">My Targets</a>
+    @endif
+    <a href="#plans" @if(!$user->usesMyReports() && !$assignedOfficeTargets->total()) aria-current="location" @endif>My commitments</a>
     @if($managesPlanning)<a href="#target-entry">Prepare targets</a>@endif
     @if($canCreate)<a href="#new-plan">{{ $managesPlanning ? 'Create OPCR or other plan' : 'Create a plan' }}</a>@endif
     @if($canPropose)<a href="#proposals">Propose a target</a>@endif
@@ -25,6 +28,13 @@
 </nav>
 @if($managesPlanning)
     @include('planning.target-entry')
+@endif
+@if($user->usesMyReports() || $assignedOfficeTargets->total())
+<section id="assigned-targets" class="planning-card">
+    <h2>My Targets</h2>
+    <p class="text-sm text-slate-500">Open an assigned target to view its details, submit evidence, or check progress.</p>
+    <x-assigned-office-target-list :office-targets="$assignedOfficeTargets" show-period />
+</section>
 @endif
 <section id="plans" class="planning-card"><div class="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 class="!mb-1">My commitments</h2><p class="text-sm text-slate-500">Open a plan to review its targets, allocation, and supporting work.</p></div><span class="text-xs text-slate-500">{{ $plans->count() }} {{ Str::plural('plan', $plans->count()) }} on this page</span></div><div class="overflow-x-auto"><table data-workspace-table class="planning-table planning-plan-list"><thead><tr><th>Plan</th><th>Office / person</th><th>Period</th><th>Commitments</th><th>Revision</th></tr></thead><tbody>
 @forelse($plans as $p)<tr><td data-label="Plan"><a class="font-semibold text-blue-800 underline decoration-blue-200 underline-offset-4 hover:decoration-blue-700" href="{{ route('planning.show',$p) }}">{{ strtoupper($p->level) }} #{{ $p->id }}</a></td><td data-label="Office / person"><span class="font-medium">{{ $p->office->name }}</span>@if($p->employee)<span class="block text-xs text-slate-500">{{ $p->employee->name }}</span>@endif</td><td data-label="Period">{{ $p->cycle->label }}</td><td data-label="Commitments"><x-planning-status :state="$p->state" /></td><td data-label="Revision">{{ $p->revision }}</td></tr>

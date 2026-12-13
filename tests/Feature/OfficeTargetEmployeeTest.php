@@ -27,10 +27,14 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->actingAs($director)->post($url, ['employee_ids' => [$employee->id], 'allocations' => [$employee->id => 1]])->assertForbidden();
         $this->actingAs($supervisor)->post($url, ['employee_ids' => [$outsider->id], 'allocations' => [$outsider->id => 1]])->assertForbidden();
         $this->get(route('office-targets.show', $target))->assertOk()->assertSee('Assign to Myself or Employees')->assertSee($employee->name)->assertDontSee($outsider->name);
-        $this->post($url, ['employee_ids' => [(string) $employee->id], 'allocations' => [$employee->id => 1]])->assertSessionHasNoErrors()->assertRedirect();
+        $this->actingAs($employee)->get(route('planning.index'))->assertOk()->assertDontSee($target->title);
+        $this->actingAs($supervisor)->post($url, ['employee_ids' => [(string) $employee->id], 'allocations' => [$employee->id => 1]])->assertSessionHasNoErrors()->assertRedirect();
         $this->assertTrue($target->assignedEmployees()->whereKey($employee->id)->exists());
         $this->actingAs($employee)->get(route('performance-targets.index'))->assertOk()->assertSee($target->title)->assertSee(route('office-targets.show', $target));
+        $this->get(route('planning.index'))->assertOk()->assertSee('My Targets')->assertSee('My commitments')
+            ->assertSee($target->title)->assertSee(route('office-targets.show', $target));
         $this->actingAs($outsider)->get(route('performance-targets.index'))->assertOk()->assertDontSee($target->title);
+        $this->get(route('planning.index'))->assertOk()->assertDontSee($target->title);
         $this->actingAs($supervisor);
         $this->assertSame(1, $employee->notifications()->count());
         $this->post($url, ['employee_ids' => [$employee->id], 'allocations' => [$employee->id => 1]])->assertRedirect();
