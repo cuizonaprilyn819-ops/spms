@@ -252,6 +252,15 @@ class TargetConflictReview
         if (! $scan) {
             $this->fail('Run a current conflict check before approval.');
         }
+        if ($scan->processingExpired() && ! $scan->findings()->exists()) {
+            // A timed-out retry of the same records does not invalidate a recorded review.
+            $scan = TargetConflictScan::where('subject_kind', $scan->subject_kind)
+                ->where('subject_id', $scan->subject_id)->where('fingerprint', $scan->fingerprint)
+                ->where('published', true)->whereIn('status', ['failed', 'rules-only'])
+                ->whereHas('dispositions', fn ($query) => $query->where('decision', 'manual-review')
+                    ->where('user_id', $reviewer->id)->whereColumn('fingerprint', 'target_conflict_scans.fingerprint'))
+                ->latest('id')->get()->first(fn ($previous) => $this->current($previous)) ?? $scan;
+        }
         if ($scan->processingExpired()) {
             $this->fail('The AI conflict check timed out. Open target conflict review to retry or record a manual review before approval.');
         }

@@ -153,7 +153,12 @@ class TargetAssistanceReviewTest extends TestCase
         $this->get(route('target-conflicts.show', $scan))->assertOk()->assertSee('Record a manual conflict review');
         $this->post($reviewUrl, $notes)->assertSessionHasNoErrors()->assertRedirect();
         $this->assertSame('failed', $scan->fresh()->status);
-        app(TargetConflictReview::class)->assertApproval($this->plan->fresh(), $this->reviewer);
+        $reviews = app(TargetConflictReview::class);
+        $reviews->assertApproval($this->plan->fresh(), $this->reviewer);
+        $retry = $reviews->scan($this->plan, $this->owner(), true, true);
+        $this->assertNotSame($scan->id, $retry->id);
+        $this->travel(11)->minutes();
+        $reviews->assertApproval($this->plan->fresh(), $this->reviewer);
     }
 
     public function test_ai_findings_notify_once_and_require_reviewer_disposition(): void
