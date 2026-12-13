@@ -95,6 +95,34 @@ class ReportTargetWordingTest extends TestCase
         $this->assertNotNull($suggestion->fresh()->accepted_at);
     }
 
+    public function test_ipcr_creation_keeps_submitted_wording_when_automatic_rewrite_fails_validation(): void
+    {
+        extract($this->fixture());
+        $ipcr->delete();
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test']);
+        Http::fake(['*' => Http::response(['status' => 'completed', 'output' => [
+            ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode([
+                'strategic_program' => 'SPOTLIGHT', 'program_outcome' => 'University visibility',
+                'success_indicators' => 'Submit two articles for publication.',
+            ])]]],
+        ]])]);
+
+        $this->actingAs($user)->postJson('/api/ipcrs', [
+            'office_target_id' => $target->id,
+            'title' => 'My articles',
+            'success_indicators' => 'Submit 2 articles.',
+            'targets' => 'Prepare 2 articles for review.',
+        ])->assertOk()->assertJsonPath('message', 'IPCR saved with your wording. The automatic rewrite could not be verified.');
+
+        $report = Ipcr::sole();
+        $context = app(ReportTargetContext::class)->display($report);
+        $this->assertSame('Submit 2 articles.', $report->success_indicators);
+        $this->assertSame('Prepare 2 articles for review.', $report->targets);
+        $this->assertEquals(2, $context['source']['quantity']);
+        $this->assertArrayNotHasKey('paraphrased_at', $context);
+        Http::assertSentCount(1);
+    }
+
     public function test_new_ipcr_from_an_assigned_target_is_already_paraphrased(): void
     {
         extract($this->fixture());

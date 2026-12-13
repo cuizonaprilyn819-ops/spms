@@ -66,7 +66,8 @@ class IpcrController extends Controller
             $target = OfficeTarget::findOrFail($data['office_target_id']);
             CommitmentPlanning::legacyOnly($target->evaluationCycle);
             abort_unless($target->assignedEmployees()->whereKey($request->user()->id)->wherePivotNotNull('accepted_at')->exists(), 403);
-            $ipcr = \Illuminate\Support\Facades\DB::transaction(function () use ($target, $request, $data) {
+            [$ipcr, $status] = \Illuminate\Support\Facades\DB::transaction(function () use ($target, $request, $data) {
+                $status = 'IPCR prepared from your assigned target.';
                 OfficeTarget::whereKey($target->id)->lockForUpdate()->firstOrFail();
                 if (! Ipcr::where('office_target_id', $target->id)->where('employee_id', $request->user()->id)->exists()) $target->evaluationCycle?->ensurePcrCreationOpen();
                 $hierarchy = app(\App\Services\TargetHierarchy::class);
@@ -79,19 +80,19 @@ class IpcrController extends Controller
                     if (config('spms.ai.enabled') && config('spms.ai.api_key')) {
                         try {
                             $wording = app(\App\Services\TargetDocumentAi::class)->reportWording($source);
-                        } catch (\RuntimeException $exception) {
-                            throw \Illuminate\Validation\ValidationException::withMessages(['paraphrase' => $exception->getMessage()]);
+                            $context = [...$context, ...$wording, 'paraphrased_at' => now()->toIso8601String()];
+                            $ipcr->fill(['success_indicators' => $wording['success_indicators'], 'targets' => $wording['success_indicators']]);
+                        } catch (\RuntimeException) {
+                            $status = 'IPCR saved with your wording. The automatic rewrite could not be verified.';
                         }
-                        $context = [...$context, ...$wording, 'paraphrased_at' => now()->toIso8601String()];
-                        $ipcr->fill(['success_indicators' => $wording['success_indicators'], 'targets' => $wording['success_indicators']]);
                     }
                     $ipcr->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)])->save();
                 }
                 if ($upcr && ! $ipcr->upcr_id && $ipcr->isEditableBy($request->user()->id)) $ipcr->update(['upcr_id' => $upcr?->id]);
-                return $ipcr;
+                return [$ipcr, $status];
             });
 
-            return redirect()->route('ipcrs.show', $ipcr)->with('status', 'IPCR prepared from your assigned target.');
+            return redirect()->route('ipcrs.show', $ipcr)->with('status', $status);
         }
         abort_unless($request->user()->office_id, 403, 'An office assignment is required before preparing an IPCR.');
         if (! $request->user()->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head'])) {
