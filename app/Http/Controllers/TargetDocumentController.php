@@ -79,9 +79,14 @@ class TargetDocumentController extends Controller
 
     public function store(Request $request)
     {
+        $upload = $request->file('file');
+        if ($upload instanceof \Illuminate\Http\UploadedFile && in_array($upload->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+            $limit = round(TargetDocument::uploadLimitBytes() / 1024 / 1024, 2);
+            throw ValidationException::withMessages(['file' => "This document exceeds the server’s {$limit} MB upload limit."]);
+        }
         $data = $request->validate([
             'evaluation_cycle_id' => ['required', Rule::exists('evaluation_cycles', 'id')->where('status', EvaluationCycle::STATUS_OPEN)],
-            'file' => ['required', 'file', 'mimes:pdf,doc,docx,xls,xlsx', 'extensions:pdf,doc,docx,xls,xlsx', 'max:20480'],
+            'file' => ['required', 'file', 'mimes:pdf,doc,docx,xls,xlsx', 'extensions:pdf,doc,docx,xls,xlsx', 'max:'.TargetDocument::MAX_UPLOAD_KIB],
         ]);
         $file = $data['file'];
         $hash = hash_file('sha256', $file->getRealPath());

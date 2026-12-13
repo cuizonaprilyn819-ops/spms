@@ -8,6 +8,6 @@
                 </div>
                 @if($cycles->isEmpty())<p class="text-sm text-amber-800">Ask the administrator to open an evaluation period before uploading.</p>@endif
                 <div><label for="main-campus-file" class="block text-sm font-semibold">Target planning file</label><input id="main-campus-file" name="file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx" required class="mt-2 block w-full rounded-lg border border-gray-300 p-3 text-sm"/></div>
-                <p class="text-xs text-gray-500">PDF, Word (.doc/.docx), or Excel (.xls/.xlsx), up to 20 MB, subject to the server upload limit. During analysis, the document and office catalogue are sent to OpenAI. Review extracted details against the source. For Excel, split sheets larger than 1,000 rows before uploading.</p>
+                <p class="text-xs text-gray-500">PDF, Word (.doc/.docx), or Excel (.xls/.xlsx), up to {{ round(\App\Models\TargetDocument::uploadLimitBytes() / 1024 / 1024, 2) }} MB. During analysis, the document and office catalogue are sent to OpenAI. Review extracted details against the source. For Excel, split sheets larger than 1,000 rows before uploading.</p>
                 <button type="submit" :disabled="busy" @disabled($cycles->isEmpty()) class="rounded-lg bg-spms-navy px-5 py-3 text-sm font-semibold text-white disabled:opacity-50" x-text="busy ? 'Uploading…' : 'Upload document'">Upload document</button>
             </form>

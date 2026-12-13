@@ -138,7 +138,7 @@ class TargetDocumentTest extends TestCase
         $response = fn ($data) => ['status' => 'completed', 'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode($data)]]]]];
         Http::fakeSequence()->push($response(['summary' => 'Reporting targets', 'warnings' => '', 'targets' => [$proposal, $proposal, $facultyTarget, [...$proposal, 'cd_only' => true]]]))
             ->push($response(['briefings' => [['office_id' => $office->id, 'wording' => 'Prepare four office reports.', 'summary' => 'Office reporting', 'recommendation' => 'delegate', 'reason' => 'Delegate if staff capacity permits.']]]));
-        $this->actingAs($planner)->post(route('target-documents.store'), ['evaluation_cycle_id' => $cycle->id, 'file' => UploadedFile::fake()->create('main-campus.pdf', 10, 'application/pdf')])->assertSessionHasNoErrors()->assertRedirect();
+        $this->actingAs($planner)->post(route('target-documents.store'), ['evaluation_cycle_id' => $cycle->id, 'file' => UploadedFile::fake()->create('main-campus.pdf', 16 * 1024, 'application/pdf')])->assertSessionHasNoErrors()->assertRedirect();
         $document = TargetDocument::sole();
         $storage->assertExists($document->path);
         $this->post(route('target-documents.analyze', $document))->assertRedirect();

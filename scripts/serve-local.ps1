@@ -61,7 +61,7 @@ foreach ($candidate in ($phpCandidates | Select-Object -Unique)) {
 if (-not $phpExecutable) {
     throw 'No compatible PHP runtime found. Use PHP 8.2+ with pdo_pgsql installed, for example: .\serve.ps1 -PhpPath C:\xampp\php\php.exe'
 }
-$phpOptions = @('-d', 'upload_max_filesize=10M', '-d', 'post_max_size=40M', '-d', 'max_input_vars=30000', '-d', 'memory_limit=512M', '-d', 'max_execution_time=300')
+$phpOptions = @('-d', 'upload_max_filesize=20M', '-d', 'post_max_size=40M', '-d', 'max_input_vars=30000', '-d', 'memory_limit=512M', '-d', 'max_execution_time=300')
 $phpOptions += $driverOptions
 function Test-SpmsWebp {
     param([switch]$LoadGd)
