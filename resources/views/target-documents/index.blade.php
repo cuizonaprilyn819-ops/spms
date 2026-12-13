@@ -1,11 +1,10 @@
 <x-app-layout>
-    <x-slot name="header"><h2 class="text-xl font-bold text-spms-ink">Target Planning Documents</h2></x-slot>
+    <x-slot name="header"><h2 class="text-xl font-bold text-spms-ink">Import targets from a document</h2></x-slot>
     <div class="mx-auto max-w-5xl space-y-6 px-4 py-8">
         @if(session('status'))<p role="status" class="spms-alert rounded-lg bg-green-50 p-4 text-sm text-green-800" data-tone="success">{{ session('status') }}</p>@endif
         <div class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-            <p class="text-sm font-semibold text-spms-navy">1. Upload → 2. Analyze → 3. Review → 4. Assign</p>
-            <h1 class="mt-3 text-2xl font-bold">Upload a target planning document</h1>
-            <p class="mt-2 text-sm text-gray-600">AI will identify targets and suggest offices. You choose what to assign. CD-only targets remain visible for your review and cannot be assigned to offices.</p>
+            <h3 class="text-lg font-bold">Upload a source document</h3>
+            <p class="mt-2 text-sm text-gray-600">Review the extracted targets before adding them to an OPCR draft in a period with Commitment Planning enabled. For other periods, review the suggested office assignments.</p>
             @if($errors->any())<div role="alert" class="spms-alert mt-4 rounded-lg bg-red-50 p-4 text-sm text-red-700" data-tone="danger">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
             <form method="POST" action="{{ route('target-documents.store') }}" enctype="multipart/form-data" class="mt-6 space-y-4" x-data="{ busy: false }" @submit="busy = true">
                 @csrf

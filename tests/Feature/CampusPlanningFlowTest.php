@@ -150,8 +150,11 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertSame(0, CommitmentPlan::count());
         $this->assertSame(0, PerformanceTarget::count());
         $this->assertEquals($this->unit->id, $proposal->review_office_id);
-        $this->get(route('planning.index'))->assertOk()->assertSee('Proposed quantity')->assertSee('2 students')->assertSee($this->employee->name)->assertSee('Synthetic training target only');
+        $this->get(route('planning.index'))->assertOk()->assertSee('My proposals')->assertSee('Proposed quantity')->assertSee('2 students')->assertSee($this->employee->name)->assertSee('Synthetic training target only')->assertDontSee('Record decision');
         $this->post(route('planning.proposal-review', $proposal), ['decision' => 'forward', 'review_notes' => 'Self-review'])->assertForbidden();
+        $this->actingAs($this->unit->head)->get(route('planning.index'))
+            ->assertOk()->assertSee('Targets to review')->assertSee('Record decision')
+            ->assertDontSee('Import targets from a document');
         foreach ([[$this->unit, $this->department], [$this->department, $this->campus]] as [$current, $next]) {
             $this->actingAs($current->head)->post(route('planning.proposal-review', $proposal), ['decision' => 'forward', 'review_notes' => 'Relevant to our recorded exchange duties'])->assertRedirect()->assertSessionHasNoErrors();
             $this->assertEquals($next->id, $proposal->fresh()->review_office_id);

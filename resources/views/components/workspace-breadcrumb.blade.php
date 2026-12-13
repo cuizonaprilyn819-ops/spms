@@ -5,7 +5,7 @@
         'opcrs' => ['Performance work', 'OPCR'], 'dpcrs' => ['Performance work', 'DPCR'],
         'upcrs' => ['Performance work', 'UPCR'], 'ipcrs' => ['Performance work', 'IPCR'],
         'planning' => ['Performance work', 'Commitment planning'],
-        'target-documents' => ['Performance work', 'Planning documents'], 'target-drafts' => ['Performance work', 'Review extracted targets'],
+        'target-documents' => ['Commitment Planning', 'Import targets from a document'], 'target-drafts' => ['Commitment Planning', 'Review extracted targets'],
         'office-targets' => ['Performance work', 'Office targets'], 'performance-targets' => ['Performance work', 'Performance targets'],
         'accomplishments' => ['Performance work', 'Accomplishments'], 'movs' => ['Performance work', 'Evidence / MOV'],
         'evaluations' => ['Review', 'Evaluations'], 'ratings' => ['Review', 'All ratings'],
@@ -18,5 +18,14 @@
     [$group, $page] = $pages[$section] ?? ['Workspace', 'Performance management'];
 @endphp
 <nav class="spms-breadcrumb" aria-label="Breadcrumb">
-    <a href="{{ route('dashboard') }}">Workspace</a>@if($group !== 'Workspace')<span aria-hidden="true">›</span><span>{{ $group }}</span>@endif<span aria-hidden="true">›</span><span aria-current="page">{{ $page }}</span>
+    <a href="{{ route('dashboard') }}">Workspace</a>
+    @if($group !== 'Workspace')
+        <span aria-hidden="true">›</span>
+        @if($group === 'Commitment Planning')
+            <a href="{{ route('planning.index') }}">{{ $group }}</a>
+        @else
+            <span>{{ $group }}</span>
+        @endif
+    @endif
+    <span aria-hidden="true">›</span><span aria-current="page">{{ $page }}</span>
 </nav>

@@ -3,7 +3,7 @@
 <div class="mx-auto max-w-3xl space-y-5 px-4 py-8">
     <a href="{{ route('office-target-proposals.index') }}" class="text-sm font-semibold text-spms-navy">← Office target proposals</a>
     <p class="text-sm text-gray-600">Add a target for <strong>{{ auth()->user()->office->name }}</strong>. The Planning Officer validates it before it becomes active. Duration follows the selected evaluation period.</p>
-    <p class="text-sm">For a period using commitment planning, use <a class="font-semibold underline" href="{{ route('planning.index') }}#proposals">Commitment Planning → Propose a target upward</a>.</p>
+    <p class="text-sm">For a period using commitment planning, use <a class="font-semibold underline" href="{{ route('planning.index') }}#proposals">Commitment Planning → Propose a target</a>.</p>
     @if($errors->any())<div role="alert" class="rounded-lg bg-red-50 p-4 text-sm text-red-700">@foreach($errors->all() as $message)<p>{{ $message }}</p>@endforeach</div>@endif
     @if($proposal?->review_notes)<p class="rounded-lg bg-amber-50 p-4 text-sm">Required corrections: {{ $proposal->review_notes }}</p>@endif
     <form method="POST" action="{{ route('office-target-proposals.store') }}" class="space-y-5 rounded-xl border bg-white p-6">

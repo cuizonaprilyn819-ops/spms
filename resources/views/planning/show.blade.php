@@ -55,7 +55,7 @@
 @endforelse</section>
 @endif
 @if($canManage && $plan->state==='draft' && !$plan->parent_id)<details class="planning-card"><summary>Add an OPCR target</summary><p class="mt-3"><a class="spms-button spms-button-primary inline-flex" href="{{ route('planning.scope-create',$plan) }}">Set target and responsibility</a></p><p class="mt-2 text-sm text-slate-600">Confirm coverage, departments, and whether the quantity is combined or per department.</p>@foreach($scopeDrafts as $scopeDraft)<p class="mt-3"><a class="text-blue-700 underline" href="{{ route('planning.scope-show',$scopeDraft) }}">Resume private draft: {{ $scopeDraft->payload['target'] }}</a></p>@endforeach
-@hasanyrole('Administrator|Planning Officer')<p class="mt-4"><a class="text-blue-700 underline" href="{{ route('target-documents.index') }}">Or extract drafts from a planning document</a></p>@endhasanyrole</details>
+@hasanyrole('Administrator|Planning Officer')<p class="mt-4"><a class="text-blue-700 underline" href="{{ route('target-documents.index') }}">Import targets from a document</a></p>@endhasanyrole</details>
 @endif
 <div id="plan-targets" class="pt-1"><h2 class="text-lg font-semibold">Targets and supporting work</h2><p class="mt-1 text-sm text-slate-500">Review each commitment, its allocation, and the evidence recorded against it.</p></div>
 @forelse($lines as $lineRow)

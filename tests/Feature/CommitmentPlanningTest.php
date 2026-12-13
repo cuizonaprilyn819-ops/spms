@@ -319,6 +319,35 @@ class CommitmentPlanningTest extends TestCase
         $this->assertNull($this->engine->summary($tb)['reported']);
     }
 
+    public function test_commitment_planning_shows_role_specific_actions(): void
+    {
+        $office = $this->office('office');
+        $employee = User::factory()->create(['office_id' => $office->id]);
+        $employee->assignRole('Employee');
+        $planner = User::factory()->create();
+        $planner->assignRole('Planning Officer');
+
+        $this->actingAs($employee)->get(route('planning.index'))
+            ->assertOk()
+            ->assertSee('My commitments')
+            ->assertSee('Propose a target')
+            ->assertDontSee('Import targets from a document')
+            ->assertDontSee('Duties &amp; office setup', false)
+            ->assertDontSee('Targets to review');
+        $this->get(route('target-documents.index'))->assertForbidden();
+
+        foreach ([$this->reviewer, $planner] as $manager) {
+            $this->actingAs($manager)->get(route('planning.index'))
+                ->assertOk()
+                ->assertSee('Create OPCR or other plan')
+                ->assertSee('Import targets from a document')
+                ->assertDontSee('>Planning Documents<', false);
+            $this->get(route('target-documents.index'))->assertOk()
+                ->assertSee('Import targets from a document')
+                ->assertSee('spms-nav-link is-active');
+        }
+    }
+
     public function test_new_period_activation_is_explicit_and_old_periods_stay_legacy(): void
     {
         $office = $this->office('office');
