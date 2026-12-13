@@ -130,6 +130,35 @@ class NotificationSystemTest extends TestCase
         $this->assertStringContainsString('Very Satisfactory', $notification->data['message']);
     }
 
+    public function test_notification_preview_shows_only_the_viewers_six_most_recent_items(): void
+    {
+        $viewer = User::factory()->create();
+        $other = User::factory()->create();
+
+        foreach (range(1, 8) as $number) {
+            $viewer->notifications()->create([
+                'id' => (string) \Illuminate\Support\Str::uuid(),
+                'type' => 'preview-test',
+                'data' => ['title' => "Preview item $number"],
+                'created_at' => now()->subMinutes(9 - $number),
+            ]);
+        }
+        $other->notifications()->create([
+            'id' => (string) \Illuminate\Support\Str::uuid(),
+            'type' => 'preview-test',
+            'data' => ['title' => 'Another user notification'],
+        ]);
+
+        $this->get(route('notifications.recent'))->assertRedirect(route('login'));
+        $response = $this->actingAs($viewer)->get(route('notifications.recent'));
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        $response->assertOk()
+            ->assertSeeInOrder(['Preview item 8', 'Preview item 7', 'Preview item 6', 'Preview item 5', 'Preview item 4', 'Preview item 3'])
+            ->assertDontSee('Preview item 2')
+            ->assertDontSee('Preview item 1')
+            ->assertDontSee('Another user notification');
+    }
+
     public function test_users_can_view_and_mark_notifications_read(): void
     {
         $this->seed(RoleSeeder::class);

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\View\View;
 
@@ -26,6 +27,14 @@ class NotificationController extends Controller
         return view('notifications.index', [
             'notifications' => $notifications,
         ]);
+    }
+
+    public function recent(Request $request): Response
+    {
+        $notifications = $request->user()->notifications()->orderByDesc('id')->limit(6)->get();
+
+        return response()->view('notifications.recent', compact('notifications'))
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function markRead(Request $request, DatabaseNotification $notification): RedirectResponse
