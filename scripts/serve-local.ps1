@@ -108,6 +108,16 @@ try {
     $portProbe.Start()
 } catch [System.Net.Sockets.SocketException] {
     if ($_.Exception.SocketErrorCode -eq [System.Net.Sockets.SocketError]::AddressAlreadyInUse) {
+        $runningPage = $null
+        try {
+            $runningPage = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/login" -TimeoutSec 5 -MaximumRedirection 0
+        } catch {
+            # An occupied port may belong to another application or an unresponsive server.
+        }
+        if ($runningPage.StatusCode -eq 200 -and $runningPage.Content -match '<title>SLSU SPMS</title>' -and $runningPage.Content -match '/images/logoslsu\.png') {
+            Write-Host "SPMS is already running at http://127.0.0.1:$Port."
+            return
+        }
         throw "Port $Port is already in use. Stop the existing local server before restarting SPMS, or choose another port with -Port."
     }
     throw
