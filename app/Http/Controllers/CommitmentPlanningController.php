@@ -11,6 +11,7 @@ use App\Models\OfficeTarget;
 use App\Models\PerformanceTarget;
 use App\Models\PlanningEvent;
 use App\Models\PlanningOutput;
+use App\Models\TargetDocument;
 use App\Models\TargetDocumentDraft;
 use App\Models\TargetProposal;
 use App\Models\TargetScopeDraft;
@@ -91,6 +92,9 @@ class CommitmentPlanningController extends Controller
             'plans' => $plans,
             'parentPlans' => $parents,
             'cycles' => $cycles,
+            'manualEntries' => $managesPlanning ? TargetDocument::where('path', '')
+                ->when(! $user->hasRole('Administrator'), fn ($query) => $query->where('created_by', $user->id))
+                ->with(['drafts', 'evaluationCycle'])->latest()->paginate(10, pageName: 'manual_page') : null,
             'openPlanningCycles' => $openPlanningCycles,
             'offices' => $offices,
             'planOffices' => $planOffices,

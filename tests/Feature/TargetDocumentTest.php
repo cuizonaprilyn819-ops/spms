@@ -13,6 +13,36 @@ class TargetDocumentTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_manual_legacy_target_uses_review_and_assigns_without_document_analysis(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $this->withoutVite();
+        Http::preventStrayRequests();
+        $planner = User::factory()->create()->assignRole('Planning Officer');
+        $employee = User::factory()->create()->assignRole('Employee');
+        $office = Office::factory()->create(['campus' => config('hinunangan.campus_id'), 'is_active' => true]);
+        $cycle = EvaluationCycle::create(['year' => 2026, 'semester' => EvaluationCycle::FIRST_SEMESTER, 'status' => 'open']);
+        $entry = ['evaluation_cycle_id' => $cycle->id, 'title' => 'Prepare a report', 'success_indicator' => 'One completed report', 'target_value' => 1, 'unit_of_measure' => 'reports'];
+
+        $this->actingAs($employee)->post(route('target-drafts.manual'), $entry)->assertForbidden();
+        $this->actingAs($planner)->get(route('planning.index'))->assertOk()
+            ->assertSee('Add a target manually')->assertSee('Import targets from a document');
+        $this->post(route('target-drafts.manual'), $entry)->assertSessionHasNoErrors()->assertRedirect();
+        $source = TargetDocument::sole();
+        $draft = $source->drafts()->sole();
+        $this->assertTrue($source->isManual());
+        $this->assertDatabaseCount('office_targets', 0);
+        $this->get(route('target-documents.download', $source))->assertNotFound();
+        $this->get(route('target-drafts.review', $draft))->assertOk()
+            ->assertSee('Review target')->assertSee('Assign to offices')->assertDontSee('Add to OPCR draft');
+        $assignment = [...$entry, 'weight' => 10, 'priority' => 'medium', 'office_ids' => [$office->id], 'allocations' => [$office->id => 1], 'confirmed' => 1];
+        $this->post(route('target-drafts.assign', $draft), $assignment)->assertSessionHasNoErrors()->assertRedirect();
+        $this->post(route('target-drafts.assign', $draft), $assignment)->assertRedirect();
+        $this->assertDatabaseCount('office_targets', 1);
+        $this->assertSame($cycle->id, OfficeTarget::sole()->evaluation_cycle_id);
+        Http::assertNothingSent();
+    }
+
     public function test_assignment_duration_comes_from_each_semester_without_a_manual_deadline(): void
     {
         $this->seed(RoleSeeder::class);

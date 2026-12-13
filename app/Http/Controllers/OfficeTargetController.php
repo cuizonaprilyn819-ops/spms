@@ -51,7 +51,9 @@ class OfficeTargetController extends Controller
     {
         abort_unless($request->user()->hasAnyRole(['Administrator', 'Planning Officer', 'Campus Director']), 403);
 
-        return redirect()->route('target-documents.index');
+        return $request->user()->hasAnyRole(['Administrator', 'Planning Officer'])
+            ? redirect(route('planning.index').'#target-entry')
+            : redirect()->route('target-documents.index');
     }
 
     public function store(Request $request): RedirectResponse

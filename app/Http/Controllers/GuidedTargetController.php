@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Campus;
 use App\Models\CommitmentPlan;
 use App\Models\Office;
 use App\Models\TargetDocumentDraft;
@@ -44,10 +43,7 @@ class GuidedTargetController extends Controller
 
     private function page(CommitmentPlan $plan, ?TargetScopeDraft $draft, ?TargetDocumentDraft $document = null, ?TargetProposal $proposal = null)
     {
-        $offices = Office::where('planning_level', 'division')->with('campusRecord')->get()->filter(fn ($o) => in_array($plan->office_id, $this->planning->organization->ancestors($o), true));
-
-        return view('planning.scope', ['plan' => $plan, 'draft' => $draft, 'document' => $document ?? $draft?->documentDraft, 'proposal' => $proposal ?? $draft?->proposal,
-            'offices' => $offices, 'campuses' => Campus::where('is_active', true)->when($plan->office->organization_scope === 'campus', fn ($q) => $q->whereKey($plan->office->campus_id))->get(),
+        return view('planning.scope', [...$this->guided->reviewContext($plan), 'draft' => $draft, 'document' => $document ?? $draft?->documentDraft, 'proposal' => $proposal ?? $draft?->proposal,
             'preview' => $draft ? $this->guided->normalize($plan, $draft->payload) : null]);
     }
 
@@ -75,6 +71,10 @@ class GuidedTargetController extends Controller
             abort_unless(! $document->performance_target_id && $document->document->evaluation_cycle_id === $plan->evaluation_cycle_id && ($r->user()->hasRole('Administrator') || $document->document->created_by === $r->user()->id), 403);
         }
         $draft = TargetScopeDraft::create(['commitment_plan_id' => $plan->id, 'plan_revision' => $plan->revision, 'created_by' => $r->user()->id, 'document_draft_id' => $document?->id, 'proposal_id' => $proposal?->id, 'payload' => $data]);
+
+        if ($document && $r->boolean('unified_review')) {
+            return redirect()->route('target-drafts.review', ['draft' => $document, 'plan' => $plan->id]);
+        }
 
         return redirect()->route('planning.scope-show', $draft)->with('status', 'Private draft saved. Review the calculated total before confirming.');
     }

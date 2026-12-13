@@ -143,6 +143,33 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertSame('draft', $root->report->fresh()->status);
     }
 
+    public function test_manual_and_document_targets_share_the_opcr_review_route(): void
+    {
+        $root = $this->root();
+        $planner = $this->admin;
+        $data = $this->data();
+        $entry = ['evaluation_cycle_id' => $this->cycle->id, 'title' => $data['target'], 'success_indicator' => $data['success_indicator'], 'target_value' => $data['quantity'], 'unit_of_measure' => $data['unit']];
+        $this->actingAs($planner)->post(route('target-drafts.manual'), $entry)->assertSessionHasNoErrors()->assertRedirect();
+        $manual = \App\Models\TargetDocument::sole()->drafts()->sole();
+        $source = \App\Models\TargetDocument::create(['created_by' => $planner->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'original_name' => 'plan.pdf', 'path' => 'plan.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
+        $document = $source->drafts()->create(['proposal' => [...$manual->proposal, 'source_excerpt' => 'Approved source passage for review']]);
+
+        foreach ([$manual, $document] as $input) {
+            $review = route('target-drafts.review', ['draft' => $input, 'plan' => $root->id]);
+            $this->get($review)->assertOk()->assertSee('Review target')->assertSee('Responsible departments')->assertDontSee('Assign to offices');
+            $this->from($review)->post(route('planning.scope-store', $root), [...$data, 'document_draft_id' => $input->id, 'unified_review' => 1])
+                ->assertSessionHasNoErrors()->assertRedirect($review);
+            $this->get($review)->assertOk()->assertSee('Calculated commitment')->assertSee('Add to OPCR draft');
+            $scope = TargetScopeDraft::where('document_draft_id', $input->id)->sole();
+            $this->post(route('planning.scope-confirm', $scope), ['confirmed' => 1])->assertSessionHasNoErrors()->assertRedirect();
+            $this->assertNotNull($input->fresh()->performance_target_id);
+        }
+        $this->assertSame('draft', $root->fresh()->state);
+        $this->assertSame($data['source_evidence'], PerformanceTarget::findOrFail($manual->fresh()->performance_target_id)->source_evidence);
+        $this->assertStringContainsString('Approved source passage for review', PerformanceTarget::findOrFail($document->fresh()->performance_target_id)->source_evidence);
+    }
+
     public function test_individual_proposal_moves_unit_department_campus_before_any_parent_plan_exists(): void
     {
         $this->actingAs($this->employee)->post('/api/planning/proposals', [...$this->data(), 'evaluation_cycle_id' => $this->cycle->id])->assertSuccessful();

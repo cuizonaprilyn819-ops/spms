@@ -94,7 +94,7 @@ class StrategicPlanningTest extends TestCase
         foreach ($objectives as $objective) {
             $page->assertSee(route('office-targets.create', ['strategic_objective_id' => $objective->id]), false);
             $this->get(route('office-targets.create', ['strategic_objective_id' => $objective->id]))
-                ->assertRedirect(route('target-documents.index'));
+                ->assertRedirect(route('planning.index').'#target-entry');
         }
         $this->get(route('target-documents.index'))->assertOk()->assertSee('Import targets from a document');
         $otherDirector = User::factory()->create();

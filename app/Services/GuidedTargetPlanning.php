@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Campus;
 use App\Models\CommitmentPlan;
 use App\Models\Office;
 use App\Models\PerformanceTarget;
@@ -16,6 +17,17 @@ use Illuminate\Validation\ValidationException;
 class GuidedTargetPlanning
 {
     public function __construct(private CommitmentPlanning $planning) {}
+
+    public function reviewContext(CommitmentPlan $plan): array
+    {
+        return [
+            'plan' => $plan,
+            'offices' => Office::where('planning_level', 'division')->with('campusRecord')->get()
+                ->filter(fn ($office) => in_array($plan->office_id, $this->planning->organization->ancestors($office), true)),
+            'campuses' => Campus::where('is_active', true)
+                ->when($plan->office->organization_scope === 'campus', fn ($query) => $query->whereKey($plan->office->campus_id))->get(),
+        ];
+    }
 
     public function normalize(CommitmentPlan $plan, array $data): array
     {
@@ -86,7 +98,9 @@ class GuidedTargetPlanning
                 $document = TargetDocumentDraft::whereKey($document->id)->lockForUpdate()->firstOrFail();
                 abort_if($document->performance_target_id, 422, 'This extracted target has already been imported.');
                 abort_unless($document->document->evaluation_cycle_id === $draft->plan->evaluation_cycle_id && ($actor->hasRole('Administrator') || $document->document->created_by === $actor->id), 403);
-                $data['source_evidence'] = 'Document #'.$document->target_document_id.' / draft #'.$document->id.': '.$document->proposal['source_excerpt'];
+                if (! $document->document->isManual()) {
+                    $data['source_evidence'] = 'Document #'.$document->target_document_id.' / draft #'.$document->id.': '.$document->proposal['source_excerpt'];
+                }
             }
             $proposal = $draft->proposal;
             if ($proposal) {

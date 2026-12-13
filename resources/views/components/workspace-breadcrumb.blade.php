@@ -5,7 +5,7 @@
         'opcrs' => ['Performance work', 'OPCR'], 'dpcrs' => ['Performance work', 'DPCR'],
         'upcrs' => ['Performance work', 'UPCR'], 'ipcrs' => ['Performance work', 'IPCR'],
         'planning' => ['Performance work', 'Commitment planning'],
-        'target-documents' => ['Commitment Planning', 'Import targets from a document'], 'target-drafts' => ['Commitment Planning', 'Review extracted targets'],
+        'target-documents' => ['Commitment Planning', 'Import targets from a document'], 'target-drafts' => ['Commitment Planning', 'Review target'],
         'office-targets' => ['Performance work', 'Office targets'], 'performance-targets' => ['Performance work', 'Performance targets'],
         'accomplishments' => ['Performance work', 'Accomplishments'], 'movs' => ['Performance work', 'Evidence / MOV'],
         'evaluations' => ['Review', 'Evaluations'], 'ratings' => ['Review', 'All ratings'],

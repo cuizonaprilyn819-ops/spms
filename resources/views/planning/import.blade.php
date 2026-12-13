@@ -1,11 +1,43 @@
-<x-app-layout><x-slot name="header"><h1 class="text-2xl font-bold">Review extracted OPCR target</h1></x-slot><div class="planning-page mx-auto max-w-4xl space-y-5 p-6">
+<x-target-review-layout :period="$draft->document->evaluationCycle">
+<div class="planning-page mx-auto max-w-5xl space-y-5 p-6">
 @include('planning.messages')
-<x-target-weight-summary :document="$draft->document" />
-<section class="planning-card"><h2>{{ $draft->proposal['title'] }}</h2><blockquote>{{ $draft->proposal['source_excerpt'] }}</blockquote><p class="mt-3">{{ $draft->proposal['classification_reason'] }}. This creates a draft commitment; no work is assigned yet.</p>
-@if($draft->performance_target_id)<p>Already imported as target #{{ $draft->performance_target_id }}.</p>
+@if($draft->document->isManual())
+    <a class="font-semibold text-blue-800 underline" href="{{ route('planning.index') }}#target-entry">Back to Commitment Planning</a>
 @else
-@forelse($plans->where('state','draft') as $p)
-<p class="mt-4"><a class="spms-button spms-button-primary inline-flex" href="{{ route('planning.scope-create',['plan'=>$p,'document_draft_id'=>$draft->id]) }}">Review scope for {{ $p->office->name }}</a></p>
-@empty<p class="mt-4">Create an OPCR draft for this period in <a class="text-blue-700 underline" href="{{ route('planning.index') }}">Commitment Planning</a> first.</p>
-@endforelse
-@endif</section></div></x-app-layout>
+    <a class="font-semibold text-blue-800 underline" href="{{ route('target-documents.show', $draft->document) }}">All extracted targets</a>
+    <x-target-weight-summary :document="$draft->document" />
+@endif
+<section class="planning-card">
+    @unless($draft->document->isManual())<p class="text-sm text-slate-600">Review extracted OPCR target</p>@endunless
+    <h2>{{ $draft->proposal['title'] }}</h2>
+    @if($draft->proposal['source_excerpt'])<blockquote>{{ $draft->proposal['source_excerpt'] }}</blockquote>@endif
+    @if($draft->performance_target_id)
+        <p>Already added to an OPCR draft as target #{{ $draft->performance_target_id }}.</p>
+    @elseif(!$draft->document->evaluationCycle->isOpen())
+        <p>This evaluation period is closed.</p>
+    @elseif($plans->isEmpty())
+        <p>Create an OPCR draft you can edit for this period in <a class="font-semibold text-blue-800 underline" href="{{ route('planning.index') }}#new-plan">Commitment Planning</a> first.</p>
+    @else
+        @if($plans->count() > 1)
+            <form class="planning-form" method="get" action="{{ route('target-drafts.review', $draft) }}">
+                <label>OPCR draft<select name="plan" required>
+                    <option value="">Choose an OPCR draft</option>
+                    @foreach($plans as $plan)
+                        <option value="{{ $plan->id }}" @selected($scope && $scope['plan']->is($plan))>{{ $plan->office->name }}</option>
+                    @endforeach
+                </select></label>
+                <button>Review OPCR scope</button>
+            </form>
+        @else
+            <p>OPCR draft · {{ $plans->first()->office->name }}</p>
+        @endif
+    @endif
+</section>
+@if($scope)
+    @if($preview)
+        @include('planning.scope-preview', [...$scope, 'document' => $draft, 'draft' => $scopeDraft])
+    @endif
+    @include('planning.scope-form', [...$scope, 'document' => $draft, 'draft' => $scopeDraft, 'proposal' => null, 'unifiedReview' => true])
+@endif
+</div>
+</x-target-review-layout>

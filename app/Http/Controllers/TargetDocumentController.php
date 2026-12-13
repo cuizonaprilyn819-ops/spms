@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\WorkflowAudit;
 use App\Notifications\EmployeeTargetAssignedNotification;
 use App\Services\CommitmentPlanning;
+use App\Services\GuidedTargetPlanning;
 use App\Services\PlanningOrganization;
 use App\Services\TargetDocumentAi;
 use App\Services\TargetHierarchy;
@@ -28,13 +29,52 @@ class TargetDocumentController extends Controller
     public function index(Request $request)
     {
         $documents = $request->user()->hasRole('Administrator')
-            ? TargetDocument::latest()->paginate(10)
-            : TargetDocument::where('created_by', $request->user()->id)->latest()->paginate(10);
+            ? TargetDocument::where('path', '!=', '')->latest()->paginate(10)
+            : TargetDocument::where('path', '!=', '')->where('created_by', $request->user()->id)->latest()->paginate(10);
 
         return view('target-documents.index', [
             'documents' => $documents,
-            'cycles' => EvaluationCycle::where('status', EvaluationCycle::STATUS_OPEN)->orderByDesc('year')->get(),
         ]);
+    }
+
+    public function manual(Request $request)
+    {
+        $data = $request->validate([
+            'evaluation_cycle_id' => ['required', Rule::exists('evaluation_cycles', 'id')->where('status', EvaluationCycle::STATUS_OPEN)],
+            'title' => ['required', 'string', 'max:255'],
+            'success_indicator' => ['required', 'string', 'max:5000'],
+            'target_value' => ['required', 'numeric', 'min:0.01', 'max:9999999999.99', 'decimal:0,2'],
+            'unit_of_measure' => ['required', 'string', 'max:100'],
+            'source_excerpt' => ['nullable', 'string', 'max:5000'],
+        ]);
+
+        $draft = DB::transaction(function () use ($request, $data) {
+            $cycle = EvaluationCycle::whereKey($data['evaluation_cycle_id'])->lockForUpdate()->firstOrFail();
+            abort_unless($cycle->isOpen(), 422, 'The evaluation period has closed.');
+            $source = TargetDocument::create([
+                'created_by' => $request->user()->id,
+                'evaluation_cycle_id' => $cycle->id,
+                'original_name' => 'Manual entry',
+                'path' => '',
+                'mime_type' => 'text/plain',
+                'status' => 'review',
+            ]);
+
+            return $source->drafts()->create(['proposal' => [
+                'title' => $data['title'],
+                'success_indicator' => $data['success_indicator'],
+                'target_value' => $data['target_value'],
+                'unit_of_measure' => $data['unit_of_measure'],
+                'source_excerpt' => $data['source_excerpt'] ?? '',
+                'suggested_offices' => [],
+                'classification_reason' => 'Entered manually',
+                'cd_only' => false,
+                'deadline' => $cycle->periodEnd()->toDateString(),
+                'weight' => null,
+            ]]);
+        });
+
+        return redirect()->route('target-drafts.review', $draft);
     }
 
     public function store(Request $request)
@@ -81,6 +121,7 @@ class TargetDocumentController extends Controller
     public function show(Request $request, TargetDocument $document)
     {
         $this->authorizeDocument($request, $document);
+        abort_if($document->isManual(), 404);
 
         return view('target-documents.show', ['document' => $document->load('drafts')]);
     }
@@ -88,6 +129,7 @@ class TargetDocumentController extends Controller
     public function destroy(Request $request, TargetDocument $document)
     {
         $this->authorizeDocument($request, $document);
+        abort_if($document->isManual(), 404);
         DB::transaction(function () use ($document) {
             $locked = TargetDocument::whereKey($document->id)->lockForUpdate()->firstOrFail();
             if ($locked->status === 'analyzing' && $locked->updated_at->gt(now()->subMinutes(10))) {
@@ -108,6 +150,7 @@ class TargetDocumentController extends Controller
     public function download(Request $request, TargetDocument $document)
     {
         $this->authorizeDocument($request, $document);
+        abort_if($document->isManual(), 404);
 
         return Storage::disk('local')->download($document->path, $document->original_name);
     }
@@ -115,6 +158,7 @@ class TargetDocumentController extends Controller
     public function analyze(Request $request, TargetDocument $document, TargetDocumentAi $ai)
     {
         $this->authorizeDocument($request, $document);
+        abort_if($document->isManual(), 404);
         $token = (string) Str::uuid();
         $claimed = TargetDocument::whereKey($document->id)->where(function ($query) {
             $query->whereIn('status', ['uploaded', 'failed'])->orWhere(function ($stale) {
@@ -149,6 +193,7 @@ class TargetDocumentController extends Controller
     public function repairHierarchy(Request $request, TargetDocument $document, TargetDocumentAi $ai)
     {
         $this->authorizeDocument($request, $document);
+        abort_if($document->isManual(), 404);
         $token = (string) Str::uuid();
         $claimed = TargetDocument::whereKey($document->id)->where('status', 'review')
             ->update(['status' => 'analyzing', 'analysis_token' => $token, 'error' => null, 'updated_at' => now()]);
@@ -186,6 +231,7 @@ class TargetDocumentController extends Controller
     public function divideWeights(Request $request, TargetDocument $document, TargetDocumentAi $ai)
     {
         $this->authorizeDocument($request, $document);
+        abort_if($document->isManual(), 404);
         $token = (string) Str::uuid();
         $claimed = TargetDocument::whereKey($document->id)->where('status', 'review')
             ->update(['status' => 'analyzing', 'analysis_token' => $token, 'updated_at' => now()]);
@@ -214,11 +260,28 @@ class TargetDocumentController extends Controller
         return redirect()->route('target-documents.show', $document)->with('status', 'Weight review finished. Check totals, source conflicts and each target before assignment.');
     }
 
-    public function review(Request $request, TargetDocumentDraft $draft)
+    public function review(Request $request, TargetDocumentDraft $draft, GuidedTargetPlanning $guided)
     {
         $this->authorizeDocument($request, $draft->document);
-        if ($draft->document->evaluationCycle?->planning_enabled) {
-            return view('planning.import', ['draft' => $draft, 'plans' => CommitmentPlan::where('evaluation_cycle_id', $draft->document->evaluation_cycle_id)->where('level', 'opcr')->whereNull('parent_id')->get()->filter(fn ($p) => app(PlanningOrganization::class)->canPrepare($request->user(), $p))]);
+        $cycle = $draft->document->evaluationCycle;
+        if ($cycle->planning_enabled) {
+            $plans = CommitmentPlan::where('evaluation_cycle_id', $cycle->id)->where('level', 'opcr')
+                ->whereNull('parent_id')->where('state', 'draft')->with('office')->get()
+                ->filter(fn ($plan) => app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
+            $plan = $request->filled('plan') ? $plans->find($request->integer('plan')) : ($plans->count() === 1 ? $plans->first() : null);
+            abort_if($request->filled('plan') && ! $plan && $cycle->isOpen() && ! $draft->performance_target_id, 404);
+            $scope = $plan && $cycle->isOpen() && ! $draft->performance_target_id
+                ? $guided->reviewContext($plan)
+                : null;
+
+            $scopeDraft = $scope ? TargetScopeDraft::where('document_draft_id', $draft->id)
+                ->where('commitment_plan_id', $plan->id)->where('plan_revision', $plan->revision)
+                ->where('created_by', $request->user()->id)->whereNull('performance_target_id')->latest('id')->first() : null;
+
+            return view('planning.import', [
+                'draft' => $draft, 'plans' => $plans, 'scope' => $scope, 'scopeDraft' => $scopeDraft,
+                'preview' => $scopeDraft ? $guided->normalize($plan, $scopeDraft->payload) : null,
+            ]);
         }
 
         return view('target-documents.review', [
@@ -287,11 +350,14 @@ class TargetDocumentController extends Controller
         $data['start_date'] = $draft->document->evaluationCycle->periodStart()->toDateString();
         $data['deadline'] = $draft->document->evaluationCycle->periodEnd()->toDateString();
         $draft->document->evaluationCycle->validateSchedule($data);
-        set_time_limit(180);
-        try {
-            $briefings = $ai->briefings($data, $allocations);
-        } catch (\RuntimeException $exception) {
-            return back()->withInput()->withErrors(['analysis' => $exception->getMessage()]);
+        $briefings = [];
+        if (! $draft->document->isManual()) {
+            set_time_limit(180);
+            try {
+                $briefings = $ai->briefings($data, $allocations);
+            } catch (\RuntimeException $exception) {
+                return back()->withInput()->withErrors(['analysis' => $exception->getMessage()]);
+            }
         }
         $targetId = DB::transaction(function () use ($request, $draft, $data, $allocations, $briefings, $employeeAllocations) {
             $source = TargetDocument::whereKey($draft->target_document_id)->lockForUpdate()->firstOrFail();
@@ -307,6 +373,7 @@ class TargetDocumentController extends Controller
             if ($cycle->status !== EvaluationCycle::STATUS_OPEN) {
                 throw ValidationException::withMessages(['period' => 'The evaluation period has closed.']);
             }
+            CommitmentPlanning::legacyOnly($cycle);
             $data['start_date'] = $cycle->periodStart()->toDateString();
             $data['deadline'] = $cycle->periodEnd()->toDateString();
             $cycle->validateSchedule($data);
@@ -316,7 +383,7 @@ class TargetDocumentController extends Controller
             ]);
             $pivots = [];
             foreach ($allocations as $officeId => $allocation) {
-                $pivots[$officeId] = ['allocated_target_value' => $allocation, 'ai_briefing' => json_encode($briefings[$officeId], JSON_THROW_ON_ERROR)];
+                $pivots[$officeId] = ['allocated_target_value' => $allocation, 'ai_briefing' => isset($briefings[$officeId]) ? json_encode($briefings[$officeId], JSON_THROW_ON_ERROR) : null];
             }
             $target->offices()->sync($pivots);
             app(TargetHierarchy::class)->linkAvailableUpcrs($target);
@@ -325,13 +392,13 @@ class TargetDocumentController extends Controller
                 $person->notify(new EmployeeTargetAssignedNotification($target, $request->user()->name));
             }
             $locked->update(['office_target_id' => $target->id]);
-            WorkflowAudit::record($target, 'Source proposal reviewed and target assignments confirmed', ['ai_proposal' => $locked->proposal], ['target' => $target->toArray(), 'allocations' => $allocations, 'allocation_percentages' => collect($allocations)->map(fn ($quantity) => round($quantity / $target->target_value * 100, 2))->all(), 'briefings' => $briefings, 'source_document_id' => $draft->document->id]);
+            WorkflowAudit::record($target, 'Source proposal reviewed and target assignments confirmed', [$source->isManual() ? 'manual_entry' : 'ai_proposal' => $locked->proposal], ['target' => $target->toArray(), 'allocations' => $allocations, 'allocation_percentages' => collect($allocations)->map(fn ($quantity) => round($quantity / $target->target_value * 100, 2))->all(), 'briefings' => $briefings, ...($source->isManual() ? ['manual_draft_id' => $locked->id] : ['source_document_id' => $source->id])]);
             $target->notifyAssignedSupervisors(array_keys($allocations));
 
             return $target->id;
         });
 
-        return redirect()->route('office-targets.show', $targetId)->with('status', 'Target assigned. Office heads have been notified with their AI briefing.');
+        return redirect()->route('office-targets.show', $targetId)->with('status', 'Target assigned. Office heads have been notified.');
     }
 
     private function authorizeDocument(Request $request, TargetDocument $document): void

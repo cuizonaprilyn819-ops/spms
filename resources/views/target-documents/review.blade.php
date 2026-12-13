@@ -1,18 +1,23 @@
-<x-app-layout>
+<x-target-review-layout :period="$draft->document->evaluationCycle">
     @php($proposal = $draft->proposal)
     @php($suggestions = collect($proposal['suggested_offices'])->whereIn('office_id', $offices->modelKeys())->keyBy('office_id'))
     @php($selected = array_map('intval', old('office_ids', $suggestions->keys()->all())))
-    <x-slot name="header"><h2 class="text-xl font-bold text-spms-ink">Review Target and Assign Offices</h2></x-slot>
     <div class="mx-auto max-w-5xl space-y-5 px-4 py-8">
-        <a href="{{ route('target-documents.show', $draft->document) }}" class="text-sm font-semibold text-spms-navy">← All extracted targets</a>
+        @if($draft->document->isManual())
+            <a href="{{ route('planning.index') }}#target-entry" class="text-sm font-semibold text-spms-navy">Back to Commitment Planning</a>
+        @else
+            <a href="{{ route('target-documents.show', $draft->document) }}" class="text-sm font-semibold text-spms-navy">All extracted targets</a>
+        @endif
         <section class="rounded-xl border border-gray-200 bg-white p-6">
             <h2 class="text-lg font-bold">{{ $proposal['title'] }}</h2>
             <p class="mt-2 text-sm text-gray-600">{{ $proposal['classification_reason'] }}</p>
             <blockquote class="mt-4 whitespace-pre-line border-l-4 border-blue-200 pl-4 text-sm">{{ $proposal['source_excerpt'] }}</blockquote>
         </section>
-        <x-target-weight-summary :document="$draft->document" />
+        @unless($draft->document->isManual())<x-target-weight-summary :document="$draft->document" />@endunless
         @if($draft->office_target_id)
             <p class="spms-alert rounded-xl bg-green-50 p-6" data-tone="success">This target is already assigned. <a class="font-bold underline" href="{{ route('office-targets.show', $draft->office_target_id) }}">View assignment</a></p>
+        @elseif(!$draft->document->evaluationCycle->isOpen())
+            <p>This evaluation period is closed.</p>
         @elseif($proposal['cd_only'])
             <p class="spms-alert rounded-xl bg-amber-50 p-6" data-tone="warning">CD-only: this target is retained for the campus director and excluded from office assignment.</p>
         @else
@@ -41,7 +46,7 @@
             }" @submit="submitAssignment($event)">
                 @csrf
                 @if($errors->any())<div role="alert" class="spms-alert rounded-lg bg-red-50 p-4 text-sm text-red-700" data-tone="danger">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
-                <p class="text-sm text-gray-600">Correct the extracted details, select one or more offices, and distribute the total quantity. Suggested offices are preselected; you can remove them or add others.</p>
+                <p class="text-sm text-gray-600">Review the target details, select offices, and distribute the total quantity.</p>
                 <div><label for="review-title" class="text-sm font-semibold">Target title</label><input id="review-title" name="title" maxlength="255" required value="{{ old('title', $proposal['title']) }}" class="mt-1 w-full rounded-lg border-gray-300"/></div>
                 <div><label for="review-indicator" class="text-sm font-semibold">Success indicator</label><textarea id="review-indicator" name="success_indicator" rows="3" required maxlength="5000" class="mt-1 w-full rounded-lg border-gray-300">{{ old('success_indicator', $proposal['success_indicator']) }}</textarea></div>
                 <div class="grid gap-4 sm:grid-cols-3">
@@ -78,11 +83,13 @@
                     </div>
                 </fieldset>
                 <div><label for="review-instructions" class="text-sm font-semibold">Additional instructions</label><textarea id="review-instructions" name="instructions" maxlength="5000" rows="3" class="mt-1 w-full rounded-lg border-gray-300">{{ old('instructions') }}</textarea></div>
-                <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="confirmed" value="1" required class="mt-1 rounded border-gray-300"/>I reviewed the source, target details, proposed weight budgets, source conflicts, and office allocations. Assign this target and send office-specific AI briefings to the office heads.</label>
+                <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="confirmed" value="1" required class="mt-1 rounded border-gray-300"/>I reviewed the target details and confirmed the office allocations.</label>
                 <p x-show="feedback" x-text="feedback" role="alert" aria-live="polite" class="text-sm font-semibold text-red-700"></p>
-                <button type="submit" :disabled="busy" class="rounded-lg bg-spms-navy px-5 py-3 text-sm font-semibold text-white disabled:opacity-50" x-text="busy ? 'Preparing office briefings and assigning…' : 'Confirm and assign to offices'">Confirm and assign to offices</button>
+                <button type="submit" :disabled="busy" class="rounded-lg bg-spms-navy px-5 py-3 text-sm font-semibold text-white disabled:opacity-50" x-text="busy ? 'Assigning…' : 'Assign to offices'">Assign to offices</button>
+                @unless($draft->document->isManual())
                 <p class="text-xs text-gray-500">AI will summarize the work and suggest self-assignment or delegation. The supervisor makes the final decision. Confirmed assignments, allocations, weights, and the evaluation period are recorded in the audit log.</p>
+                @endunless
             </form>
         @endif
     </div>
-</x-app-layout>
+</x-target-review-layout>
