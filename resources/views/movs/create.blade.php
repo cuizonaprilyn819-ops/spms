@@ -72,10 +72,63 @@
                     </div>
 
                     @endif
-                    <div>
+                    <div x-data="{
+                        enabled: typeof DataTransfer === 'function',
+                        selectedFiles: [],
+                        notice: '',
+                        validateFiles(files) {
+                            if (files.length > {{ \App\Support\MovUpload::MAX_FILES }}) return 'Select at most 20 files.';
+                            if (files.some(file => file.size > 10 * 1024 * 1024)) return 'Each file must be 10 MB or smaller.';
+                            if (files.reduce((sum, file) => sum + file.size, 0) > {{ \App\Support\MovUpload::MAX_TOTAL_BYTES }}) return 'Select up to 35 MB per batch.';
+                            return '';
+                        },
+                        setFiles(files) {
+                            const selection = new DataTransfer();
+                            files.forEach(file => selection.items.add(file));
+                            this.$refs.files.files = selection.files;
+                            this.selectedFiles = files;
+                        },
+                        addFiles(picker) {
+                            const files = [...this.selectedFiles, ...picker.files];
+                            picker.value = '';
+                            this.notice = this.validateFiles(files);
+                            if (!this.notice) this.setFiles(files);
+                        },
+                        removeFile(index) {
+                            this.setFiles(this.selectedFiles.filter((_, position) => position !== index));
+                            this.notice = '';
+                            this.$refs.addFiles.focus();
+                        }
+                    }">
                         <x-input-label for="files" :value="__('MOV Files')" />
-                        <input id="files" name="files[]" type="file" multiple onchange="const files = Array.from(this.files); this.setCustomValidity(files.length > 20 ? 'Select at most 20 files.' : files.some(file => file.size > 10 * 1024 * 1024) ? 'Each file must be 10 MB or smaller.' : files.reduce((sum, file) => sum + file.size, 0) > 35 * 1024 * 1024 ? 'Select up to 35 MB per batch.' : ''); this.reportValidity();" accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm file:mr-4 file:rounded-lg file:border-0 file:bg-spms-navy file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-[#2b4276] focus:border-spms-sky focus:outline-none focus:ring-spms-sky" required>
-                        <p class="mt-2 text-xs text-gray-500">Select up to 20 files at once. Maximum 10 MB per file and 35 MB per batch. Hold Ctrl or Shift to select multiple files. Assigned targets accept PDF, JPG, PNG or WebP; report targets also accept DOCX and XLSX.</p>
+                        <input id="files" x-ref="files" name="files[]" type="file" multiple required
+                            accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" aria-describedby="mov-file-limits"
+                            :class="{ 'sr-only': enabled }"
+                            @change="if (!enabled) { $el.setCustomValidity(validateFiles(Array.from($el.files))); $el.reportValidity(); }"
+                            @invalid="if (enabled) { $event.preventDefault(); notice = 'Select at least one MOV file.'; $refs.addFiles.focus(); }"
+                            class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm file:mr-4 file:rounded-lg file:border-0 file:bg-spms-navy file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white focus:border-spms-sky focus:outline-none focus:ring-spms-sky">
+                        <div x-cloak x-show="enabled" class="mt-1 space-y-2 rounded-lg border border-gray-300 p-3">
+                            <input x-ref="picker" type="file" class="hidden" multiple
+                                accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" @change="addFiles($el)">
+                            <div class="flex flex-wrap items-center gap-3">
+                                <button x-ref="addFiles" type="button" @click="$refs.picker.click()" aria-describedby="mov-file-limits"
+                                    class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-spms-navy px-4 py-2 text-sm font-semibold text-white hover:bg-spms-navy-hover focus:outline-none focus:ring-2 focus:ring-spms-sky">
+                                    <span aria-hidden="true" class="text-lg leading-none">+</span> Add files
+                                </button>
+                                <span class="text-sm text-gray-600" aria-live="polite" x-text="selectedFiles.length ? selectedFiles.length + (selectedFiles.length === 1 ? ' file selected' : ' files selected') : 'No files selected'"></span>
+                            </div>
+                            <ul x-show="selectedFiles.length" class="divide-y divide-gray-200">
+                                <template x-for="(file, index) in selectedFiles" :key="index">
+                                    <li class="flex items-center justify-between gap-3 py-2">
+                                        <span class="min-w-0 break-words text-sm text-spms-ink" x-text="file.name"></span>
+                                        <button type="button" @click="removeFile(index)" :aria-label="'Remove ' + file.name"
+                                            class="shrink-0 rounded px-2 py-1 text-sm font-semibold text-spms-red hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-spms-sky">Remove</button>
+                                    </li>
+                                </template>
+                            </ul>
+                            <p x-show="notice" x-text="notice" role="alert" class="text-sm text-red-700"></p>
+                        </div>
+                        <p id="mov-file-limits" class="mt-2 text-xs text-gray-500">Up to 20 files per submission, 10 MB per file and 35 MB total. Assigned targets accept PDF, JPG, PNG or WebP. Report targets also accept DOCX and XLSX.</p>
                         <x-input-error :messages="$errors->get('files')" class="mt-2" />
                         @foreach($errors->get('files.*') as $messages)<x-input-error :messages="$messages" class="mt-2" />@endforeach
                         <x-input-error :messages="$errors->get('file')" class="mt-2" />
