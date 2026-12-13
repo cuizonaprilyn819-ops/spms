@@ -100,6 +100,7 @@ $publicPath = Join-Path $repoPath 'public'
 $routerPath = Join-Path $repoPath 'scripts/local-router.php'
 $movWorker = $null
 $serverProcess = $null
+$relayProcess = $null
 $logDirectory = Join-Path $repoPath 'storage/logs'
 $artisanPath = '"' + (Join-Path $repoPath 'artisan') + '"'
 $workerArgs = @($phpOptions) + @('-d', 'max_execution_time=0', $artisanPath, 'queue:work', 'mov-processing', '--queue=mov-processing,target-assistance', '--sleep=2', '--tries=1', '--timeout=600', '--memory=384')
@@ -110,7 +111,23 @@ function Start-SpmsMovWorker {
 }
 Push-Location $publicPath
 try {
-    $serverArgs = @($phpOptions) + @('-S', "127.0.0.1:$Port", '-t', ('"' + $publicPath + '"'), ('"' + $routerPath + '"'))
+    $backendPort = $Port
+    $python = Get-Command python.exe -ErrorAction SilentlyContinue
+    if ($python -and $python.Source -notlike '*\Microsoft\WindowsApps\*') {
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        try {
+            $listener.Start()
+            $backendPort = $listener.LocalEndpoint.Port
+        } finally {
+            $listener.Stop()
+        }
+        $relayPath = '"' + (Join-Path $PSScriptRoot 'local-http-relay.py') + '"'
+        $relayArgs = @($relayPath, $Port, $backendPort)
+        $relayProcess = Start-Process -FilePath $python.Source -ArgumentList $relayArgs -WorkingDirectory $repoPath -WindowStyle Hidden -RedirectStandardError (Join-Path $logDirectory "local-relay-$Port-error.log") -PassThru
+        if ($relayProcess.WaitForExit(500)) { throw "Local HTTP relay could not start. Check storage/logs/local-relay-$Port-error.log." }
+    }
+
+    $serverArgs = @($phpOptions) + @('-S', "127.0.0.1:$backendPort", '-t', ('"' + $publicPath + '"'), ('"' + $routerPath + '"'))
     $serverProcess = Start-Process -FilePath $phpExecutable -ArgumentList $serverArgs -WorkingDirectory $publicPath -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDirectory "local-server-$Port.log") -RedirectStandardError (Join-Path $logDirectory "local-server-$Port-error.log") -PassThru
     if ($serverProcess.WaitForExit(500)) { throw "Local server could not start. Check storage/logs/local-server-$Port-error.log." }
     Write-Host "SPMS: http://127.0.0.1:$Port (server PID $($serverProcess.Id)). Keep this terminal open; Ctrl+C stops the server and worker."
@@ -120,6 +137,7 @@ try {
     $nextWorkerStart = Get-Date
     $restartDelay = 2
     while (-not $serverProcess.WaitForExit(2000)) {
+        if ($relayProcess -and $relayProcess.HasExited) { throw "Local HTTP relay stopped. Check storage/logs/local-relay-$Port-error.log." }
         if ($NoMovWorker) { continue }
         if ($movWorker) { $movWorker.Refresh() }
         if ($movWorker -and -not $movWorker.HasExited) {
@@ -142,7 +160,7 @@ try {
         }
     }
 } finally {
-    foreach ($child in @($movWorker, $serverProcess)) {
+    foreach ($child in @($movWorker, $serverProcess, $relayProcess)) {
         if ($child) {
             if (-not $child.HasExited) { Stop-Process -Id $child.Id -ErrorAction SilentlyContinue }
             $child.Dispose()

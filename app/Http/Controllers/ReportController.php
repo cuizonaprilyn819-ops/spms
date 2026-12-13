@@ -14,6 +14,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -53,12 +54,15 @@ class ReportController extends Controller
         $selectedType = request()->query('type');
         abort_if($selectedType !== null && (! is_string($selectedType) || ! array_key_exists($selectedType, $reports)), 404);
 
-        $finishedCounts = [];
+        $finishedQueries = collect($reports)->map(fn ($title, $type) => $this->finishedQuery($type));
+        $counts = DB::query();
+        foreach ($finishedQueries as $type => $query) {
+            $counts->selectSub((clone $query)->selectRaw('count(*)')->toBase(), $type);
+        }
+        $finishedCounts = array_map('intval', (array) $counts->first());
         $recent = collect();
-        foreach ($reports as $type => $title) {
-            $query = $this->finishedQuery($type);
-            $finishedCounts[$type] = (clone $query)->count();
-            if ($selectedType === null) {
+        foreach ($finishedQueries as $type => $query) {
+            if ($selectedType === null && $finishedCounts[$type] > 0) {
                 $recent = $recent->concat((clone $query)->with(['preparedBy', 'approvedBy'])
                     ->latest('updated_at')->limit(5)->get()->map(fn ($record) => $this->archiveRow($type, $record)));
             }
@@ -66,7 +70,7 @@ class ReportController extends Controller
 
         $finishedReports = $selectedType === null
             ? $recent->sortByDesc('approved_at')->take(12)->values()
-            : $this->finishedQuery($selectedType)->with(['preparedBy', 'approvedBy'])
+            : $finishedQueries[$selectedType]->with(['preparedBy', 'approvedBy'])
                 ->latest('updated_at')->paginate(15)->withQueryString()
                 ->through(fn ($record) => $this->archiveRow($selectedType, $record));
 
