@@ -241,45 +241,36 @@ class OfficeTargetController extends Controller
         DB::transaction(function () use ($employees, $officeTarget, $request, $data) {
             OfficeTarget::whereKey($officeTarget->id)->lockForUpdate()->firstOrFail();
             $office = $officeTarget->offices()->whereKey($request->user()->office_id)->firstOrFail();
+            $existing = $officeTarget->assignedEmployees()->where('users.office_id', $office->id)->get()->keyBy('id');
+            if ($existing->isNotEmpty()) {
+                foreach ($data['allocations'] as $employeeId => $value) {
+                    $saved = $existing->get($employeeId)?->pivot->allocated_target_value;
+                    if ($saved === null || (float) $saved !== (float) $value) {
+                        throw ValidationException::withMessages(['allocations' => 'These assignments are already saved and cannot be changed.']);
+                    }
+                }
+
+                // An unchanged retry must not write or notify a second time.
+                return;
+            }
+
             $limit = $office->pivot->allocated_target_value;
             if ($limit === null) {
                 throw ValidationException::withMessages(['allocations' => 'Ask the target creator to set this office allocation first.']);
             }
-            $existing = $officeTarget->assignedEmployees()->where('users.office_id', $office->id)->get();
-            $total = 0;
-            foreach ($existing as $person) {
-                if (array_key_exists($person->id, $data['allocations'])) {
-                    continue;
-                }
-                if ($person->pivot->allocated_target_value === null) {
-                    throw ValidationException::withMessages(['allocations' => 'Include existing assignees and specify their allocations.']);
-                }
-                $total += (int) round($person->pivot->allocated_target_value * 100);
-            }
-            foreach ($data['allocations'] as $value) {
-                $total += (int) round($value * 100);
-            }
+            $total = array_sum(array_map(fn ($value) => (int) round($value * 100), $data['allocations']));
             if ($total > (int) round($limit * 100)) {
                 throw ValidationException::withMessages(['allocations' => 'Combined assignments cannot exceed the office allocation of '.$limit.' '.$officeTarget->unit_of_measure.'.']);
             }
+
             foreach ($employees as $employee) {
-                $current = $existing->firstWhere('id', $employee->id);
-                $allocation = $data['allocations'][$employee->id];
-                if ($current && (float) $allocation < (float) $current->pivot->completed_value) {
-                    throw ValidationException::withMessages(['allocations' => 'An allocation cannot be reduced below the quantity already reported complete.']);
-                }
-                if ($current?->pivot->completed_at && (float) $current->pivot->allocated_target_value !== (float) $allocation) {
-                    throw ValidationException::withMessages(['allocations' => 'Completed assignments cannot be reallocated.']);
-                }
-                $pivot = ['allocated_target_value' => $allocation];
-                if (! $current) {
-                    $pivot['assigned_by'] = $request->user()->id;
-                    if ($employee->id === $request->user()->id) {
-                        $pivot['accepted_at'] = now();
-                    }
-                }
-                $changes = $officeTarget->assignedEmployees()->syncWithoutDetaching([$employee->id => $pivot]);
-                if ($changes['attached'] && $employee->id !== $request->user()->id) {
+                $isSelf = $employee->id === $request->user()->id;
+                $officeTarget->assignedEmployees()->attach($employee->id, [
+                    'allocated_target_value' => $data['allocations'][$employee->id],
+                    'assigned_by' => $request->user()->id,
+                    'accepted_at' => $isSelf ? now() : null,
+                ]);
+                if (! $isSelf) {
                     $employee->notify(new EmployeeTargetAssignedNotification($officeTarget, $request->user()->name));
                 }
             }
