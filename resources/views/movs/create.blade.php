@@ -122,7 +122,9 @@
                                     <li class="flex items-center justify-between gap-3 py-2">
                                         <span class="min-w-0 break-words text-sm text-spms-ink" x-text="file.name"></span>
                                         <button type="button" @click="removeFile(index)" :aria-label="'Remove ' + file.name"
-                                            class="shrink-0 rounded px-2 py-1 text-sm font-semibold text-spms-red hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-spms-sky">Remove</button>
+                                            class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-spms-red hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-spms-sky">
+                                            <span aria-hidden="true" class="text-lg leading-none">×</span> Remove
+                                        </button>
                                     </li>
                                 </template>
                             </ul>
