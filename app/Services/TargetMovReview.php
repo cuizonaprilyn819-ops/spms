@@ -60,10 +60,15 @@ class TargetMovReview
 
     public function approvedEvidence(Ipcr $report, ?int $raterId = null): bool
     {
+        return $this->approvedFile($report, $raterId) !== null;
+    }
+
+    public function approvedFile(Ipcr $report, ?int $raterId = null): ?TargetMov
+    {
         $officeId = $report->employee?->office_id;
         $file = $officeId ? $this->latest($report->office_target_id, $report->employee_id, $officeId) : null;
 
-        return $file && $this->approvalMatches($file, $raterId);
+        return $file && $this->approvalMatches($file, $raterId) ? $file : null;
     }
 
     public function approvalMatches(TargetMov $file, ?int $raterId = null): bool

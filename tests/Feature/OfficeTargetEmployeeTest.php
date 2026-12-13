@@ -31,6 +31,7 @@ class OfficeTargetEmployeeTest extends TestCase
             'title' => 'Maintenance IPCR', 'status' => 'submitted']);
         $rating = ['quality_rating' => 5, 'efficiency_rating' => 4, 'timeliness_rating' => 3];
         $ratingUrl = route('report-workflow.approve', ['ipcr', $report]);
+        $suggestUrl = route('report-workflow.suggest-ratings', $report);
         $reviewUrl = route('target-movs.review', $old);
 
         $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
@@ -39,6 +40,7 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->get(route('ipcrs.show', $report))->assertOk()
             ->assertSee('Waiting for the Planning Officer')->assertDontSee('Save rating');
         $this->patch($ratingUrl, $rating)->assertUnprocessable();
+        $this->postJson($suggestUrl)->assertUnprocessable();
         $this->patch($reviewUrl, ['decision' => 'approved'])->assertForbidden();
         $this->actingAs($planner)->get(route('office-targets.show', $target))->assertOk()->assertSee('Approve MOV');
         $this->patch($reviewUrl, ['decision' => 'returned'])->assertSessionHasErrors('mov_review_reason');
@@ -54,6 +56,7 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->patch(route('target-movs.review', $revised), ['decision' => 'approved'])->assertSessionHasNoErrors()->assertRedirect();
         $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($report));
         $this->patch($ratingUrl, $rating)->assertForbidden();
+        $this->postJson($suggestUrl)->assertForbidden();
         $this->actingAs($otherHead)->patch($ratingUrl, $rating)->assertForbidden();
         $ratingLink = route('ipcrs.show', $report).'#ipcr-rating';
         $this->get(route('office-targets.show', $target))->assertOk()->assertDontSee($ratingLink);
@@ -66,9 +69,25 @@ class OfficeTargetEmployeeTest extends TestCase
             ->assertSessionHasNoErrors()->assertRedirect();
         $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
             ->assertSee('Rate it')->assertSee($ratingLink);
-        $this->get(route('ipcrs.show', $report))->assertOk()->assertSee('Save rating')->assertSee('id="ipcr-rating"', false);
+        $this->get(route('ipcrs.show', $report))->assertOk()->assertSee('Save rating')
+            ->assertSee('Suggest ratings with AI')->assertSee('id="ipcr-rating"', false);
+        $this->postJson($suggestUrl)->assertUnprocessable()->assertJsonPath('message', 'AI ratings need readable findings from the approved MOV. You can enter ratings manually.');
+        $revised->analysis()->create(['status' => 'completed', 'findings' => [
+            'supported' => true, 'source_excerpts' => ['Page 1: maintenance checklist completed.'],
+        ]]);
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test']);
+        \Illuminate\Support\Facades\Http::fake(['api.openai.com/*' => \Illuminate\Support\Facades\Http::response([
+            'status' => 'completed', 'output' => [['type' => 'message', 'content' => [[
+                'type' => 'output_text',
+                'text' => json_encode(['quality_rating' => 4, 'efficiency_rating' => 4, 'timeliness_rating' => null, 'rationale' => 'The checklist confirms the work. The date needs review.']),
+            ]]]],
+        ])]);
+        $this->postJson($suggestUrl)->assertOk()->assertJsonPath('quality_rating', 4)->assertJsonPath('timeliness_rating', null);
+        $this->assertNull($report->fresh()->average_rating);
         $this->patch($ratingUrl, $rating)->assertSessionHasNoErrors()->assertRedirect();
         $this->assertEquals(4, $report->fresh()->average_rating);
+        $this->assertEquals(5, $report->fresh()->quality_rating);
+        $this->assertEquals(3, $report->fresh()->timeliness_rating);
         $this->assertEquals($head->id, $report->fresh()->approved_by);
     }
 

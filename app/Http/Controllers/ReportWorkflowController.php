@@ -10,10 +10,14 @@ use App\Models\Upcr;
 use App\Models\User;
 use App\Notifications\ReportWorkflowNotification;
 use App\Services\CommitmentPlanning;
+use App\Services\IpcrRatingAi;
 use App\Services\PcrCompliance;
 use App\Services\PlanningOrganization;
 use App\Services\TargetConflictReview;
+use App\Services\TargetMovReview;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -161,6 +165,34 @@ class ReportWorkflowController extends Controller
         }
 
         return back()->with('status', strtoupper($type).' approved successfully.');
+    }
+
+    public function suggestRatings(Request $request, Ipcr $report, TargetMovReview $review, IpcrRatingAi $ai): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($review->required($report->officeTarget) && $review->canRate($user, $report), 403);
+        abort_unless(in_array($report->status, [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED], true), 422);
+        $file = $review->approvedFile($report, $user->id);
+        abort_unless($file, 422, 'The Planning Officer must approve the latest MOV first.');
+
+        $assignment = $report->officeTarget->assignedEmployees()->whereKey($report->employee_id)->first()?->pivot;
+        $completed = (float) ($assignment?->completed_value ?? ($assignment?->completed_at ? $assignment->allocated_target_value : 0));
+        abort_unless($completed > 0, 422, 'The assignment has no recorded completion. SPMS applies zero when the rating is saved.');
+
+        try {
+            $suggestion = $ai->suggest($file, $completed);
+        } catch (ConnectionException) {
+            abort(503, 'AI could not prepare ratings. You can retry or enter ratings manually.');
+        } catch (\RuntimeException $exception) {
+            abort(422, $exception->getMessage());
+        }
+
+        $current = $report->fresh();
+        abort_unless($current && $report->updated_at->eq($current->updated_at)
+            && $review->canRate($user, $current) && $review->approvedFile($current, $user->id)?->id === $file->id, 409,
+            'The report or approved MOV changed. Reload the report before requesting ratings.');
+
+        return response()->json($suggestion)->header('Cache-Control', 'no-store, private');
     }
 
     private function report(string $type, int $id): Model

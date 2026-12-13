@@ -66,8 +66,45 @@
     @if($requiresMovReview ? ($reviewable && $approvedMov) : $canReview)
         <form @if($requiresMovReview) id="ipcr-rating" @endif method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')
             @if($type === 'ipcr' && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at))
-                <fieldset class="space-y-4">
+                <fieldset class="space-y-4"
+                    @if($requiresMovReview) x-data="{
+                        busy: false, feedback: '', rationale: '',
+                        async suggest(button) {
+                            this.busy = true;
+                            this.feedback = 'Preparing suggested ratings…';
+                            this.rationale = '';
+                            const form = button.form;
+                            try {
+                                const response = await fetch(button.dataset.url, {
+                                    method: 'POST',
+                                    headers: { Accept: 'application/json', 'X-CSRF-TOKEN': form.elements.namedItem('_token').value },
+                                });
+                                const result = await response.json();
+                                if (!response.ok) {
+                                    this.feedback = [409, 422, 503].includes(response.status) && result.message
+                                        ? result.message : 'AI ratings are unavailable. You can enter ratings manually.';
+                                    return;
+                                }
+                                const scores = Object.entries({ quality_rating: 'Q', efficiency_rating: 'E', timeliness_rating: 'T' });
+                                this.feedback = 'AI suggested ' + scores.map(([name, label]) => {
+                                    const field = form.elements.namedItem(name);
+                                    if (field.value === '' && result[name] !== null) field.value = result[name];
+                                    return label + ' ' + (result[name] ?? 'needs review');
+                                }).join(' · ');
+                                this.rationale = result.rationale;
+                            } catch {
+                                this.feedback = 'AI ratings are unavailable. You can enter ratings manually.';
+                            } finally {
+                                this.busy = false;
+                            }
+                        },
+                    }" @endif>
                     <legend class="text-base font-bold text-spms-ink">Reviewer ratings <span class="text-sm font-normal text-gray-500">(0–5)</span></legend>
+                    @if($requiresMovReview)
+                        <button type="button" data-url="{{ route('report-workflow.suggest-ratings', $report) }}" @click="suggest($el)" :disabled="busy" class="rounded-md border border-gray-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Suggest ratings with AI</button>
+                        <p class="text-sm text-gray-600">AI uses the target criteria and findings from the approved MOV. Review or edit the scores before saving.</p>
+                        <div aria-live="polite" class="space-y-1 text-sm text-gray-700"><p x-text="feedback"></p><p x-text="rationale"></p></div>
+                    @endif
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
                         @foreach(['quality_rating' => 'Quality (Q)', 'efficiency_rating' => 'Efficiency (E)', 'timeliness_rating' => 'Timeliness (T)'] as $field => $label)
                             <div>

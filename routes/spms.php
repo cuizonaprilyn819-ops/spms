@@ -121,6 +121,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::patch('report-workflow/{type}/{report}/submit', [ReportWorkflowController::class, 'submit'])->name('report-workflow.submit');
     Route::patch('report-workflow/{type}/{report}/return', [ReportWorkflowController::class, 'returnForCorrection'])->name('report-workflow.return');
     Route::patch('report-workflow/{type}/{report}/approve', [ReportWorkflowController::class, 'approve'])->name('report-workflow.approve');
+    Route::post('report-workflow/ipcr/{report}/suggest-ratings', [ReportWorkflowController::class, 'suggestRatings'])->middleware('throttle:5,1')->name('report-workflow.suggest-ratings');
     Route::post('office-targets/{officeTarget}/upcr', [OfficeTargetController::class, 'linkUpcr'])->middleware('role:Administrator|Planning Officer|Supervisor|Division Head|Unit Head|HR Head')->name('office-targets.link-upcr');
     Route::post('office-targets/{officeTarget}/employees', [OfficeTargetController::class, 'assignEmployees'])->middleware('role:Supervisor|Division Head|Unit Head|HR Head')->name('office-targets.assign-employees');
     Route::post('office-targets/{officeTarget}/take', [OfficeTargetController::class, 'takeTarget'])->middleware('role:Supervisor|Division Head|Unit Head|HR Head')->name('office-targets.take');
