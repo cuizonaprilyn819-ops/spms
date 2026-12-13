@@ -69,7 +69,7 @@ class TargetConflictReview
         $context = $this->context($subject, $actor);
         $kind = $this->subjects->kind($subject);
         $existing = TargetConflictScan::where('subject_kind', $kind)->where('subject_id', $subject->id)->where('fingerprint', $context['fingerprint'])->where(fn ($q) => $q->where('user_id', $actor->id)->orWhere('published', true))->latest('id')->first();
-        if ($existing?->status === 'pending' && $existing->updated_at->lt(now()->subMinutes(10))) {
+        if ($existing?->processingExpired()) {
             $existing->update(['status' => 'failed', 'failure' => 'The background check exceeded its processing window. Retry or record a manual conflict review.', 'finished_at' => now()]);
         }
         if ($existing && (! $ai || in_array($existing->status, ['pending', 'completed'], true))) {
@@ -220,9 +220,12 @@ class TargetConflictReview
         $subject = $this->subjects->resolve($scan->subject_kind, $scan->subject_id);
         abort_unless($this->canView($actor, $scan) && $this->subjects->canReview($actor, $subject), 403);
         DB::transaction(function () use ($scan, $actor, $decision, $reason, $finding, $subject) {
-            TargetConflictScan::whereKey($scan->id)->lockForUpdate()->firstOrFail();
+            $scan = TargetConflictScan::whereKey($scan->id)->lockForUpdate()->firstOrFail();
             abort_unless($this->current($scan), 422, 'This result is outdated. Run a new conflict check.');
             if ($decision === 'manual-review') {
+                if ($scan->processingExpired()) {
+                    $scan->update(['status' => 'failed', 'failure' => 'The background check exceeded its processing window.', 'finished_at' => now()]);
+                }
                 abort_unless(in_array($scan->status, ['failed', 'rules-only'], true), 422, 'Wait for the AI check or use its findings.');
             } else {
                 abort_unless($finding && $finding->scan_id === $scan->id, 422);
@@ -248,6 +251,9 @@ class TargetConflictReview
         $scan = TargetConflictScan::where('subject_kind', $this->subjects->kind($subject))->where('subject_id', $subject->id)->where('published', true)->latest('id')->get()->first(fn ($s) => $this->current($s));
         if (! $scan) {
             $this->fail('Run a current conflict check before approval.');
+        }
+        if ($scan->processingExpired()) {
+            $this->fail('The AI conflict check timed out. Open target conflict review to retry or record a manual review before approval.');
         }
         if (in_array($scan->status, ['pending', 'outdated'], true)) {
             $this->fail('Wait for the current AI conflict check or retry an outdated result.');

@@ -33,6 +33,9 @@
         @endif
     @endif
     @if($errors->has('mov'))<p role="alert" class="mb-4 text-sm text-red-700">{{ $errors->first('mov') }}</p>@endif
+    @if($errors->has('conflicts') && $requiresMovReview)
+        <p class="mt-4 text-sm"><a href="#target-conflict-heading" class="font-semibold underline">Go to target conflict review</a></p>
+    @endif
     <div class="flex flex-col gap-4 border-b border-gray-100 pb-5 sm:flex-row sm:items-start sm:justify-between">
         <div class="min-w-0">
             <p class="text-xs font-bold uppercase tracking-wide text-gray-500">Review status</p>

@@ -139,6 +139,23 @@ class TargetAssistanceReviewTest extends TestCase
         $reviews->assertApproval($this->plan->fresh(), $this->reviewer);
     }
 
+    public function test_stalled_conflict_check_allows_reviewers_to_record_a_manual_review(): void
+    {
+        config(['spms.ai.enabled' => true]);
+        Queue::fake();
+        app(CommitmentPlanning::class)->submit($this->plan, $this->owner());
+        $scan = TargetConflictScan::sole();
+        $reviewUrl = route('target-conflicts.disposition', $scan);
+        $notes = ['decision' => 'manual-review', 'reason' => 'Compared current quantities, duties and deadlines manually.'];
+
+        $this->actingAs($this->reviewer)->postJson($reviewUrl, $notes)->assertUnprocessable();
+        $this->travel(11)->minutes();
+        $this->get(route('target-conflicts.show', $scan))->assertOk()->assertSee('Record a manual conflict review');
+        $this->post($reviewUrl, $notes)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame('failed', $scan->fresh()->status);
+        app(TargetConflictReview::class)->assertApproval($this->plan->fresh(), $this->reviewer);
+    }
+
     public function test_ai_findings_notify_once_and_require_reviewer_disposition(): void
     {
         config(['spms.ai.enabled' => true]);

@@ -45,7 +45,7 @@ class ScanTargetConflicts implements ShouldQueue
                 }
                 $raw = $ai->draft('conflicts', ['subject_lines' => $own, 'candidate_lines' => $chunk]);
                 $data = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
-                Validator::make($data, ['findings' => ['required', 'array', 'max:25'], 'findings.*.code' => ['required', Rule::in(['possible_duplicate', 'wording_inconsistency', 'accountability_overlap', 'duty_mismatch', 'needs_information'])], 'findings.*.title' => ['required', 'string', 'max:255'], 'findings.*.explanation' => ['required', 'string', 'max:4000'], 'findings.*.recommendation' => ['required', 'string', 'max:2000'], 'findings.*.references' => ['required', 'array', 'min:1', 'max:10'], 'findings.*.references.*' => ['required', 'string', Rule::in($allowed)]])->validate();
+                Validator::make($data, ['findings' => ['present', 'array', 'max:25'], 'findings.*.code' => ['required', Rule::in(['possible_duplicate', 'wording_inconsistency', 'accountability_overlap', 'duty_mismatch', 'needs_information'])], 'findings.*.title' => ['required', 'string', 'max:255'], 'findings.*.explanation' => ['required', 'string', 'max:4000'], 'findings.*.recommendation' => ['required', 'string', 'max:2000'], 'findings.*.references' => ['required', 'array', 'min:1', 'max:10'], 'findings.*.references.*' => ['required', 'string', Rule::in($allowed)]])->validate();
                 foreach ($data['findings'] as $finding) {
                     if (! array_intersect($finding['references'], array_column($own, 'key'))) {
                         throw new \RuntimeException('AI referenced an unrelated subject.');

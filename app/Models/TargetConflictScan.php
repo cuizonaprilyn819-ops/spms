@@ -18,6 +18,11 @@ class TargetConflictScan extends Model
         return $this->hasMany(TargetConflict::class, 'scan_id');
     }
 
+    public function processingExpired(): bool
+    {
+        return $this->status === 'pending' && $this->updated_at->lt(now()->subMinutes(10));
+    }
+
     public function dispositions()
     {
         return $this->hasMany(TargetConflictDisposition::class, 'scan_id');

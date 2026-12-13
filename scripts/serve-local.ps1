@@ -102,10 +102,10 @@ $movWorker = $null
 $serverProcess = $null
 $logDirectory = Join-Path $repoPath 'storage/logs'
 $artisanPath = '"' + (Join-Path $repoPath 'artisan') + '"'
-$workerArgs = @($phpOptions) + @('-d', 'max_execution_time=0', $artisanPath, 'queue:work', 'mov-processing', '--queue=mov-processing', '--sleep=2', '--tries=1', '--timeout=600', '--memory=384')
+$workerArgs = @($phpOptions) + @('-d', 'max_execution_time=0', $artisanPath, 'queue:work', 'mov-processing', '--queue=mov-processing,target-assistance', '--sleep=2', '--tries=1', '--timeout=600', '--memory=384')
 function Start-SpmsMovWorker {
     $process = Start-Process -FilePath $phpExecutable -ArgumentList $workerArgs -WorkingDirectory $repoPath -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDirectory "mov-worker-$Port.log") -RedirectStandardError (Join-Path $logDirectory "mov-worker-$Port-error.log") -PassThru
-    Write-Host "MOV background worker started (PID $($process.Id))."
+    Write-Host "MOV and target conflict background worker started (PID $($process.Id))."
     return $process
 }
 Push-Location $publicPath
