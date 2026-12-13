@@ -52,7 +52,7 @@ class EmployeeController extends Controller
         DB::transaction(function () use ($request) {
             $this->lockRoleAssignments();
             $data = $this->validatedData($request);
-            $this->validatePositionRole($request, $data);
+            $data = $this->resolvePosition($data);
             $role = $data['role'];
             unset($data['role']);
             $employee = User::create($data);
@@ -68,7 +68,7 @@ class EmployeeController extends Controller
     {
         return view('employees.edit', [
             ...$this->formData($employee),
-            'employee' => $employee->load(['office', 'roles']),
+            'employee' => $employee->load(['office', 'positionTitle', 'roles']),
         ]);
     }
 
@@ -80,7 +80,7 @@ class EmployeeController extends Controller
             $this->lockRoleAssignments();
             $employee = User::whereKey($employee->id)->lockForUpdate()->firstOrFail();
             $data = $this->validatedData($request, $employee);
-            $this->validatePositionRole($request, $data);
+            $data = $this->resolvePosition($data, $employee);
             $role = $data['role'];
             unset($data['role']);
             $employee->update($data);
@@ -118,7 +118,7 @@ class EmployeeController extends Controller
     }
 
     /**
-     * @return array{offices: Collection<int, Office>, positionTitles: Collection<int, PositionTitle>, roles: Collection<int, Role>}
+     * @return array{offices: Collection<int, Office>, roles: Collection<int, Role>}
      */
     private function formData(?User $employee = null): array
     {
@@ -126,7 +126,6 @@ class EmployeeController extends Controller
 
         return [
             'offices' => app(\App\Services\ReferenceData::class)->officeOptions($employee),
-            'positionTitles' => app(\App\Services\ReferenceData::class)->positionOptions(),
             'roles' => Role::query()
                 ->whereIn('name', $assignableRoles)
                 ->orderByRaw("CASE name WHEN 'Campus Director' THEN 0 WHEN 'HR Head' THEN 1 WHEN 'Planning Officer' THEN 2 WHEN 'Division Head' THEN 3 WHEN 'Unit Head' THEN 4 WHEN 'Supervisor' THEN 5 ELSE 6 END")
@@ -135,7 +134,7 @@ class EmployeeController extends Controller
     }
 
     /**
-     * @return array{name: string, email: string, office_id?: int|null, position_title_id?: int|null, role: string, password?: string|null}
+     * @return array{name: string, email: string, office_id?: int|null, position_title?: string|null, position_title_id?: int|null, role: string, password?: string|null}
      */
     private function validatedData(Request $request, ?User $employee = null): array
     {
@@ -155,6 +154,7 @@ class EmployeeController extends Controller
                 Rule::unique('users', 'email')->ignore($employee),
             ],
             'office_id' => ['nullable', 'integer', Rule::exists('offices', 'id')->whereIn('id', $officeIds)],
+            'position_title' => ['sometimes', 'nullable', 'string', 'max:255'],
             'position_title_id' => [
                 'nullable',
                 'integer',
@@ -193,11 +193,27 @@ class EmployeeController extends Controller
             ->orderBy('id')->lockForUpdate()->get();
     }
 
-    private function validatePositionRole(Request $request, array $data): void
+    private function resolvePosition(array $data, ?User $employee = null): array
     {
-        $position = isset($data['position_title_id']) ? PositionTitle::find($data['position_title_id']) : null;
-        if ($position && in_array(strtolower($position->title), ['office head', 'department head'], true) && ! in_array($data['role'], ['Supervisor', 'Division Head', 'Unit Head'], true)) {
+        $typed = array_key_exists('position_title', $data);
+        $position = $typed ? $employee?->positionTitle : (isset($data['position_title_id']) ? PositionTitle::find($data['position_title_id']) : null);
+        $title = $typed ? trim($data['position_title'] ?? '') : ($position?->title ?? '');
+        if (in_array(mb_strtolower($title), ['office head', 'department head'], true) && ! in_array($data['role'], ['Supervisor', 'Division Head', 'Unit Head'], true)) {
             throw ValidationException::withMessages(['role' => 'Office Heads and Department Heads must have a Supervisor, Division Head, or Unit Head role.']);
         }
+        if ($typed) {
+            unset($data['position_title']);
+            if ($title === '') {
+                $data['position_title_id'] = null;
+            } elseif ($position && mb_strtolower($position->title) === mb_strtolower($title)) {
+                $data['position_title_id'] = $position->id;
+            } else {
+                $position = PositionTitle::where('is_active', true)->whereRaw('LOWER(title) = LOWER(?)', [$title])->orderBy('id')->first()
+                    ?? PositionTitle::create(['title' => $title, 'is_active' => true]);
+                $data['position_title_id'] = $position->id;
+            }
+        }
+
+        return $data;
     }
 }

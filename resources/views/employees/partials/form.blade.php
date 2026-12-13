@@ -54,18 +54,10 @@
     </div>
 
     <div>
-        <x-input-label for="position_title_id" :value="__('CSC Position Title')" />
-        <x-searchable-select
-            id="position_title_id"
-            name="position_title_id"
-            :options="$positionTitles->map(fn ($positionTitle) => [
-                'value' => $positionTitle->id,
-                'label' => $positionTitle->title.($positionTitle->salary_grade && $positionTitle->salary_grade !== '0' ? ' — SG '.$positionTitle->salary_grade : ''),
-            ])->values()->all()"
-            :selected="old('position_title_id', $employee?->position_title_id)"
-            placeholder="Search CSC position titles..."
-        />
-        <x-input-error :messages="$errors->get('position_title_id')" class="mt-2" />
+        <x-input-label for="position_title" :value="__('Position Title')" />
+        <x-text-input id="position_title" name="position_title" type="text" maxlength="255" class="mt-1 block w-full"
+            :value="old('position_title', $employee?->positionTitle?->title)" />
+        <x-input-error :messages="$errors->get('position_title')" class="mt-2" />
     </div>
 
     @unless ($employee)

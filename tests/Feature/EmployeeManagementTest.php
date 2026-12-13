@@ -63,6 +63,8 @@ class EmployeeManagementTest extends TestCase
         $user = User::factory()->create();
         $user->assignRole('HR');
         $office = Office::factory()->activeForCampus()->create();
+        $this->actingAs($user)->get(route('employees.create'))->assertOk()
+            ->assertSee('name="position_title"', false)->assertDontSee('name="position_title_id"', false);
 
         $response = $this
             ->actingAs($user)
@@ -70,6 +72,7 @@ class EmployeeManagementTest extends TestCase
                 'name' => 'Juan Employee',
                 'email' => 'juan.employee@example.com',
                 'office_id' => $office->id,
+                'position_title' => 'Information Systems Analyst',
                 'role' => 'Employee',
                 'password' => 'Password123!',
                 'password_confirmation' => 'Password123!',
@@ -81,6 +84,7 @@ class EmployeeManagementTest extends TestCase
 
         $this->assertSame($office->id, $employee->office_id);
         $this->assertTrue($employee->hasRole('Employee'));
+        $this->assertSame('Information Systems Analyst', $employee->positionTitle->title);
     }
 
     public function test_authenticated_users_can_update_employee_office_and_role(): void
@@ -91,6 +95,9 @@ class EmployeeManagementTest extends TestCase
         $user->assignRole('Administrator');
         $employee = User::factory()->create();
         $office = Office::factory()->activeForCampus()->create();
+        $position = \App\Models\PositionTitle::create(['title' => 'Department Head', 'is_active' => true]);
+        $employee->update(['position_title_id' => $position->id]);
+        $this->actingAs($user)->get(route('employees.edit', $employee))->assertOk()->assertSee('value="Department Head"', false);
 
         $response = $this
             ->actingAs($user)
@@ -98,6 +105,7 @@ class EmployeeManagementTest extends TestCase
                 'name' => 'Maria Office Head',
                 'email' => 'maria.office-head@example.com',
                 'office_id' => $office->id,
+                'position_title' => 'department head',
                 'role' => 'Supervisor',
                 'password' => '',
                 'password_confirmation' => '',
@@ -110,6 +118,11 @@ class EmployeeManagementTest extends TestCase
         $this->assertSame('Maria Office Head', $employee->name);
         $this->assertSame($office->id, $employee->office_id);
         $this->assertTrue($employee->hasRole('Supervisor'));
+        $this->assertSame($position->id, $employee->position_title_id);
+        $this->patch(route('employees.update', $employee), [
+            'name' => $employee->name, 'email' => $employee->email, 'position_title' => 'Office Head', 'role' => 'Employee',
+        ])->assertSessionHasErrors('role');
+        $this->assertDatabaseMissing('position_titles', ['title' => 'Office Head']);
     }
 
     public function test_administrators_can_assign_operational_roles_but_not_administrator(): void
