@@ -1,8 +1,8 @@
 # IPCR school PDF layout
 
-IPCR PDF downloads (preview exports and approved-report exports) use a dedicated DomPDF Blade template on legal landscape paper. Other report types retain their existing PDF layout; Word and Excel exports are unchanged.
+IPCR PDF downloads use the same legal-landscape layout for preview and approved exports, based on the supplied `IPCR(format).pdf`. The template uses installed Arial on Windows and Helvetica when Arial is unavailable.
 
-The template contains the commitment statement, employee signature, reviewer/approver fields, rating scale, grouped targets, Q/E/T/A columns, rating summary, development comments, assessment signatures and a separate MOV inventory. No blank separator page or report-list cover page is inserted.
+The template follows the reference's commitment statement, signature blocks, rating scale, target columns, empty target slots, rating summary, development comments, legend and blank page before the MOV inventory. Longer data and additional target rows can extend the tables to more pages.
 
 - Employee identity and position come from the report employee, including when another person prepared it.
 - Reviewer identity uses the office's configured planning reviewer, falling back to the Planning Officer account. Names identify designated people; blank signature dates do not imply completed review.

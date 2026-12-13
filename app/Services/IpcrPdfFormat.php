@@ -44,6 +44,7 @@ class IpcrPdfFormat
             'office' => $office?->name ?? '',
             'reviewer' => $reviewer?->name ?? '',
             'reviewer_position' => $reviewer?->positionTitle?->title ?? ($reviewer?->hasRole('Planning Officer') ? 'Planning Officer' : ''),
+            'reviewer_office' => $reviewer?->office?->name ?? '',
             'approver' => $approver?->name ?? '',
             'approver_position' => $approver?->positionTitle?->title ?? '',
             'approver_office' => $approver?->office?->name ?? '',

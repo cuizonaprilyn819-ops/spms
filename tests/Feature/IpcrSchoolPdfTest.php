@@ -24,12 +24,18 @@ class IpcrSchoolPdfTest extends TestCase
         $response = $this->actingAs($user)->get(route('reports.pdf', 'ipcr'));
         $response->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringContainsString('/MediaBox [0.000 0.000 1008.000 612.000]', $response->getContent());
+        $this->assertMatchesRegularExpression('/\/Count\s+4\b/', $response->getContent());
         if (getenv('SPMS_PDF_QA_OUTPUT')) {
             file_put_contents(getenv('SPMS_PDF_QA_OUTPUT'), $response->getContent());
         }
-        $report->update(['status' => Ipcr::STATUS_APPROVED, 'approved_by' => $user->id, 'approved_at' => now()]);
+        $report->update(['status' => Ipcr::STATUS_APPROVED, 'approved_by' => $user->id, 'approved_at' => now(),
+            'average_rating' => 4.5, 'rating_remarks' => 'Checklist reviewed.']);
         $finished = app(\App\Http\Controllers\ReportController::class)->finishedPdf('ipcr', $report->id);
         $this->assertStringContainsString('/MediaBox [0.000 0.000 1008.000 612.000]', $finished->getContent());
+        $this->assertMatchesRegularExpression('/\/Count\s+4\b/', $finished->getContent());
+        if (getenv('SPMS_PDF_QA_OUTPUT')) {
+            file_put_contents(getenv('SPMS_PDF_QA_OUTPUT').'.approved.pdf', $finished->getContent());
+        }
     }
 
     public function test_format_uses_saved_weights_and_scopes_evidence_to_employee_without_inventing_ratings(): void

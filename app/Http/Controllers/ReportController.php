@@ -115,7 +115,7 @@ class ReportController extends Controller
     {
         $data = $this->reportData($type, true, $report, true);
 
-        return Pdf::loadView($type === 'ipcr' ? 'reports.exports.ipcr' : 'reports.exports.pdf', $data)->setPaper($type === 'ipcr' ? 'legal' : 'a4', 'landscape')
+        return $this->pdfDocument($type, $data)
             ->download($this->filename($type, 'pdf', $report));
     }
 
@@ -140,9 +140,34 @@ class ReportController extends Controller
     public function pdf(string $type): Response
     {
         $report = $this->reportData($type, true, null, true);
-        $pdf = Pdf::loadView($type === 'ipcr' ? 'reports.exports.ipcr' : 'reports.exports.pdf', $report)->setPaper($type === 'ipcr' ? 'legal' : 'a4', 'landscape');
+        $pdf = $this->pdfDocument($type, $report);
 
         return $pdf->download($this->filename($type, 'pdf'));
+    }
+
+    private function pdfDocument(string $type, array $data): \Barryvdh\DomPDF\PDF
+    {
+        if ($type !== 'ipcr') {
+            return Pdf::loadView('reports.exports.pdf', $data)->setPaper('a4', 'landscape');
+        }
+
+        $fontDirectory = PHP_OS_FAMILY === 'Windows' ? realpath(getenv('WINDIR').'/Fonts') : false;
+        if ($fontDirectory && is_file($fontDirectory.'/arial.ttf')) {
+            $data['ipcrArial'] = str_replace('\\', '/', $fontDirectory);
+        }
+
+        $pdf = Pdf::loadView('reports.exports.ipcr', $data)->setPaper('legal', 'landscape');
+        if (isset($data['ipcrArial'])) {
+            $fontCache = storage_path('framework/cache/ipcr-fonts');
+            \Illuminate\Support\Facades\File::ensureDirectoryExists($fontCache);
+            $options = $pdf->getDomPDF()->getOptions();
+            $options->setChroot([...$options->getChroot(), $fontDirectory]);
+            $options->setFontDir($fontCache);
+            $options->setFontCache($fontCache);
+            $options->setIsFontSubsettingEnabled(true);
+        }
+
+        return $pdf;
     }
 
     public function excel(string $type): StreamedResponse
@@ -375,6 +400,7 @@ class ReportController extends Controller
             'program_outcome' => app(\App\Services\ReportTargetContext::class)->display($record)['program_outcome'] ?? null,
             'success_indicators' => $record->success_indicators,
             'commitment' => $this->commitmentStatement($type, $record),
+            'evaluation_period' => $this->periodLabel($type, $record),
             'prepared_name' => (string) ($record->preparedBy?->name ?? $this->employeeLabel($type, $record)),
             'prepared_position' => $this->preparedPosition($type, $record),
             'reviewed_by' => $type === 'ipcr' ? ($record->office_target_id ? $record->approvedBy?->name ?? 'Reviewer' : $record->upcr?->employee?->name ?? 'Reviewer') : null,
