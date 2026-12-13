@@ -61,8 +61,7 @@
     @endif
     @php
         $submissions = app(\App\Services\TargetMovSubmissions::class)->forTarget($target, $user, $isDirector, $canReview, $reviewOffices);
-        $headSubmissions = $requiresMovReview ? $submissions->getCollection()->filter(fn ($item) => $item['latest']
-            && $movReview->isResponsibleHead($user, $target->offices->find($item['file']->office_id), (int) $item['file']->user_id)) : collect();
+        $headSubmissions = $requiresMovReview ? $submissions->getCollection()->filter(fn ($item) => $movReview->isResponsibleHead($user, $target->offices->find($item['file']->office_id), (int) $item['file']->user_id)) : collect();
         $headApproved = $headSubmissions->filter(fn ($item) => $item['review']->planningReview?->action === \App\Services\TargetMovReview::APPROVED);
         $reportsToRate = $headApproved->isEmpty() ? collect() : \App\Models\Ipcr::where('office_target_id', $target->id)
             ->whereIn('employee_id', $headApproved->pluck('file.user_id'))->get()->keyBy('employee_id');
@@ -77,9 +76,9 @@
                 </p>
                 @continue
             @endif
-            <details class="rounded-lg border border-gray-200 p-4" @if($submission['latest']) open @endif>
+            <details class="rounded-lg border border-gray-200 p-4" open>
                 <summary class="cursor-pointer text-sm font-semibold text-spms-ink">
-                    {{ $submission['latest'] ? 'Latest submission' : 'Earlier submission' }}
+                    Latest submission
                     <span class="font-normal text-gray-600">· {{ $mov->employee->name }} · {{ $mov->created_at->format('M d, Y h:i A') }} · {{ $submission['files']->count() }} {{ Str::plural('file', $submission['files']->count()) }}</span>
                 </summary>
                 @if(($mov->submission_context['flow'] ?? null) !== 'files-first')
@@ -89,7 +88,7 @@
                     <x-mov-preview :mov="$file" />
                 @endforeach
                 @if($requiresMovReview)
-                    <x-target-mov-planning-review :file="$submission['review']" :latest="$submission['latest']"
+                    <x-target-mov-planning-review :file="$submission['review']"
                         :can-decide="$reviewOffice && $movReview->canDecide($user, $mov, $reviewOffice)"
                         :show-rating="$headApproved->has($index)" :report="$reportsToRate->get($mov->user_id)" />
                 @endif
@@ -99,7 +98,7 @@
                         <x-evidence-analysis :evidence="$submission['review']" :poll="false" :actions="false" />
                     </details>
                 @else
-                    <x-evidence-analysis :evidence="$submission['review']" :poll="$submission['latest']" />
+                    <x-evidence-analysis :evidence="$submission['review']" />
                 @endif
             </details>
         @empty

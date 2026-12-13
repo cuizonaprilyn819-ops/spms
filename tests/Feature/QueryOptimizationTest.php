@@ -33,7 +33,7 @@ class QueryOptimizationTest extends TestCase
         $this->assertStringNotContainsString('select *', $queries->sole()['query']);
     }
 
-    public function test_mov_history_is_paginated_and_analysis_queries_do_not_grow_per_file(): void
+    public function test_target_page_only_shows_each_employees_latest_visible_mov(): void
     {
         $this->seed(RoleSeeder::class);
         $office = Office::factory()->activeForCampus()->create();
@@ -53,12 +53,12 @@ class QueryOptimizationTest extends TestCase
         DB::enableQueryLog();
         DB::flushQueryLog();
         $this->actingAs($user)->get(route('office-targets.show', $target))->assertOk()
-            ->assertSee('record-23.pdf')->assertSee('record-14.pdf')->assertDontSee('record-13.pdf')->assertDontSee('other-private.pdf')
-            ->assertSee('target_mov_page=2');
+            ->assertSee('record-23.pdf')->assertDontSee('record-22.pdf')->assertDontSee('record-1.pdf')->assertDontSee('other-private.pdf')
+            ->assertDontSee('Earlier submission')->assertDontSee('target_mov_page=2');
         $queries = collect(DB::getQueryLog())->filter(fn ($q) => str_contains($q['query'], 'from "evidence_analyses"'));
         $this->assertCount(1, $queries);
         $this->get(route('office-targets.show', [$target, 'target_mov_page' => 3]))->assertOk()
-            ->assertSee('record-3.pdf')->assertSee('record-1.pdf')->assertDontSee('record-4.pdf')->assertDontSee('other-private.pdf');
+            ->assertDontSee('record-3.pdf')->assertDontSee('record-1.pdf')->assertDontSee('other-private.pdf');
         $this->assertDatabaseCount('target_movs', 24);
     }
 

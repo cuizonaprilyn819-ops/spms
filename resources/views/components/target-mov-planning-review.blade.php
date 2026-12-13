@@ -1,8 +1,7 @@
-@props(['file', 'latest', 'canDecide', 'showRating' => false, 'report' => null])
+@props(['file', 'canDecide', 'showRating' => false, 'report' => null])
 @php
     $decision = $file->planningReview;
 @endphp
-@if($decision || $latest)
     <section class="mt-4 rounded-lg border border-gray-200 p-4 text-sm">
         <h3 class="font-semibold text-spms-ink">Planning Officer review</h3>
         @if($decision?->action === \App\Services\TargetMovReview::APPROVED)
@@ -25,7 +24,7 @@
         @elseif($decision)
             <p class="mt-2 font-semibold text-amber-800">Returned for revision</p>
             <p class="mt-1 whitespace-pre-line">{{ $decision->after['reason'] }}</p>
-            @if($latest && $file->user_id === auth()->id())
+            @if($file->user_id === auth()->id())
                 <a class="mt-2 inline-block font-semibold underline" href="{{ route('movs.create', ['office_target_id' => $file->office_target_id]) }}">Upload revised MOV</a>
             @endif
         @else
@@ -47,4 +46,3 @@
             @endif
         @endif
     </section>
-@endif

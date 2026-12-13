@@ -211,10 +211,9 @@ class MovQuestionnaireWorkflowTest extends TestCase
             'accomplishment' => 'Later submission', 'path' => 'later.pdf', 'original_name' => 'later.pdf',
         ]);
         $response = $this->get(route('office-targets.show', $target))->assertOk()
-            ->assertSee('Latest submission')->assertSee('Earlier submission')->assertSee('2 files')
-            ->assertSee('article1.pdf')->assertSee('article2.pdf')->assertSee('later.pdf');
+            ->assertSee('Latest submission')->assertDontSee('Earlier submission')
+            ->assertDontSee('article1.pdf')->assertDontSee('article2.pdf')->assertSee('later.pdf');
         $this->assertMatchesRegularExpression('/<details[^>]*\bopen\b[^>]*>\s*<summary[^>]*>\s*Latest submission/', $response->getContent());
-        $this->assertMatchesRegularExpression('/<details class="rounded-lg border border-gray-200 p-4"\s*>\s*<summary[^>]*>\s*Earlier submission/', $response->getContent());
         $later->delete();
         $report = Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $user->id, 'prepared_by' => $user->id, 'title' => 'Articles IPCR', 'status' => 'draft']);
         $this->assertSame([], app(ReportEvidence::class)->issues($report));
