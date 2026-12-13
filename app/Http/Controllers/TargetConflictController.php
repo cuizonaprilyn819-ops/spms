@@ -18,7 +18,19 @@ class TargetConflictController extends Controller
     public function index(Request $r, TargetConflictReview $reviews)
     {
         $d = $r->validate(['period' => 'nullable|integer', 'office' => 'nullable|integer', 'source' => ['nullable', Rule::in(['rule', 'ai'])], 'status' => ['nullable', Rule::in(['open', 'addressed', 'dismissed', 'correction-required', 'pending', 'completed', 'failed', 'outdated', 'rules-only'])]]);
-        $scans = TargetConflictScan::query()->when($d['period'] ?? null, fn ($q, $v) => $q->where('evaluation_cycle_id', $v))->when($d['office'] ?? null, fn ($q, $v) => $q->where('office_id', $v))->when($d['source'] ?? null, fn ($q, $v) => $q->whereHas('findings', fn ($q) => $q->where('source', $v)))->when($d['status'] ?? null, fn ($q, $v) => in_array($v, ['open', 'addressed', 'dismissed', 'correction-required']) ? $q->whereHas('findings', fn ($q) => $q->where('status', $v)) : $q->where('status', $v))->latest()->get()->filter(fn ($s) => $reviews->canView($r->user(), $s));
+        $user = $r->user();
+        $visibility = [];
+        $scans = TargetConflictScan::query()
+            ->where(fn ($q) => $q->where('published', true)->orWhere('user_id', $user->id))
+            ->when($d['period'] ?? null, fn ($q, $v) => $q->where('evaluation_cycle_id', $v))
+            ->when($d['office'] ?? null, fn ($q, $v) => $q->where('office_id', $v))
+            ->when($d['source'] ?? null, fn ($q, $v) => $q->whereHas('findings', fn ($q) => $q->where('source', $v)))
+            ->when($d['status'] ?? null, fn ($q, $v) => in_array($v, ['open', 'addressed', 'dismissed', 'correction-required']) ? $q->whereHas('findings', fn ($q) => $q->where('status', $v)) : $q->where('status', $v))
+            ->latest()->get()->filter(function ($scan) use ($reviews, $user, &$visibility) {
+                $key = $scan->subject_kind.':'.$scan->subject_id;
+
+                return $visibility[$key] ??= $reviews->canView($user, $scan);
+            });
 
         return view('target-conflicts.index', ['scans' => $scans, 'periods' => EvaluationCycle::orderByDesc('year')->get(), 'offices' => Office::where('is_active', true)->whereIn('id', app(PlanningOrganization::class)->accessibleOfficeIds($r->user()))->orderBy('name')->get()]);
     }
@@ -45,14 +57,19 @@ class TargetConflictController extends Controller
         abort_unless($reviews->canView($r->user(), $scan), 403);
         $subject = $reviews->subjects->resolve($scan->subject_kind, $scan->subject_id);
         // A finding can reference another branch. Only show details if every reference is visible.
-        $findings = $scan->findings->filter(function ($f) use ($r, $reviews) {
+        $visibility = [$scan->subject_kind.':'.$scan->subject_id => true];
+        $findings = $scan->findings->filter(function ($f) use ($r, $reviews, &$visibility) {
             foreach ($f->references as $ref) {
-                [$kind, $id] = array_pad(explode(':', $ref, 2), 2, null);
-                try {
-                    if (! $reviews->subjects->canView($r->user(), $reviews->subjects->resolve($kind, (int) $id))) {
-                        return false;
+                if (! array_key_exists($ref, $visibility)) {
+                    [$kind, $id] = array_pad(explode(':', $ref, 2), 2, null);
+                    try {
+                        $record = $reviews->subjects->resolve($kind, (int) $id);
+                        $visibility[$ref] = $reviews->subjects->canView($r->user(), $record, reload: false);
+                    } catch (\Throwable) {
+                        $visibility[$ref] = false;
                     }
-                } catch (\Throwable) {
+                }
+                if (! $visibility[$ref]) {
                     return false;
                 }
             }

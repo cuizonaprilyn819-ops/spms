@@ -21,7 +21,7 @@ class TargetConflictReview
 {
     public function __construct(public AssistanceSubject $subjects, public TargetConflictRules $rules) {}
 
-    public function context(Model $subject, User $actor): array
+    public function context(Model $subject, User $actor, bool $includeSnapshot = true): array
     {
         $subject = $this->subjects->canonical($subject);
         abort_unless($this->subjects->canView($actor, $subject), 403);
@@ -29,29 +29,36 @@ class TargetConflictReview
         $records = collect([$subject]);
         // Historical notes are separate from operational commitments and comparisons.
         if ($cycle && $this->subjects->kind($subject) !== 'historical') {
-            foreach (CommitmentPlan::where('evaluation_cycle_id', $cycle)->orderBy('id')->get() as $p) {
-                if ($this->subjects->canView($actor, $p)) {
+            foreach (CommitmentPlan::with('targets')->where('evaluation_cycle_id', $cycle)->orderBy('id')->get() as $p) {
+                if ($this->subjects->canView($actor, $p, reload: false)) {
                     $records->push($p);
                 }
             }
-            foreach (OfficeTarget::where('evaluation_cycle_id', $cycle)->whereNull('performance_target_id')->orderBy('id')->get() as $t) {
-                if ($this->subjects->canView($actor, $t)) {
+            foreach (OfficeTarget::with('evaluationCycle')->where('evaluation_cycle_id', $cycle)->whereNull('performance_target_id')->orderBy('id')->get() as $t) {
+                if ($this->subjects->canView($actor, $t, reload: false)) {
                     $records->push($t);
                 }
             }
             foreach (PcrCompliance::REPORTS as $type => $class) {
-                foreach ($class::whereDoesntHave('commitmentPlan')->orderBy('id')->get() as $report) {
-                    if ($this->subjects->canView($actor, $report) && $this->subjects->cycleId($report) === $cycle) {
+                $relations = match ($type) {
+                    'opcr' => ['evaluationCycle'],
+                    'dpcr' => ['opcr.evaluationCycle', 'employee'],
+                    'upcr' => ['dpcr.opcr.evaluationCycle', 'employee'],
+                    'ipcr' => ['officeTarget.evaluationCycle', 'upcr.dpcr.opcr.evaluationCycle', 'employee'],
+                };
+                foreach ($class::with($relations)->whereDoesntHave('commitmentPlan')->orderBy('id')->get() as $report) {
+                    $report->setRelation('commitmentPlan', null);
+                    if ($this->subjects->cycleId($report) === $cycle && $this->subjects->canView($actor, $report, reload: false)) {
                         $records->push($report);
                     }
                 }
             }
         }
         $records = $records->unique(fn ($m) => $this->subjects->kind($m).':'.$m->id)->sortBy(fn ($m) => $this->subjects->kind($m).':'.str_pad((string) $m->id, 20, '0', STR_PAD_LEFT))->values();
-        $coverage = $records->map(fn ($m) => ['kind' => $this->subjects->kind($m), 'id' => $m->id, 'fingerprint' => $this->subjects->fingerprint($m)])->all();
-        $snapshot = $records->flatMap(function ($m) {
+        $coverage = $records->map(fn ($m) => ['kind' => $this->subjects->kind($m), 'id' => $m->id, 'fingerprint' => $this->subjects->fingerprint($m, reload: false)])->all();
+        $snapshot = $includeSnapshot ? $records->flatMap(function ($m) {
             return array_map(fn ($line) => $line + ['subject_kind' => $this->subjects->kind($m), 'subject_id' => $m->id], $this->subjects->lines($m));
-        })->values()->all();
+        })->values()->all() : [];
 
         return ['fingerprint' => hash('sha256', json_encode(['engine' => 1, 'coverage' => $coverage], JSON_THROW_ON_ERROR)), 'coverage' => $coverage, 'snapshot' => $snapshot];
     }
@@ -115,7 +122,7 @@ class TargetConflictReview
             $actor = User::findOrFail($scan->user_id);
             $subject = $this->subjects->resolve($scan->subject_kind, $scan->subject_id);
 
-            return hash_equals($scan->fingerprint, $this->context($subject, $actor)['fingerprint']);
+            return hash_equals($scan->fingerprint, $this->context($subject, $actor, includeSnapshot: false)['fingerprint']);
         } catch (\Throwable) {
             return false;
         }
@@ -123,10 +130,14 @@ class TargetConflictReview
 
     public function canView(User $u, TargetConflictScan $scan): bool
     {
+        if (! $scan->published && $scan->user_id !== $u->id) {
+            return false;
+        }
+
         try {
             $m = $this->subjects->resolve($scan->subject_kind, $scan->subject_id);
 
-            return $this->subjects->canView($u, $m) && ($scan->published || $scan->user_id === $u->id);
+            return $this->subjects->canView($u, $m, reload: false);
         } catch (\Throwable) {
             return false;
         }

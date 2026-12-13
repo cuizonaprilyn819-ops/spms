@@ -42,9 +42,9 @@ class AssistanceSubject
         return $class::findOrFail($id);
     }
 
-    public function canonical(Model $m): Model
+    public function canonical(Model $m, bool $reload = true): Model
     {
-        $m = $m->exists ? $m->fresh() : $m;
+        $m = $reload && $m->exists ? ($m->fresh() ?? abort(404)) : $m;
         if ($m instanceof PerformanceTarget && $m->plan) {
             return $m->plan;
         }
@@ -63,15 +63,15 @@ class AssistanceSubject
         return array_search(get_class($m), self::TYPES, true) ?: abort(404);
     }
 
-    public function fingerprint(Model $m): string
+    public function fingerprint(Model $m, bool $reload = true): string
     {
-        $m = $m->fresh() ?? $m;
+        $m = $reload ? ($m->fresh() ?? $m) : $m;
         $data = $m->getAttributes();
         foreach (['updated_at', 'state', 'status', 'approved_at', 'approved_by', 'approved_revision', 'agreed_at', 'submitted_at', 'returned_at', 'resubmission_count'] as $key) {
             unset($data[$key]);
         }
         if ($m instanceof CommitmentPlan) {
-            $data['lines'] = $m->targets()->orderBy('id')->get()->map->getAttributes()->all();
+            $data['lines'] = ($m->relationLoaded('targets') ? $m->targets->sortBy('id')->values() : $m->targets()->orderBy('id')->get())->map->getAttributes()->all();
         }
         if ($m instanceof HistoricalPcr) {
             $data['archive_revision'] = $m->revision?->getAttributes();
@@ -125,7 +125,7 @@ class AssistanceSubject
         return array_values(array_filter(array_unique([$m->prepared_by, $m->employee_id, $m->created_by, $m->submitted_by, $m->owner_id])));
     }
 
-    public function canView(User $u, Model $m): bool
+    public function canView(User $u, Model $m, bool $reload = true): bool
     {
         if (in_array($this->kind($m), ['mov', 'target-mov', 'planning-output'], true)) {
             return (int) ($m->uploaded_by ?? $m->submitted_by ?? $m->user_id) === $u->id;
@@ -145,7 +145,7 @@ class AssistanceSubject
         if ($m instanceof Accomplishment) {
             return (int) $m->submitted_by === $u->id || $this->canView($u, $m->performanceTarget);
         }
-        $m = $this->canonical($m);
+        $m = $this->canonical($m, $reload);
         if ($m instanceof CommitmentPlan) {
             return app(PlanningOrganization::class)->canView($u, $m);
         }
@@ -205,7 +205,7 @@ class AssistanceSubject
     public function canReview(User $u, Model $m): bool
     {
         $m = $this->canonical($m);
-        if (! $this->canView($u, $m) || in_array($u->id, $this->ownerIds($m))) {
+        if (! $this->canView($u, $m, reload: false) || in_array($u->id, $this->ownerIds($m))) {
             return false;
         }
         if ($m instanceof CommitmentPlan) {
