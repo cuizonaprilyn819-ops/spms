@@ -53,21 +53,27 @@
     @endif
     @endif
     @endif
-    @php
-        $movs = \App\Models\TargetMov::with(['employee:id,name', 'analysis'])->where('office_target_id', $target->id)
-            ->when(! $isDirector, fn ($q) => $canReview ? $q->whereIn('office_id', $managed) : $q->where('user_id', $user->id))
-            ->latest()->orderByDesc('id')->paginate(10, ['*'], 'target_mov_page')->withQueryString()->fragment('target-movs');
-    @endphp
+    @php($submissions = app(\App\Services\TargetMovSubmissions::class)->forTarget($target, $user, $isDirector, $canReview, $managed))
     <div class="mt-5 space-y-4">
-        @forelse($movs as $mov)
-        <article class="rounded-lg border border-gray-200 p-4">
-            <p class="text-sm font-semibold">{{ $mov->employee->name }} <span class="text-gray-500">— {{ $mov->created_at->format('M d, Y h:i A') }}</span></p>
-            <p class="mt-2 whitespace-pre-line text-sm">{{ $mov->accomplishment }}</p>
-            <x-mov-preview :mov="$mov" />
-            <x-evidence-analysis :evidence="$mov" />
-        </article>
-        @empty<p class="text-sm text-gray-500">No MOV submitted yet.</p>@endforelse
+        @forelse($submissions as $submission)
+            @php($mov = $submission['file'])
+            <details class="rounded-lg border border-gray-200 p-4" @if($submission['latest']) open @endif>
+                <summary class="cursor-pointer text-sm font-semibold text-spms-ink">
+                    {{ $submission['latest'] ? 'Latest submission' : 'Earlier submission' }}
+                    <span class="font-normal text-gray-600">· {{ $mov->employee->name }} · {{ $mov->created_at->format('M d, Y h:i A') }} · {{ $submission['files']->count() }} {{ Str::plural('file', $submission['files']->count()) }}</span>
+                </summary>
+                @if(($mov->submission_context['flow'] ?? null) !== 'files-first')
+                    <p class="mt-2 whitespace-pre-line text-sm">{{ $mov->accomplishment }}</p>
+                @endif
+                @foreach($submission['files'] as $file)
+                    <x-mov-preview :mov="$file" />
+                @endforeach
+                <x-evidence-analysis :evidence="$submission['review']" :poll="$submission['latest']" />
+            </details>
+        @empty
+            <p class="text-sm text-gray-500">No MOV submitted yet.</p>
+        @endforelse
     </div>
-    <div class="mt-4">{{ $movs->links() }}</div>
+    <div class="mt-4">{{ $submissions->links() }}</div>
 </section>
 @endif

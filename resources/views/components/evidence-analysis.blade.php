@@ -1,9 +1,9 @@
-@props(['evidence'])
+@props(['evidence', 'poll' => true])
 @php($analysis = $evidence->analysis)
 @php($type = $evidence instanceof \App\Models\Mov ? 'mov' : ($evidence instanceof \App\Models\PlanningOutput ? 'planning-output' : 'target-mov'))
 @php($owner = (int) ($type === 'mov' ? $evidence->uploaded_by : ($type === 'planning-output' ? $evidence->submitted_by : $evidence->user_id)) === (int) Auth::id())
 @php($processing = $analysis?->isProcessing())
-<section class="mt-5 rounded-lg border border-blue-200 bg-blue-50/40 p-4" @if($owner && $processing) data-evidence-status="{{ route('evidence.status', [$type, $evidence->id]) }}" data-processing-key="{{ $type }}:{{ $evidence->submission_context['batch_id'] ?? $evidence->id }}" @endif>
+<section class="mt-5 rounded-lg border border-blue-200 bg-blue-50/40 p-4" @if($poll && $owner && $processing) data-evidence-status="{{ route('evidence.status', [$type, $evidence->id]) }}" data-processing-key="{{ $type }}:{{ $evidence->submission_context['batch_id'] ?? $evidence->id }}" @endif>
     <h3 class="font-bold text-spms-navy">Evidence review</h3>
     @if($evidence->submission_context['questions'] ?? null)
         <details class="mt-3 text-sm"><summary class="cursor-pointer font-semibold">Your submitted answers</summary><dl class="mt-3 space-y-3">@foreach($evidence->submission_context['questions'] as $question)<div><dt class="font-semibold">{{ $question['label'] }}</dt><dd class="mt-1 whitespace-pre-line">{{ $evidence->submission_context['answers'][$question['id']] ?? 'Not provided' }}</dd></div>@endforeach</dl></details>

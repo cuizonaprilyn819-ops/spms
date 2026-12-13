@@ -201,7 +201,21 @@ class MovQuestionnaireWorkflowTest extends TestCase
         }
         Http::assertSentCount(2);
         Http::assertSent(fn ($request) => str_contains($request['instructions'], 'Inspect ALL') && count(array_filter($request['input'][0]['content'], fn ($c) => $c['type'] === 'input_file')) === 2 && str_contains(json_encode($request['input']), 'University platform'));
-        $this->get(route('office-targets.show', $target))->assertOk()->assertSee('User-provided data')->assertSee('Findings from uploaded files')->assertSee('Your submitted answers');
+        $response = $this->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('User-provided data')->assertSee('Findings from uploaded files')->assertSee('Your submitted answers')
+            ->assertSee('article1.pdf')->assertSee('article2.pdf');
+        $this->assertSame(1, substr_count($response->getContent(), '>Evidence review</h3>'));
+
+        $later = TargetMov::create([
+            'office_target_id' => $target->id, 'user_id' => $user->id, 'office_id' => $user->office_id,
+            'accomplishment' => 'Later submission', 'path' => 'later.pdf', 'original_name' => 'later.pdf',
+        ]);
+        $response = $this->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('Latest submission')->assertSee('Earlier submission')->assertSee('2 files')
+            ->assertSee('article1.pdf')->assertSee('article2.pdf')->assertSee('later.pdf');
+        $this->assertMatchesRegularExpression('/<details[^>]*\bopen\b[^>]*>\s*<summary[^>]*>\s*Latest submission/', $response->getContent());
+        $this->assertMatchesRegularExpression('/<details class="rounded-lg border border-gray-200 p-4"\s*>\s*<summary[^>]*>\s*Earlier submission/', $response->getContent());
+        $later->delete();
         $report = Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $user->id, 'prepared_by' => $user->id, 'title' => 'Articles IPCR', 'status' => 'draft']);
         $this->assertSame([], app(ReportEvidence::class)->issues($report));
         Storage::disk('local')->delete($files->last()->path);
