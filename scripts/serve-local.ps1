@@ -27,7 +27,12 @@ foreach ($name in @('DB_CONNECTION', 'DB_HOST', 'DB_PORT')) {
 }
 
 $phpCandidates = if ($PhpPath) { @($PhpPath) } else {
-    @((Get-Command php.exe -All -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)) + @('C:\xampp\php\php.exe')
+    $workspaceRuntimes = Get-ChildItem -LiteralPath (Join-Path $repoPath 'tmp') -Directory -Filter 'php-*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^php-\d+\.\d+\.\d+$' } |
+        Sort-Object { [version] $_.Name.Substring(4) } -Descending |
+        ForEach-Object { Join-Path $_.FullName 'php.exe' }
+    @((Get-Command php.exe -All -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)) +
+        @($workspaceRuntimes) + @('C:\xampp\php\php.exe')
 }
 $phpExecutable = $null
 $driverOptions = @()
