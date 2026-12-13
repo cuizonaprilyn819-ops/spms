@@ -70,6 +70,18 @@ class TargetAssistanceReviewTest extends TestCase
         return $this->actingAs($person ?? $this->owner())->postJson(route('target-assistance.preview'), ['action' => route('planning.target-update', $this->target), 'values' => $values ?: $this->payload(), 'field' => 'target']);
     }
 
+    public function test_conflict_filter_omits_inactive_offices(): void
+    {
+        $active = Office::factory()->create(['name' => 'Active planning office', 'is_active' => true]);
+        $inactive = Office::factory()->create(['name' => 'Inactive duplicate planning office', 'is_active' => false]);
+
+        $this->actingAs($this->reviewer)->get(route('target-conflicts.index'))
+            ->assertOk()
+            ->assertViewHas('offices', fn ($offices) => $offices->contains($active) && ! $offices->contains($inactive))
+            ->assertSee($active->name)
+            ->assertDontSee($inactive->name);
+    }
+
     public function test_unsaved_wording_is_previewed_without_changing_any_commitment(): void
     {
         $this->mock(AiAssistant::class, fn ($m) => $m->shouldReceive('draft')->once()->with('rephrase', \Mockery::on(fn ($c) => $c['original'] === 'Deploy 2 exchange students abroad'))->andReturn('Arrange the overseas deployment of 2 exchange students'));

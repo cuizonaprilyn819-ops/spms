@@ -20,7 +20,7 @@ class TargetConflictController extends Controller
         $d = $r->validate(['period' => 'nullable|integer', 'office' => 'nullable|integer', 'source' => ['nullable', Rule::in(['rule', 'ai'])], 'status' => ['nullable', Rule::in(['open', 'addressed', 'dismissed', 'correction-required', 'pending', 'completed', 'failed', 'outdated', 'rules-only'])]]);
         $scans = TargetConflictScan::query()->when($d['period'] ?? null, fn ($q, $v) => $q->where('evaluation_cycle_id', $v))->when($d['office'] ?? null, fn ($q, $v) => $q->where('office_id', $v))->when($d['source'] ?? null, fn ($q, $v) => $q->whereHas('findings', fn ($q) => $q->where('source', $v)))->when($d['status'] ?? null, fn ($q, $v) => in_array($v, ['open', 'addressed', 'dismissed', 'correction-required']) ? $q->whereHas('findings', fn ($q) => $q->where('status', $v)) : $q->where('status', $v))->latest()->get()->filter(fn ($s) => $reviews->canView($r->user(), $s));
 
-        return view('target-conflicts.index', ['scans' => $scans, 'periods' => EvaluationCycle::orderByDesc('year')->get(), 'offices' => Office::whereIn('id', app(PlanningOrganization::class)->accessibleOfficeIds($r->user()))->get()]);
+        return view('target-conflicts.index', ['scans' => $scans, 'periods' => EvaluationCycle::orderByDesc('year')->get(), 'offices' => Office::where('is_active', true)->whereIn('id', app(PlanningOrganization::class)->accessibleOfficeIds($r->user()))->orderBy('name')->get()]);
     }
 
     public function scan(Request $r, TargetConflictReview $reviews, AssistanceForms $forms)
