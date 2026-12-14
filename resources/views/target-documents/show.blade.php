@@ -24,7 +24,7 @@
             @if($document->status !== 'review')
                 <form method="POST" action="{{ route('target-documents.analyze', $document) }}" class="mt-5" x-data="{ busy: false }" @submit="busy = true">
                     @csrf
-                    <p class="mb-3 text-sm text-gray-600">Analyze the document to prepare target drafts. Nothing is assigned until you review and confirm each target.</p>
+                    <p class="mb-3 text-sm text-gray-600">SPMS detects planning-table pages in PDFs before sending them to AI. Review and confirm each target before assigning it.</p>
                     @if($document->status === 'analyzing')<p class="mb-3 text-sm text-amber-800">Analysis is in progress. Refresh this page to check results. If interrupted, you can retry after ten minutes.</p>@endif
                     <button type="submit" :disabled="busy" :aria-busy="busy" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-spms-navy px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 disabled:cursor-wait disabled:opacity-60">
                         <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z" /></svg>

@@ -62,6 +62,8 @@ class TargetWeightDistributionTest extends TestCase
 
     public function test_owner_can_generate_reviewable_weights_without_changing_quantities(): void
     {
+        $this->mock(\App\Services\PlanningPdfPages::class)->shouldReceive('content')
+            ->andReturn([['type' => 'input_text', 'text' => 'Original PDF page 1. Synthetic planning table.']]);
         $this->seed(RoleSeeder::class);
         Storage::fake('local');
         Storage::disk('local')->put('source.pdf', 'synthetic fixture');

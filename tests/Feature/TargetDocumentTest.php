@@ -13,6 +13,13 @@ class TargetDocumentTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->mock(\App\Services\PlanningPdfPages::class)->shouldReceive('content')
+            ->andReturn([['type' => 'input_text', 'text' => 'Original PDF page 1. Synthetic planning table.']]);
+    }
+
     public function test_manual_legacy_target_uses_review_and_assigns_without_document_analysis(): void
     {
         $this->seed(RoleSeeder::class);
@@ -173,6 +180,8 @@ class TargetDocumentTest extends TestCase
         $this->assertSame(1, OfficeTarget::count());
         Http::assertSentCount(2);
         Http::assertSent(fn ($request) => $request['store'] === false && str_contains(json_encode($request['input']), 'JSON'));
+        Http::assertSent(fn ($request) => $request['input'][0]['content'][0]['text'] === 'Original PDF page 1. Synthetic planning table.'
+            && ! in_array('input_file', array_column($request['input'][0]['content'], 'type'), true));
         $other = User::factory()->create();
         $other->assignRole('Planning Officer');
         $this->actingAs($other)->get(route('target-documents.download', $document))->assertForbidden();

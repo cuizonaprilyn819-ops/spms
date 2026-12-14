@@ -15,6 +15,8 @@ class TargetHierarchyTest extends TestCase
 
     private function source(): TargetDocument
     {
+        $this->mock(\App\Services\PlanningPdfPages::class)->shouldReceive('content')
+            ->andReturn([['type' => 'input_image', 'detail' => 'high', 'image_url' => 'data:image/jpeg;base64,fixture']]);
         $this->seed(RoleSeeder::class);
         Storage::fake('local');
         Storage::disk('local')->put('scanned.pdf', 'synthetic scanned source');
