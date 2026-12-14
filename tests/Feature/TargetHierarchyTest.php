@@ -58,6 +58,32 @@ class TargetHierarchyTest extends TestCase
         Http::assertSent(fn ($request) => str_contains($request['instructions'], 'Program/Project/Activity Outcome'));
     }
 
+    public function test_ten_planning_pages_are_extracted_in_three_batches_with_boundary_context(): void
+    {
+        $document = $this->source();
+        $content = [];
+        foreach (range(1, 10) as $page) {
+            $content[] = ['type' => 'input_text', 'text' => 'Original PDF page '.$page];
+            $content[] = ['type' => 'input_image', 'image_url' => 'data:image/jpeg;base64,fixture'];
+        }
+        $this->mock(\App\Services\PlanningPdfPages::class)->shouldReceive('content')->once()->andReturn($content);
+        $sequence = Http::fakeSequence();
+        foreach (range(1, 3) as $batch) {
+            $sequence->push($this->response(['summary' => 'Planning batch '.$batch, 'warnings' => null, 'targets' => [[
+                ...$this->target(), 'title' => 'Target '.$batch, 'source_layout' => 'program_outcome',
+                'program' => 'Student services', 'program_outcome' => 'Orientation',
+            ]]]));
+        }
+        $this->post(route('target-documents.analyze', $document))->assertRedirect();
+        $this->assertSame('review', $document->fresh()->status);
+        $this->assertSame(['Target 1', 'Target 2', 'Target 3'], $document->drafts()->orderBy('id')->get()->pluck('proposal.title')->all());
+        Http::assertSentCount(3);
+        $requests = Http::recorded()->map(fn ($pair) => $pair[0]['input'][0]['content']);
+        $this->assertSame([5, 6, 3], $requests->map(fn ($items) => collect($items)->where('type', 'input_image')->count())->all());
+        $this->assertStringContainsString('PRECEDING PAGE: context only.', json_encode($requests[1]));
+        $this->assertStringContainsString('FOLLOWING PAGE: context only.', json_encode($requests[1]));
+    }
+
     public function test_missing_hierarchy_triggers_focused_source_read_and_keeps_distinct_source_groups(): void
     {
         $document = $this->source();

@@ -36,10 +36,12 @@ class TargetDocumentAi
         if (! $cycle->multi_campus_enabled) {
             $instructions .= ' Use Hinunangan Campus (Campus 6) offices only.';
         }
-        $result = $this->request($instructions, [
-            ...$this->sourceContent($document),
-            ['type' => 'input_text', 'text' => json_encode(['offices' => $offices->toArray(), 'evaluation_period' => ['label' => $cycle->label, 'starts_on' => $cycle->periodStart()->toDateString(), 'ends_on' => $cycle->periodEnd()->toDateString()]], JSON_THROW_ON_ERROR)],
-        ], config('spms.ai.document_model'), 32000);
+        $source = $this->sourceContent($document);
+        $context = ['type' => 'input_text', 'text' => json_encode(['offices' => $offices->toArray(), 'evaluation_period' => ['label' => $cycle->label, 'starts_on' => $cycle->periodStart()->toDateString(), 'ends_on' => $cycle->periodEnd()->toDateString()]], JSON_THROW_ON_ERROR)];
+        $batched = $document->mime_type === 'application/pdf' && count($source) > 8;
+        $result = $batched
+            ? $this->analyzePageBatches($instructions, array_chunk($source, 2), $context)
+            : $this->request($instructions, [...$source, $context], config('spms.ai.document_model'), 32000);
         $validator = Validator::make($result, [
             'summary' => ['required', 'string', 'max:6000'], 'warnings' => ['present', 'nullable', 'string', 'max:6000'],
             'targets' => ['present', 'array', 'max:120'],
@@ -67,7 +69,10 @@ class TargetDocumentAi
             throw new RuntimeException('AI returned an incomplete target list. Retry analysis or use a clearer document.');
         }
         $result = $validator->validated();
-        if (collect($result['targets'])->contains(fn ($target) => $this->needsHierarchyRead($target))) {
+        $missingHierarchy = collect($result['targets'])->contains(fn ($target) => $this->needsHierarchyRead($target));
+        if ($missingHierarchy && $batched) {
+            $result['warnings'] = trim(($result['warnings'] ?? '')."\nSome source labels need review. Compare them with the original before assigning the targets.");
+        } elseif ($missingHierarchy) {
             $hierarchy = $this->hierarchy($document, $result['targets']);
             foreach ($hierarchy['mappings'] as $mapping) {
                 $result['targets'][$mapping['target_index']]['program'] = $mapping['program'];
@@ -120,6 +125,52 @@ class TargetDocumentAi
         })->values()->all();
 
         return $result;
+    }
+
+    private function analyzePageBatches(string $instructions, array $pages, array $context): array
+    {
+        $targets = [];
+        $notes = [];
+        $warnings = [];
+        $carry = null;
+        foreach (array_chunk($pages, 4) as $index => $batch) {
+            $start = $index * 4;
+            $content = [$context];
+            if ($start > 0) {
+                $content[] = ['type' => 'input_text', 'text' => 'PRECEDING PAGE: context only. Extract no targets from this page.'];
+                array_push($content, ...$pages[$start - 1]);
+            }
+            $content[] = ['type' => 'input_text', 'text' => 'Extract targets only from the following planning pages. Previous batch context is unverified; keep it only when the table clearly continues: '.json_encode($carry, JSON_THROW_ON_ERROR)];
+            foreach ($batch as $page) {
+                array_push($content, ...$page);
+            }
+            if (isset($pages[$start + count($batch)])) {
+                $content[] = ['type' => 'input_text', 'text' => 'FOLLOWING PAGE: context only. Use it to complete a row that starts on an extraction page. Extract no new targets from this page.'];
+                array_push($content, ...$pages[$start + count($batch)]);
+            }
+            try {
+                $part = $this->request($instructions.' Respect the extraction boundaries in the input. Return concise notes and source page references using the original page numbers. Ignore the contents of budget, accomplishment and rating columns as sources of targets.', $content, config('spms.ai.document_model'), 16000, 85);
+            } catch (RuntimeException $exception) {
+                throw new RuntimeException('Planning page batch '.($index + 1).': '.$exception->getMessage(), previous: $exception);
+            }
+            if (! is_array($part['targets'] ?? null) || ! is_string($part['summary'] ?? null)
+                || ! array_key_exists('warnings', $part) || (! is_null($part['warnings']) && ! is_string($part['warnings']))) {
+                throw new RuntimeException('AI returned an incomplete result for planning page batch '.($index + 1).'. Retry analysis.');
+            }
+            array_push($targets, ...$part['targets']);
+            $notes[] = $part['summary'];
+            $warnings[] = $part['warnings'];
+            $last = end($part['targets']);
+            if (is_array($last)) {
+                $carry = \Illuminate\Support\Arr::only($last, ['goal_hierarchy', 'program', 'program_outcome']);
+            }
+            if (count($targets) > 120) {
+                throw new RuntimeException('More than 120 targets were detected. Split the planning tables into separate documents before analysis.');
+            }
+        }
+
+        return ['summary' => mb_substr(implode("\n", array_filter($notes)), 0, 6000),
+            'warnings' => mb_substr(implode("\n", array_filter($warnings)), 0, 6000), 'targets' => $targets];
     }
 
     public function weights(TargetDocument $document, array $targets): array
@@ -295,7 +346,7 @@ class TargetDocumentAi
             'file_data' => 'data:'.$document->mime_type.';base64,'.base64_encode(Storage::disk('local')->get($document->path))]];
     }
 
-    private function request(string $instructions, array $content, ?string $model = null, int $maxTokens = 16000): array
+    private function request(string $instructions, array $content, ?string $model = null, int $maxTokens = 16000, int $timeout = 120): array
     {
         $model ??= config('spms.ai.model');
         if (! config('spms.ai.enabled') || ! config('spms.ai.api_key') || ! $model) {
@@ -303,25 +354,38 @@ class TargetDocumentAi
         }
         try {
             $content[] = ['type' => 'input_text', 'text' => 'Return the requested JSON object.'];
-            $response = Http::withToken(config('spms.ai.api_key'))->connectTimeout(10)->timeout(120)
+            $response = Http::withToken(config('spms.ai.api_key'))->connectTimeout(10)->timeout($timeout)
                 ->post('https://api.openai.com/v1/responses', [
                     'model' => $model, 'store' => false, 'max_output_tokens' => $maxTokens,
                     'instructions' => $instructions, 'text' => ['format' => ['type' => 'json_object']],
                     'input' => [['role' => 'user', 'content' => $content]],
                 ]);
-            if (! $response->successful() || $response->json('status') !== 'completed') {
-                throw new RuntimeException;
-            }
+        } catch (\Illuminate\Http\Client\ConnectionException $exception) {
+            throw new RuntimeException('The AI connection failed or timed out. Retry analysis.', previous: $exception);
+        }
+        if (! $response->successful()) {
+            $message = match (true) {
+                $response->json('error.code') === 'insufficient_quota' => 'The AI account has exhausted its credits or spending limit.',
+                $response->status() === 429 => 'The AI service is temporarily rate limited. Retry analysis shortly.',
+                !$response->serverError() => 'The AI provider rejected the analysis request (HTTP '.$response->status().').',
+                default => 'The AI service is temporarily unavailable. Retry analysis.',
+            };
+            throw new RuntimeException($message);
+        }
+        if ($response->json('status') !== 'completed') {
+            throw new RuntimeException('The AI did not complete the analysis. Retry analysis.');
+        }
+        try {
             $text = collect($response->json('output', []))->where('type', 'message')
                 ->flatMap(fn ($message) => $message['content'] ?? [])->where('type', 'output_text')->pluck('text')->join("\n");
             $result = json_decode($text, true, 512, JSON_THROW_ON_ERROR);
-            if (! is_array($result)) {
-                throw new RuntimeException;
-            }
-
-            return $result;
-        } catch (\Throwable $exception) {
-            throw new RuntimeException('AI analysis is unavailable or the file could not be read. Retry, or export the document as a clear PDF. No assignments were sent.');
+        } catch (\JsonException $exception) {
+            throw new RuntimeException('The AI returned an unreadable result. Retry analysis.', previous: $exception);
         }
+        if (! is_array($result)) {
+            throw new RuntimeException('The AI returned an incomplete result. Retry analysis.');
+        }
+
+        return $result;
     }
 }
