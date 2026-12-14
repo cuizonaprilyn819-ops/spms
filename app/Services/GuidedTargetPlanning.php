@@ -60,8 +60,11 @@ class GuidedTargetPlanning
                 $this->fail('Campus coverage requires exactly one campus.');
             }
         }
-        if ($data['quantity_basis'] === 'per_department' && $data['measurement'] !== 'count') {
-            $this->fail('Per-department quantities apply only to divisible counts. Rates and shared outputs preserve their original measure.');
+        if ($data['quantity_basis'] === 'per_campus' && (!$plan->cycle->multi_campus_enabled || !$campuses)) {
+            $this->fail('Select verified campuses before entering a quantity per campus.');
+        }
+        if ($data['quantity_basis'] !== 'total' && $data['measurement'] !== 'count') {
+            $this->fail('Per-department and per-campus quantities apply only to divisible counts. Rates and shared outputs preserve their original measure.');
         }
         $entered = (float) $data['quantity'];
         if (($data['whole_numbers'] ?? true) && $data['measurement'] === 'count' && floor($entered) !== $entered) {
@@ -70,7 +73,11 @@ class GuidedTargetPlanning
         if ($data['measurement'] === 'rate' && $entered > 100) {
             $this->fail('Percentage standards cannot exceed 100%.');
         }
-        $total = $data['quantity_basis'] === 'per_department' ? $entered * count($ids) : $entered;
+        $total = $entered * match ($data['quantity_basis']) {
+            'per_department' => count($ids),
+            'per_campus' => count($campuses),
+            default => 1,
+        };
         if ($total <= 0 || $total > 9999999999.99) {
             $this->fail('The calculated total is outside the supported range.');
         }
@@ -149,6 +156,9 @@ class GuidedTargetPlanning
     public function assertDepartmentShare(PerformanceTarget $source, CommitmentPlan $destination, float $quantity): void
     {
         $scope = $source->scope_metadata;
+        if (($scope['quantity_basis'] ?? null) === 'per_campus' && $quantity > $scope['entered_quantity']) {
+            $this->fail('This quantity exceeds the confirmed per-campus share.');
+        }
         if (! $scope || $scope['quantity_basis'] !== 'per_department') {
             return;
         }

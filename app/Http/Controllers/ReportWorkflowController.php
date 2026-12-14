@@ -199,7 +199,12 @@ class ReportWorkflowController extends Controller
     {
         abort_unless(isset(self::MODELS[$type]), 404);
 
-        return self::MODELS[$type]::with(['preparedBy', 'statusHistories.actor'])->findOrFail($id);
+        $report = self::MODELS[$type]::with(['preparedBy', 'statusHistories.actor'])->findOrFail($id);
+        if ($report->commitmentPlan?->scorecard) {
+            abort_unless(app(PlanningOrganization::class)->canView(request()->user(),$report->commitmentPlan),403);
+        }
+        abort_if($report->commitmentPlan?->scorecard, 422, 'Use the assigned signatories on the weighted scorecard.');
+        return $report;
     }
 
     private function transition(Model $form, string $to, int $actor, ?string $remarks, array $extra = []): void

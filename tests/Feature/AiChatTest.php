@@ -15,7 +15,7 @@ class AiChatTest extends TestCase
     {
         $this->blade('<x-ai-chat />')
             ->assertSee('Open SPMS AI assistant')
-            ->assertSee('http://localhost/assistant/chat', false)
+            ->assertSee('data-endpoint="'.url('/assistant/chat').'"', false)
             ->assertSee('Messages are sent to OpenAI.');
     }
 

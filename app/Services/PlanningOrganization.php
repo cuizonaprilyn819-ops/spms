@@ -143,6 +143,11 @@ class PlanningOrganization
             return true;
         }
 
+        $card = $plan->scorecard;
+        if ($card && in_array($user->id, [$card->assessor_id,$card->reviewer_id,$card->approver_id,$card->commitment_approver_id], true)) {
+            return true;
+        }
+
         return Office::whereIn('id', $this->ancestors($plan->office))->where('head_id', $user->id)->exists();
     }
 
@@ -203,7 +208,9 @@ class PlanningOrganization
 
         return $query->where(fn ($plans) => $plans
             ->where('prepared_by', $user->id)->orWhere('reviewer_id', $user->id)
-            ->orWhere('employee_id', $user->id)->orWhereIn('office_id', $officeIds));
+            ->orWhere('employee_id', $user->id)->orWhereIn('office_id', $officeIds)
+            ->orWhereHas('scorecard', fn ($people) => $people->where('commitment_approver_id', $user->id)
+                ->orWhere('assessor_id', $user->id)->orWhere('reviewer_id', $user->id)->orWhere('approver_id', $user->id)));
     }
 
     public function visiblePlanIds(User $user): array

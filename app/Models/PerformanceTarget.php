@@ -42,6 +42,12 @@ class PerformanceTarget extends Model
         ];
     }
 
+    public function isIndependentDuty(CommitmentPlan $plan): bool
+    {
+        return $plan->level === 'ipcr' && $this->commitment_plan_id === $plan->id
+            && ! $this->parent_target_id && filled($this->allocation_basis['duty_reason'] ?? null);
+    }
+
     public function targetable(): MorphTo
     {
         return $this->morphTo();

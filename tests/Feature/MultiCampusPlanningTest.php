@@ -114,6 +114,16 @@ class MultiCampusPlanningTest extends TestCase
         return [$p, $t];
     }
 
+    public function test_campus_share_is_counted_once_across_departments(): void
+    {
+        $this->departments[]=$this->office('division',$this->roots[0],$this->campuses[0]);
+        $source=$this->target('per_campus',1);
+        $this->assertEquals(2,$source->quantity);
+        $this->approve($this->root);
+        $this->expectException(ValidationException::class);
+        $this->child($this->root,$source,$this->roots[0],'opcr',2);
+    }
+
     public function test_total_and_per_department_preview_and_private_idempotent_confirmation(): void
     {
         $this->actingAs($this->university->head)->get(route('planning.scope-create', $this->root))->assertOk()->assertSee('Combined total')->assertSee('Responsible departments');

@@ -188,7 +188,11 @@ class CommitmentPlanningController extends Controller
     public function target(Request $r, CommitmentPlan $plan)
     {
         $this->manage($r, $plan);
-        if (! $plan->parent_id) {
+        if ($r->has('duty_reason')) {
+            abort_unless($plan->level==='ipcr' && filled($plan->employee?->planning_duties),422);
+            $data = $this->targetData($r);
+            $data['allocation_basis'] = $r->validate(['duty_reason'=>'required|string|max:2000']) + ['duties'=>$plan->employee->planning_duties];
+        } elseif (! $plan->parent_id) {
             $data = $this->targetData($r);
         } else {
             $data = $r->validate(['parent_target_id' => ['required', Rule::exists('performance_targets', 'id')], 'quantity' => ['required', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'], 'weight' => ['required', 'numeric', 'min:0', 'max:100'], 'override_reason' => ['required', 'string', 'max:5000'], 'contributes_only' => ['sometimes', 'boolean']]);
@@ -215,7 +219,7 @@ class CommitmentPlanningController extends Controller
             $locked = CommitmentPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
             $this->planning->writable($locked);
             abort_unless($target->plan_revision === $locked->revision, 422);
-            if (! $plan->parent_id) {
+            if (! $target->parent_target_id) {
                 $data = $this->targetData($r);
                 if ($target->scope_metadata) {
                     $scope = $r->validate(GuidedTargetController::scopeRules());
@@ -246,7 +250,7 @@ class CommitmentPlanningController extends Controller
             if ($data['measurement'] === 'rate') {
                 abort_if($data['quantity'] > 100, 422, 'A percentage standard cannot exceed 100%.');
             }
-            if (! $plan->parent_id && $target->supersedes_id) {
+            if (! $target->parent_target_id && $target->supersedes_id) {
                 $previous = PerformanceTarget::findOrFail($target->supersedes_id);
                 abort_if($data['measurement'] !== $previous->measurement || $data['unit'] !== $previous->unit, 422, 'Keep the approved measurement and unit. Add a separate target for a different measure.');
             }
@@ -337,8 +341,10 @@ class CommitmentPlanningController extends Controller
             $plan->update(['agreed_at' => now()]);
             $this->planning->event($plan, $r->user(), 'Employee agreed');
         } elseif ($action === 'approve') {
+            abort_unless($r->user()->id === $plan->commitmentSigner(), 403);
             $d = $r->validate(['pmt_reviewer' => ['nullable', 'string', 'max:255'], 'university_approver' => ['nullable', 'string', 'max:255'], 'approved_on' => ['nullable', 'date', 'before_or_equal:today'], 'evidence' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240']]);
-            $path = $r->file('evidence')?->store('planning-approvals', 'local');
+            $firstReview = $plan->scorecard?->commitment_approver_id && !$plan->scorecard->reviewed_at;
+            $path = $firstReview ? null : $r->file('evidence')?->store('planning-approvals', 'local');
             try {
                 $this->planning->approve($plan, $r->user(), [...$d, 'evidence' => $path]);
             } catch (\Throwable $e) {
@@ -350,10 +356,18 @@ class CommitmentPlanningController extends Controller
             $d = $r->validate(['reason' => ['required', 'string', 'max:5000']]);
             $this->planning->amend($plan, $r->user(), $d['reason']);
         } elseif ($action === 'return') {
-            abort_unless($r->user()->id === $plan->reviewer_id && in_array($plan->state, ['submitted', 'endorsed'], true), 403);
             $d = $r->validate(['reason' => ['required', 'string', 'max:5000']]);
-            $plan->update(['state' => 'draft', 'agreed_at' => null]);
-            $this->planning->event($plan, $r->user(), 'Returned for correction', $d);
+            DB::transaction(function () use ($r, $plan, $d) {
+                $this->planning->lockRoot($plan);
+                $plan = CommitmentPlan::lockForUpdate()->findOrFail($plan->id);
+                abort_unless($r->user()->id === $plan->commitmentSigner() && in_array($plan->state, ['submitted','endorsed'],true) && $plan->cycle->isOpen(),403);
+                $plan->update(['state'=>'draft','agreed_at'=>null]);
+                if ($card = $plan->scorecard) {
+                    $card->reviewed_at = null;
+                    $card->record($r->user(),'Commitments returned',$d['reason']);
+                }
+                $this->planning->event($plan,$r->user(),'Returned for correction',$d);
+            });
         } else {
             abort(404);
         }
@@ -369,7 +383,7 @@ class CommitmentPlanningController extends Controller
         abort_unless($p->state === 'approved' && $p->cycle->isOpen() && $target->plan_revision === $p->revision && ! $target->needs_reconciliation, 422, 'Approve and reconcile commitments before reporting output.');
         abort_if($target->contributes_only, 422, 'Record a contribution against the accountable owner’s output; do not report another copy.');
         abort_if(PerformanceTarget::where('parent_target_id', $target->id)->whereHas('plan', fn ($q) => $q->where('state', 'approved'))->exists(), 422, 'Record work against its responsible lower-level target, not its parent summary.');
-        $d = $r->validate(['reference' => ['required', 'string', 'max:255'], 'details' => ['required', 'string', 'max:5000'], 'quantity' => ['required', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'], 'numerator' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'], 'denominator' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99'], 'evidence' => ['required', ...\App\Support\MovUpload::IMAGE_RULES]]);
+        $d = $r->validate(['reference' => ['required', 'string', 'max:255'], 'details' => ['required', 'string', 'max:5000'], 'quantity' => ['required', 'numeric', ($p->scorecard && $target->measurement === 'count') ? 'min:0' : 'gt:0', 'max:9999999999.99', 'decimal:0,2'], 'numerator' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'], 'denominator' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99'], 'evidence' => ['required', ...\App\Support\MovUpload::IMAGE_RULES]]);
         if ($target->measurement === 'rate') {
             $r->validate(['numerator' => ['required', 'numeric', 'min:0', 'lte:denominator'], 'denominator' => ['required', 'numeric', 'gt:0']]);
         }
@@ -447,7 +461,17 @@ class CommitmentPlanningController extends Controller
     public function download(Request $r, PlanningOutput $output)
     {
         $canContribute = PerformanceTarget::where('root_target_id', $output->root_target_id)->where('contributes_only', true)->get()->contains(fn ($t) => $this->planning->organization->canView($r->user(), $t->plan));
-        abort_unless($canContribute || $this->planning->organization->canView($r->user(), $output->target->plan), 403);
+        $source = $output->target;
+        // Assigned reviewers can open evidence for this line's ancestors only.
+        $assigned = false;
+        while ($source = $source->parentTarget) {
+            $card = $source->plan->scorecard;
+            if ($card && in_array($r->user()->id, [$card->assessor_id, $card->reviewer_id, $card->approver_id], true)) {
+                $assigned = true;
+                break;
+            }
+        }
+        abort_unless($assigned || $canContribute || $this->planning->organization->canView($r->user(), $output->target->plan), 403);
 
         $file = $output->evidence;
         if ($r->filled('attachment')) {
@@ -501,6 +525,7 @@ class CommitmentPlanningController extends Controller
     {
         $plan = $target->plan;
         abort_unless($plan, 404);
+        abort_if($plan->scorecard,422,'Rate the complete weighted scorecard.');
         $employeeId = $plan->employee_id ?: $plan->office->head_id;
         abort_unless($plan->reviewer_id === $r->user()->id && $employeeId !== $r->user()->id, 403);
         abort_unless($plan->state === 'approved' && $plan->cycle->isOpen() && $target->plan_revision === $plan->revision && ! $target->needs_reconciliation, 422);

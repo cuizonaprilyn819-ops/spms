@@ -46,7 +46,8 @@ class MovNotificationPerspectiveTest extends TestCase
         $target = OfficeTarget::create(['title' => 'Maintenance', 'success_indicator' => 'One maintenance', 'target_value' => 1, 'unit_of_measure' => 'maintenance', 'weight' => 10, 'deadline' => '2026-12-31', 'priority' => 'medium', 'created_by' => $user->id]);
         $mov = TargetMov::create(['office_target_id' => $target->id, 'office_id' => $office->id, 'user_id' => $user->id, 'path' => 'proof.pdf', 'original_name' => 'proof.pdf', 'accomplishment' => 'Completed']);
         $notice = $user->notifications()->create(['id' => (string) \Illuminate\Support\Str::uuid(), 'type' => TargetMovSubmittedNotification::class, 'data' => ['title' => 'MOV submitted for review', 'mov_id' => $mov->id, 'message' => $user->name.' submitted evidence.', 'url' => '/office-targets/'.$target->id]]);
-        $before = $notice->data;
+        // Compare persisted values on both sides. PostgreSQL JSONB canonicalizes object keys.
+        $before = $notice->fresh()->data;
         $this->actingAs($user)->get(route('notifications.index'))->assertOk()->assertSee('You submitted your evidence')->assertDontSee($user->name.' submitted evidence.');
         $this->assertSame($before, $notice->fresh()->data);
         $this->assertNull($notice->fresh()->read_at);

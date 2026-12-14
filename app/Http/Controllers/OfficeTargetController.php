@@ -47,9 +47,19 @@ class OfficeTargetController extends Controller
         return view('office-targets.index', compact('targets'));
     }
 
-    public function create(Request $request): RedirectResponse
+    public function create(Request $request): RedirectResponse|View
     {
         abort_unless($request->user()->hasAnyRole(['Administrator', 'Planning Officer', 'Campus Director']), 403);
+
+        if ($request->filled('strategic_objective_id')) {
+            $data = $request->validate(['strategic_objective_id' => 'required|integer']);
+            $objective = $this->authorizedStrategicObjective($request, (int) $data['strategic_objective_id']);
+            if ($request->boolean('direct') || ! $request->user()->hasAnyRole(['Administrator', 'Planning Officer'])) {
+                return $this->targetForm(null, $objective);
+            }
+
+            return redirect(route('planning.index').'#target-entry')->with('target_objective_id', $objective->id);
+        }
 
         return $request->user()->hasAnyRole(['Administrator', 'Planning Officer'])
             ? redirect(route('planning.index').'#target-entry')
@@ -121,12 +131,21 @@ class OfficeTargetController extends Controller
     public function edit(Request $request, OfficeTarget $officeTarget): View
     {
         $this->authorizeManager($request, $officeTarget);
+
+        return $this->targetForm($officeTarget);
+    }
+
+    private function targetForm(?OfficeTarget $officeTarget, ?StrategicObjective $objective = null): View
+    {
         $offices = Office::forCampus()->with('targetHeads.roles')->orderBy('name')->orderBy('campus')->orderBy('id');
 
         return view('office-targets.create', [
             'offices' => $offices->get(),
-            'cycles' => EvaluationCycle::where('status', EvaluationCycle::STATUS_OPEN)->orderByDesc('year')->get(),
-            'target' => $officeTarget->load('offices'),
+            'cycles' => EvaluationCycle::where('status', EvaluationCycle::STATUS_OPEN)
+                ->where('planning_enabled', false)->orderByDesc('year')->get(),
+            'target' => $officeTarget?->load('offices'),
+            'preselectedObjectiveId' => $objective?->id,
+            'objectiveTitle' => $objective?->title,
         ]);
     }
 

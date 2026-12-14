@@ -43,7 +43,7 @@
                             </div>
                             <div class="mt-4 divide-y divide-slate-100 border-t border-slate-100">
                                 @forelse ($myReports[$type] as $report)
-                                    <a href="{{ route($type.'s.show', $report) }}" class="flex items-center justify-between gap-3 py-3 text-sm hover:text-spms-navy">
+                                    <a href="{{ $report->commitmentPlan?->scorecard ? route('scorecards.show',$report->commitmentPlan) : route($type.'s.show', $report) }}" class="flex items-center justify-between gap-3 py-3 text-sm hover:text-spms-navy">
                                         <span class="min-w-0 truncate font-semibold text-spms-ink">{{ $report->title }}</span>
                                         <span class="spms-badge shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-600" data-tone="neutral">{{ $report->status }}</span>
                                     </a>
@@ -110,9 +110,13 @@
                                         <td class="px-5 py-4 text-sm text-slate-600">{{ $item['approved_by'] }}</td>
                                         <td class="whitespace-nowrap px-5 py-4 text-sm text-slate-600">{{ $item['approved_at']?->format('M d, Y') ?? '—' }}</td>
                                         <td class="whitespace-nowrap px-5 py-4 text-right text-xs font-semibold">
-                                            <a class="text-spms-navy hover:underline" href="{{ route('reports.finished', [$item['type'], $item['id']]) }}">View</a>
-                                            <a class="ml-3 text-spms-navy hover:underline" href="{{ route('reports.finished.pdf', [$item['type'], $item['id']]) }}">PDF</a>
+                                            <a class="text-spms-navy hover:underline" href="{{ $item['scorecard_plan'] ? route('scorecards.show',$item['scorecard_plan']) : route('reports.finished', [$item['type'], $item['id']]) }}">View</a>
+                                            <a class="ml-3 text-spms-navy hover:underline" href="{{ $item['scorecard_plan'] ? route('scorecards.pdf',$item['scorecard_plan']) : route('reports.finished.pdf', [$item['type'], $item['id']]) }}">PDF</a>
                                             <a class="ml-3 text-spms-navy hover:underline" href="{{ route('reports.finished.excel', [$item['type'], $item['id']]) }}">Excel</a>
+                                            @if($item['scorecard_plan'] && $item['type'] === 'ipcr')
+                                                <a class="ml-3 text-spms-navy hover:underline" href="{{ route('reports.finished.pdf', [$item['type'], $item['id']]) }}">School PDF</a>
+                                                <a class="ml-3 text-spms-navy hover:underline" href="{{ route('reports.finished.word', [$item['type'], $item['id']]) }}">Word</a>
+                                            @endif
                                         </td>
                                     </tr>
                                 @empty

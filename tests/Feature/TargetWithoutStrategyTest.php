@@ -30,6 +30,8 @@ class TargetWithoutStrategyTest extends TestCase
             'unit_of_measure' => 'reports', 'weight' => 20, 'deadline' => '2026-12-31',
             'priority' => 'medium', 'office_ids' => [$office->id], 'office_allocations' => [$office->id => 4],
         ];
+        $this->post(route('office-targets.store'), [...$data, 'deadline' => '2026-06-30'])->assertSessionHasErrors('deadline');
+        $this->assertDatabaseCount('office_targets', 0);
         $this->post(route('office-targets.store'), $data)->assertSessionHasNoErrors()->assertRedirect();
         $target = OfficeTarget::sole();
         $this->assertNull($target->strategic_objective_id);

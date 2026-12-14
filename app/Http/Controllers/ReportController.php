@@ -42,7 +42,7 @@ class ReportController extends Controller
         $myReportTypes = $this->myReportTypes();
         $myReports = collect($myReportTypes)->mapWithKeys(function ($label, $type) {
             $model = self::MODELS[$type];
-            $query = $model::query()->where('prepared_by', request()->user()->id);
+            $query = $model::query()->with('commitmentPlan.scorecard')->where('prepared_by', request()->user()->id);
             if ($type === 'ipcr') {
                 $query->orWhere('employee_id', request()->user()->id);
             }
@@ -63,14 +63,14 @@ class ReportController extends Controller
         $recent = collect();
         foreach ($finishedQueries as $type => $query) {
             if ($selectedType === null && $finishedCounts[$type] > 0) {
-                $recent = $recent->concat((clone $query)->with(['preparedBy', 'approvedBy'])
+                $recent = $recent->concat((clone $query)->with(['preparedBy', 'approvedBy', 'commitmentPlan.scorecard'])
                     ->latest('updated_at')->limit(5)->get()->map(fn ($record) => $this->archiveRow($type, $record)));
             }
         }
 
         $finishedReports = $selectedType === null
             ? $recent->sortByDesc('approved_at')->take(12)->values()
-            : $finishedQueries[$selectedType]->with(['preparedBy', 'approvedBy'])
+            : $finishedQueries[$selectedType]->with(['preparedBy', 'approvedBy', 'commitmentPlan.scorecard'])
                 ->latest('updated_at')->paginate(15)->withQueryString()
                 ->through(fn ($record) => $this->archiveRow($selectedType, $record));
 
@@ -284,6 +284,7 @@ class ReportController extends Controller
             'type' => $type,
             'id' => $record->id,
             'title' => $record->title,
+            'scorecard_plan' => $record->commitmentPlan?->scorecard ? $record->commitmentPlan->id : null,
             'prepared_by' => $record->preparedBy?->name ?? 'Not recorded',
             'approved_by' => $record->approvedBy?->name ?? 'Not recorded',
             'approved_at' => $record->approved_at ?? $record->updated_at,
@@ -341,7 +342,8 @@ class ReportController extends Controller
             (string) $targets->count(),
             (string) ($outputCount ?? $accomplishments->count()),
             $record->commitmentPlan ? 'See individual measures' : ($accomplishments->count() > 0 ? number_format((float) $accomplishments->avg('completion_percentage'), 2).'%' : '0.00%'),
-            $evaluations->count() > 0 ? number_format((float) $evaluations->avg('computed_rating'), 2) : ($record->commitmentPlan ? 'Not rated' : '0.00'),
+            $record->commitmentPlan?->scorecard ? ($record->commitmentPlan->scorecard->stage==='approved' ? number_format($record->commitmentPlan->scorecard->assessment['total'],3) : 'Pending weighted review') :
+            ($evaluations->count() > 0 ? number_format((float) $evaluations->avg('computed_rating'), 2) : ($record->commitmentPlan ? 'Not rated' : '0.00')),
         ];
     }
 
@@ -413,10 +415,10 @@ class ReportController extends Controller
             'commitment' => $this->commitmentStatement($type, $record),
             'evaluation_period' => $this->periodLabel($type, $record),
             'prepared_name' => (string) ($record->preparedBy?->name ?? $this->employeeLabel($type, $record)),
-            'prepared_position' => $this->preparedPosition($type, $record),
-            'reviewed_by' => $type === 'ipcr' ? ($record->office_target_id ? $record->approvedBy?->name ?? 'Reviewer' : $record->upcr?->employee?->name ?? 'Reviewer') : null,
+            'prepared_position' => $record->commitmentPlan?->scorecard?->layout['designation'] ?? $this->preparedPosition($type, $record),
+            'reviewed_by' => $record->commitmentPlan?->scorecard ? ($record->commitmentPlan->scorecard->layout['names']['reviewer_id'] ?? $record->commitmentPlan->scorecard->layout['names']['assessor_id']) : ($type === 'ipcr' ? ($record->office_target_id ? $record->approvedBy?->name ?? 'Reviewer' : $record->upcr?->employee?->name ?? 'Reviewer') : null),
             'approved_by' => (string) ($record->approvedBy?->name ?? $this->defaultApprover($type)),
-            'approved_position' => $this->approvedPosition($type),
+            'approved_position' => $record->commitmentPlan?->scorecard ? \App\Services\PcrSignoff::TITLES[$type][2] : $this->approvedPosition($type),
             'rating_scale' => ['5 - Outstanding', '4 - Very Satisfactory', '3 - Satisfactory', '2 - Unsatisfactory', '1 - Poor'],
             'rows' => $rows,
         ];
@@ -440,6 +442,24 @@ class ReportController extends Controller
      */
     private function formRow(string $type, object $record, object $target): array
     {
+        if ($card = $record->commitmentPlan?->scorecard) {
+            $row = $card->layout['rows'][$target->id] ?? [];
+            $section = $card->layout['sections'][$row['section'] ?? -1] ?? null;
+            $snapshot = $card->stage === 'approved' ? $card->assessment : null;
+            $line = $snapshot['lines'][$target->id] ?? [];
+            $text = ($section ? $section['name'].' ('.$section['weight'].'%) ' : '').$target->success_indicator
+                .' / '.$target->quantity.' '.$target->unit.' / '.($row['local_indicator'] ?? '');
+            $actual = $line ? ('Validated '.($line['validated'] ?? 'manual').' '.collect($line['outputs'])->pluck('details')->join(' / ')) : 'Pending assessment';
+            $tail = [$actual,$line['q'] ?? '',$line['e'] ?? '',$line['t'] ?? '',$line['average'] ?? '',
+                trim((($line['status'] ?? '')==='na' ? 'N/A ' : '').($line['remarks'] ?? ''))];
+            $budget = $row['budget'] ?? '';
+            $who = $row['accountable'] ?? '';
+            return match ($type) {
+                'ipcr'=>[$text,$budget,...$tail],
+                'upcr'=>[$row['activity'] ?? $target->target,$text,$budget,$who,...$tail],
+                default=>[$row['objective'] ?? $target->target,$row['activity'] ?? '',$text,$budget,$who,...$tail],
+            };
+        }
         $latestAccomplishment = $target->accomplishments->sortByDesc('created_at')->first();
         $latestEvaluation = $target->evaluations->sortByDesc('created_at')->first();
         $quality = $latestEvaluation ? number_format((float) ($latestEvaluation->quality_rating ?? $latestEvaluation->rating), 2) : '';

@@ -69,7 +69,8 @@ class QueryOptimizationTest extends TestCase
         $before = DB::table('users')->count();
         $this->assertTrue(Schema::hasIndex('target_movs', 'target_mov_owner_timeline'));
         $this->assertTrue(Schema::hasIndex('notifications', 'notification_recipient_unread'));
-        $plan = DB::select('EXPLAIN QUERY PLAN SELECT * FROM target_movs WHERE office_target_id = ? AND user_id = ? ORDER BY created_at DESC, id DESC LIMIT 10', [1, 1]);
+        $explain = DB::getDriverName() === 'sqlite' ? 'EXPLAIN QUERY PLAN' : 'EXPLAIN';
+        $plan = DB::select($explain.' SELECT * FROM target_movs WHERE office_target_id = ? AND user_id = ? ORDER BY created_at DESC, id DESC LIMIT 10', [1, 1]);
         $this->assertStringContainsString('target_mov_owner_timeline', json_encode($plan));
         $migration->down();
         $this->assertFalse(Schema::hasIndex('target_movs', 'target_mov_owner_timeline'));

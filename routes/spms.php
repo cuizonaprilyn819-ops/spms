@@ -19,6 +19,7 @@ use App\Http\Controllers\OfficeTargetController;
 use App\Http\Controllers\OpcrController;
 use App\Http\Controllers\PerformanceTargetController;
 use App\Http\Controllers\PlanningCampusController;
+use App\Http\Controllers\PcrScorecardController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportAttachmentController;
 use App\Http\Controllers\ReportController;
@@ -92,6 +93,11 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::post('planning/outputs/{output}/evidence', [CommitmentPlanningController::class, 'supplement'])->name('planning.output-evidence');
     Route::post('planning/outputs/{output}/contribution', [CommitmentPlanningController::class, 'contribution'])->name('planning.contribution');
     Route::get('planning/outputs/{output}/download', [CommitmentPlanningController::class, 'download'])->name('planning.output-download');
+    Route::get('planning/{plan}/scorecard', [PcrScorecardController::class, 'show'])->name('scorecards.show');
+    Route::get('planning/{plan}/scorecard/pdf', [PcrScorecardController::class, 'pdf'])->name('scorecards.pdf');
+    Route::post('planning/{plan}/scorecard/configure', [PcrScorecardController::class, 'configure'])->name('scorecards.configure');
+    Route::post('planning/{plan}/scorecard/decide/{action}', [PcrScorecardController::class, 'decide'])
+        ->whereIn('action', ['submit','assessment','review','approval','return'])->name('scorecards.decide');
     Route::get('planning/{plan}', [CommitmentPlanningController::class, 'show'])->name('planning.show');
     Route::post('planning/{plan}/targets', [CommitmentPlanningController::class, 'target'])->name('planning.target');
     Route::post('planning/{plan}/import/{draft}', [CommitmentPlanningController::class, 'import'])->name('planning.import');

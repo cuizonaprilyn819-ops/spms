@@ -3,7 +3,7 @@
 <h3 class="mt-4 font-semibold">{{ $preview['target'] }}</h3><p>{{ $preview['success_indicator'] }}</p>
 <dl class="spms-scope-summary">
 <div><dt>Coverage</dt><dd>{{ ucfirst($preview['scope_metadata']['coverage']) }}</dd></div>
-<div><dt>Quantity entered</dt><dd>{{ $preview['scope_metadata']['entered_quantity'] }} {{ $preview['unit'] }} · {{ $preview['scope_metadata']['quantity_basis']==='total' ? 'combined total' : 'per department' }}</dd></div>
+<div><dt>Quantity entered</dt><dd>{{ $preview['scope_metadata']['entered_quantity'] }} {{ $preview['unit'] }} · {{ $preview['scope_metadata']['quantity_basis']==='total' ? 'combined total' : str_replace('_',' ',$preview['scope_metadata']['quantity_basis']) }}</dd></div>
 <div><dt>Calculated commitment</dt><dd class="text-xl font-semibold">{{ $preview['quantity'] }} {{ $preview['unit'] }}</dd></div>
 <div><dt>Responsible departments</dt><dd>{{ $offices->whereIn('id',$preview['scope_metadata']['recipient_ids'])->pluck('name')->join('; ') }}</dd></div>
 <div><dt>Participating campuses</dt><dd>{{ $campuses->whereIn('id',$preview['scope_metadata']['campus_ids'])->pluck('name')->join('; ') ?: 'Existing campus workflow' }}</dd></div>

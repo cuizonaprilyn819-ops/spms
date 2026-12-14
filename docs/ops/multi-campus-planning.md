@@ -15,7 +15,7 @@ The existing local periods retain their workflow. Multi-campus planning is off u
 
 Create the university OPCR first. Open **Add an OPCR target → Set target and responsibility**. The same guided page opens from an extracted document’s review page.
 
-Enter the target and source, choose coverage and participating campuses, select responsible departments, record why their verified duties match, and specify combined total or per-department quantity. Coverage never automatically selects recipients. Per-department mode applies to divisible counts only.
+Enter the target and source, choose coverage and participating campuses, select responsible departments, record why their verified duties match, and specify a combined total, a per-campus quantity or a per-department quantity. Coverage never automatically selects recipients. Per-campus and per-department modes apply to divisible counts only. See [weighted reviews](pcr-scorecards.md) for the sign-off workflow.
 
 For two selected departments, entering 2 as a combined total commits 2; entering 2 per department commits 4. The server calculates and displays the total before confirmation. A private saved draft can be resumed by its creator. AI reviews the supplied target and verified mandates only when requested and configured; manual confirmation remains available when AI is unavailable.
 

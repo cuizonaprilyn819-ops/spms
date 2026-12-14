@@ -4,6 +4,9 @@
         $openCycles = $cycles->filter(fn ($cycle) => $cycle->isOpen());
         $defaultCycleId = $openCycles->sortByDesc(fn ($cycle) => [$cycle->opened_at?->timestamp, $cycle->id])->first()?->id;
     @endphp
+    @if(session('target_objective_id') && $openCycles->contains(fn ($cycle) => ! $cycle->planning_enabled))
+        <a class="block font-semibold text-spms-navy underline" href="{{ route('office-targets.create', ['strategic_objective_id'=>session('target_objective_id'), 'direct'=>1]) }}">Assign a target directly under the selected strategic objective</a>
+    @endif
     @if($openCycles->isEmpty())
         <p class="text-sm text-slate-600">Open an evaluation period to prepare targets.</p>
     @else

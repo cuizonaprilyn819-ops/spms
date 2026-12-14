@@ -19,6 +19,9 @@
     </fieldset>
     <label>What does the entered quantity mean?<select name="quantity_basis" required>
         <option value="total" @selected(old('quantity_basis',$scope['quantity_basis'] ?? 'total')==='total')>Combined total across selected departments</option>
+        @if($plan->cycle->multi_campus_enabled)
+        <option value="per_campus" @selected(old('quantity_basis',$scope['quantity_basis'] ?? '')==='per_campus')>This quantity once per selected campus (counts only)</option>
+        @endif
         <option value="per_department" @selected(old('quantity_basis',$scope['quantity_basis'] ?? '')==='per_department')>This quantity for each selected department (counts only)</option>
     </select></label>
     <p class="text-sm text-slate-600">For two departments: 2 combined means 2 altogether; 2 each means a total commitment of 4. Combined totals need confirmed office shares; no equal split is assumed.</p>

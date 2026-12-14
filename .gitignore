@@ -9,6 +9,7 @@
 .env.production
 .env.postgresql
 /API key.txt
+/api_key.txt
 .phpactor.json
 .phpunit.result.cache
 /.fleet

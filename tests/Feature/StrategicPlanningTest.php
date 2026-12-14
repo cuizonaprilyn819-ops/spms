@@ -94,11 +94,17 @@ class StrategicPlanningTest extends TestCase
         foreach ($objectives as $objective) {
             $page->assertSee(route('office-targets.create', ['strategic_objective_id' => $objective->id]), false);
             $this->get(route('office-targets.create', ['strategic_objective_id' => $objective->id]))
-                ->assertRedirect(route('planning.index').'#target-entry');
+                ->assertRedirect(route('planning.index').'#target-entry')->assertSessionHas('target_objective_id', $objective->id);
+            $direct = route('office-targets.create', ['strategic_objective_id' => $objective->id, 'direct' => 1]);
+            $this->get(route('planning.index'))->assertOk()->assertSee($direct);
+            $this->get($direct)->assertOk()->assertSee($objective->title)
+                ->assertViewHas('cycles', fn ($cycles) => $cycles->modelKeys() === [$cycle->id])
+                ->assertSee('name="strategic_objective_id" value="'.$objective->id.'"', false);
         }
         $this->get(route('target-documents.index'))->assertOk()->assertSee('Import targets from a document');
         $otherDirector = User::factory()->create();
         $otherDirector->assignRole('Campus Director');
         $this->actingAs($otherDirector)->get(route('strategic-objectives.create', $goal))->assertForbidden();
+        $this->get(route('office-targets.create', ['strategic_objective_id' => $objectives[0]->id, 'direct' => 1]))->assertForbidden();
     }
 }

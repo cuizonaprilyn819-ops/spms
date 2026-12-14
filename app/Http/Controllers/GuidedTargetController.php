@@ -85,7 +85,7 @@ class GuidedTargetController extends Controller
             'coverage' => ['required', Rule::in(['departments', 'campus', 'university'])],
             'campus_ids' => ['sometimes', 'array', 'max:100'], 'campus_ids.*' => ['integer', Rule::exists('campuses', 'id')->where('is_active', true)],
             'recipient_ids' => ['required', 'array', 'min:1', 'max:100'], 'recipient_ids.*' => ['integer', 'distinct', Rule::exists('offices', 'id')],
-            'quantity_basis' => ['required', Rule::in(['total', 'per_department'])], 'matching_reason' => ['required', 'string', 'max:5000'],
+            'quantity_basis' => ['required', Rule::in(['total', 'per_department','per_campus'])], 'matching_reason' => ['required', 'string', 'max:5000'],
         ];
     }
 

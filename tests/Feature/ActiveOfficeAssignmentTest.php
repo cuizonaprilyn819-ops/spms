@@ -17,6 +17,7 @@ class ActiveOfficeAssignmentTest extends TestCase
         $this->seed(RoleSeeder::class);
         $hr = User::factory()->create();
         $hr->assignRole('HR');
+        $otherInactive = Office::factory()->create(['is_active' => false, 'campus' => 6]);
         $inactive = Office::factory()->create(['is_active' => false]);
         $active = Office::factory()->create(['is_active' => true, 'campus' => 6]);
         $otherCampus = Office::factory()->create(['is_active' => true, 'campus' => 2]);
@@ -28,7 +29,15 @@ class ActiveOfficeAssignmentTest extends TestCase
         $this->post(route('employees.store'), [...$data, 'office_id' => $otherCampus->id])->assertSessionHasErrors('office_id');
         unset($data['password'], $data['password_confirmation']);
         $data['email'] = $employee->email;
+        $this->get(route('employees.edit', $employee))->assertOk()
+            ->assertViewHas('offices', fn ($offices) => $offices->contains($inactive) && $offices->contains($active)
+                && ! $offices->contains($otherInactive) && ! $offices->contains($otherCampus));
+        foreach ([$otherInactive, $otherCampus] as $invalid) {
+            $this->patch(route('employees.update', $employee), [...$data, 'office_id' => $invalid->id])
+                ->assertSessionHasErrors('office_id');
+        }
         $this->patch(route('employees.update', $employee), $data)->assertSessionHasNoErrors();
+        $this->assertSame($data['name'], $employee->fresh()->name);
         $this->assertSame($inactive->id, $employee->fresh()->office_id);
     }
 

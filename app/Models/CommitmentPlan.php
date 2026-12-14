@@ -22,6 +22,23 @@ class CommitmentPlan extends Model
         return strtoupper($this->level);
     }
 
+    // Eager loads construct a blank parent, so each child must match its own plan's revision.
+    private function matchingRevision(string $table)
+    {
+        return $this->exists ? $this->revision : self::query()->select('revision')
+            ->whereColumn('commitment_plans.id', $table.'.commitment_plan_id');
+    }
+
+    public function scorecard()
+    {
+        return $this->hasOne(PcrScorecard::class)->where('revision', $this->matchingRevision('pcr_scorecards'));
+    }
+
+    public function commitmentSigner(): int
+    {
+        return $this->scorecard?->reviewed_at ? $this->scorecard->commitment_approver_id : $this->reviewer_id;
+    }
+
     public function report()
     {
         return $this->morphTo();
@@ -54,7 +71,7 @@ class CommitmentPlan extends Model
 
     public function targets()
     {
-        return $this->hasMany(PerformanceTarget::class)->where('plan_revision', $this->revision);
+        return $this->hasMany(PerformanceTarget::class)->where('plan_revision', $this->matchingRevision('performance_targets'));
     }
 
     public function events()

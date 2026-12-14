@@ -31,7 +31,7 @@ class TargetConflictRules
                     $add('source_revision', 'Parent revision needs reconciliation', 'This line was retained from an earlier parent commitment.', 'Reconcile the line through a draft or amendment.', true, $refs);
                 }
                 $parent = $target->parentTarget;
-                if ($subject->parent_id) {
+                if ($subject->parent_id && ! $target->isIndependentDuty($subject)) {
                     if (! $parent || $parent->commitment_plan_id !== $subject->parent_id || $parent->plan_revision !== $subject->parent->revision || $target->source_revision !== $subject->parent->revision) {
                         $add('source_revision', 'Source revision is outdated', 'The selected source is not the current immediate parent revision.', 'Refresh and reconcile the source.', true, $refs);
 

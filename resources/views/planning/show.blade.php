@@ -3,9 +3,20 @@
 <div class="planning-page mx-auto max-w-7xl space-y-6 p-6">
 @include('planning.messages')
 <x-plan-lineage :plan="$plan" />
+<section class="planning-card"><h2>Weighted performance review</h2>
+<p>{{ $plan->scorecard ? 'Stage · '.ucfirst($plan->scorecard->stage) : 'A scoped Planning Officer or administrator can set duties, weights and signatories before submission.' }}</p>
+<a class="font-semibold text-blue-800 underline" href="{{ route('scorecards.show',$plan) }}">Open scorecard and signatories</a></section>
 @if($plan->state !== 'approved')<x-pcr-compliance :report="$plan->report" :type="$plan->level" />@endif
 <div class="flex flex-wrap items-center justify-between gap-3"><nav class="spms-plan-path" aria-label="Target reporting levels">@foreach($plan->cycle->planningLevels() as $level=>$levelLabel)<span @if(($plan->level_label==='University OPCR' ? 'university' : $plan->level)===$level) aria-current="step" @endif>{{ $levelLabel }}</span>@unless($loop->last)<span aria-hidden="true">→</span>@endunless @endforeach</nav><x-planning-status :state="$plan->state" /></div>
 <nav class="spms-section-nav" aria-label="Plan sections"><a href="#responsibility" aria-current="location">Commitments</a><a href="#plan-targets">Targets</a>@if($plan->state==='approved')<a href="#performance-review">Final review</a>@endif<a href="#planning-history">History</a></nav>
+@if($canManage && $plan->state==='draft' && $plan->level==='ipcr' && filled($plan->employee?->planning_duties))
+<details class="planning-card"><summary>Add a separate duty from another designation</summary>
+<p>Recorded duties &middot; {{ $plan->employee->planning_duties }}. Use a parent allocation for shared commitments. Separate duties require review and do not enter parent totals.</p>
+<form class="planning-form" method="post" action="{{ route('planning.target',$plan) }}">@csrf
+<label>Basis for the independent assignment<textarea name="duty_reason" required></textarea></label>
+@include('planning.target-fields',['line'=>null])
+<button>Add separate duty</button></form></details>
+@endif
 <section id="responsibility" class="planning-card"><div class="flex flex-wrap justify-between gap-3"><div><h2>Commitments and responsibility</h2><p class="text-sm text-slate-600">Reviewer: {{ $plan->reviewer->name }}. Planning approval is separate from final performance review.</p>
 @if($plan->parent)<a href="{{ route('planning.show',$plan->parent) }}" class="text-blue-700 underline">Parent: {{ strtoupper($plan->parent->level) }} #{{ $plan->parent_id }}</a>
 @endif
@@ -19,16 +30,17 @@
 @endif
 @if($plan->state==='endorsed')
 <p class="spms-alert mt-4 rounded bg-blue-50 p-3" data-tone="info">Reviewed and awaiting parent approval. This revision is not yet confirmed; previous approved shares remain reserved.</p>
-@if(auth()->id()===$plan->reviewer_id)
+@if(auth()->id()===$plan->commitmentSigner())
 <form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'return']) }}">@csrf<label>Correction needed<textarea name="reason" required></textarea></label><button class="is-secondary">Return the reviewed draft</button></form>
 @endif
 @endif
 @if($plan->agreed_at)<p class="mt-3">Employee agreement recorded {{ $plan->agreed_at->format('M d, Y H:i') }}.</p>
 @endif
-@if(auth()->id()===$plan->reviewer_id && $plan->state==='submitted')<form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.transition',[$plan,'approve']) }}">
+@if(auth()->id()===$plan->commitmentSigner() && $plan->state==='submitted')
+@php($needsReview=$plan->scorecard?->commitment_approver_id && !$plan->scorecard->reviewed_at)<form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.transition',[$plan,'approve']) }}">
 @csrf
-@if($plan->level==='opcr')<h3>External review and approval</h3><label>PMT reviewer<input name="pmt_reviewer" required></label><label>University approver<input name="university_approver" required></label><label>Approval date<input type="date" name="approved_on" required max="{{ today()->toDateString() }}"></label><label>Approval evidence (PDF or image)<input type="file" name="evidence" accept=".pdf,.jpg,.jpeg,.png" required></label>
-@endif<button>Approve commitments</button></form>
+@if(!$needsReview && $plan->level==='opcr')<h3>External review and approval</h3><label>PMT reviewer<input name="pmt_reviewer" required></label><label>University approver<input name="university_approver" required></label><label>Approval date<input type="date" name="approved_on" required max="{{ today()->toDateString() }}"></label><label>Approval evidence (PDF or image)<input type="file" name="evidence" accept=".pdf,.jpg,.jpeg,.png" required></label>
+@endif<button>{{ $needsReview ? 'Review and forward commitments' : 'Approve commitments' }}</button></form>
 <form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'return']) }}">
 @csrf<label>Correction needed<textarea name="reason" required></textarea></label><button class="is-secondary">Return to preparer</button></form>
 @endif
@@ -70,15 +82,16 @@
 @endif</p>
 @if($t->needs_reconciliation)<p class="spms-alert mt-3 rounded bg-amber-50 p-3 text-amber-900" data-tone="warning">The parent changed. Open an amendment and reconcile this line against the new source before approval or reporting.</p>
 @endif
+@if($t->allocation_basis['duty_reason'] ?? null)<p>Independent duty (excluded from parent totals) &middot; {{ $t->allocation_basis['duty_reason'] }}</p>@endif
 <div class="spms-plan-metrics my-4 grid gap-px sm:grid-cols-4">
 @foreach(['Committed'=>$t->quantity.' '.$t->unit,'Reported'=>$s['reported'] ?? 'Unavailable','Validated'=>$s['validated'] ?? 'Unavailable','Unallocated'=>$s['unallocated'] ?? 'Not applicable'] as $label=>$value)<div data-metric="{{ strtolower($label) }}" class="rounded bg-gray-50 p-3"><p class="text-sm text-gray-600">{{ $label }}</p><p class="text-xl font-semibold">{{ $value }}</p></div>
-@endforeach</div><p>Quality / timeliness: {{ $t->standards }} · Deadline {{ $t->deadline->format('M d, Y') }} · Rating weight {{ $t->weight }}%</p><p>Source: {{ $t->source_evidence }}</p>@if($t->scope_metadata)<p class="spms-alert mt-3" data-tone="primary">Coverage: {{ ucfirst($t->scope_metadata['coverage']) }} · Quantity basis: {{ $t->scope_metadata['quantity_basis']==='total' ? 'Combined total' : 'Per department' }} · Entered: {{ $t->scope_metadata['entered_quantity'] }} {{ $t->unit }}<br>{{ $t->scope_metadata['matching_reason'] }}</p>@endif
+@endforeach</div><p>Quality / timeliness: {{ $t->standards }} · Deadline {{ $t->deadline->format('M d, Y') }} · @if($plan->scorecard) Section weights in scorecard @else Rating weight {{ $t->weight }}% @endif</p><p>Source: {{ $t->source_evidence }}</p>@if($t->scope_metadata)<p class="spms-alert mt-3" data-tone="primary">Coverage: {{ ucfirst($t->scope_metadata['coverage']) }} · Quantity basis: {{ $t->scope_metadata['quantity_basis']==='total' ? 'Combined total' : ucfirst(str_replace('_',' ',$t->scope_metadata['quantity_basis'])) }} · Entered: {{ $t->scope_metadata['entered_quantity'] }} {{ $t->unit }}<br>{{ $t->scope_metadata['matching_reason'] }}</p>@endif
 @if($t->measurement==='count')<x-semantic-progress :value="$s['validated'] ?? 0" :max="$t->quantity" label="Validated accomplishment" tone="success" />@endif
 @if($s['extra']>0)<p class="mt-2 text-amber-800">Additional output: {{ $s['extra'] }}. Original commitment unchanged; validate the supporting work separately.</p>
 @endif
 @if($canManage && $plan->state==='draft')<details class="mt-4"><summary>Edit / reconcile draft target</summary><form class="planning-form" method="post" action="{{ route('planning.target-update',$t) }}">
 @csrf
-@if(!$plan->parent_id)
+@if(!$t->parent_target_id)
 @include('planning.target-fields',['line'=>$t,'scopePayload'=>$t->scope_metadata ? ['quantity'=>$t->scope_metadata['entered_quantity']] : []])
 @if($t->scope_metadata)@include('planning.scope-fields',['scope'=>$t->scope_metadata])@endif
 @else
@@ -102,7 +115,7 @@
 @endif
 @endif
 @if($plan->state==='approved' && ($plan->employee_id===auth()->id() || (!$plan->employee_id && $plan->office->head_id===auth()->id())))<details class="mt-4"><summary>Record supporting output</summary><p class="text-sm text-gray-600">Use a unique business reference for each output or non-overlapping batch. Choose new output or a cumulative total. Keep the same method for this assignment; repeated totals are not added together.</p><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output',$t) }}">
-@csrf<label>Reporting method<select name="submission_mode"><option value="incremental">New output only</option><option value="cumulative">Cumulative total for this assignment</option></select></label><label>Unique output / batch reference<input name="reference" required></label><label>Details<textarea name="details" required></textarea></label><label>Quantity for the selected reporting method<input name="quantity" type="number" step="0.01" min="0.01" value="{{ $t->measurement==='rate' ? 1 : '' }}" required></label>
+@csrf<label>Reporting method<select name="submission_mode"><option value="incremental">New output only</option><option value="cumulative">Cumulative total for this assignment</option></select></label><label>Unique output / batch reference<input name="reference" required></label><label>Details<textarea name="details" required></textarea></label><label>Quantity for the selected reporting method<input name="quantity" type="number" step="0.01" min="{{ $plan->scorecard && $t->measurement==='count' ? 0 : 0.01 }}" value="{{ $t->measurement==='rate' ? 1 : '' }}" required></label>
 @if($t->measurement==='rate')<div class="grid gap-3 sm:grid-cols-2"><label>Cases meeting the standard<input name="numerator" type="number" step="0.01" min="0" required></label><label>Total cases<input name="denominator" type="number" step="0.01" min="0.01" required></label></div>
 @endif<label>Supporting evidence (JPEG, PNG, or WebP)<input type="file" name="evidence" required accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}"></label><button>Submit reported output</button></form></details>
 @endif
@@ -123,7 +136,7 @@
 @csrf<button>Validate this output</button></form>
 @endif</div>
 @endforeach
-@if(auth()->id()===$plan->reviewer_id && $plan->state==='approved')<details class="mt-4"><summary>Record reviewer ratings</summary><form class="planning-form" method="post" action="{{ route('planning.rate',$t) }}">
+@if(!$plan->scorecard && auth()->id()===$plan->reviewer_id && $plan->state==='approved')<details class="mt-4"><summary>Record reviewer ratings</summary><form class="planning-form" method="post" action="{{ route('planning.rate',$t) }}">
 @csrf<div class="grid gap-3 sm:grid-cols-3">
 @foreach(['quality_rating'=>'Quality','efficiency_rating'=>'Efficiency','timeliness_rating'=>'Timeliness'] as $field=>$label)<label>{{ $label }} (0–5)<input name="{{ $field }}" type="number" min="0" max="5" step="0.01" required></label>
 @endforeach</div><label>Rating remarks<textarea name="remarks"></textarea></label><button>Save reviewer ratings</button></form></details>
@@ -133,7 +146,11 @@
 <p class="rounded-lg border border-dashed border-slate-300 p-6 text-sm text-slate-500">This plan has no target lines yet. Add an OPCR target or get relevant targets from the parent plan when available.</p>
 @endforelse
 @if($plan->state==='approved')
-<section id="performance-review" class="planning-card"><h2>Final performance review</h2><p>Submit this report after execution. The reviewer validates evidence and records ratings separately.</p><x-report-workflow :report="$plan->report" :type="$plan->level" /></section>
+<section id="performance-review" class="planning-card"><h2>Final performance review</h2><p>Submit this report after execution. The reviewer validates evidence and records ratings separately.</p>@if($plan->scorecard)
+<a class="font-semibold underline" href="{{ route('scorecards.show',$plan) }}">Submit, assess or sign the weighted report</a>
+@else
+<x-report-workflow :report="$plan->report" :type="$plan->level" />
+@endif</section>
 @endif
 <section id="planning-history" class="planning-card"><h2>Planning history</h2>
 @foreach($events as $event)<div class="border-b py-3"><p>{{ $event->created_at->format('M d, Y H:i') }} · {{ $event->actor?->name }} · {{ $event->action }}</p>

@@ -143,7 +143,7 @@ class CommitmentPlanning
             $plan = CommitmentPlan::create(['report_type' => $model, 'report_id' => $report->id, 'evaluation_cycle_id' => $cycle->id, 'office_id' => $office->id, 'employee_id' => $employee?->id, 'parent_id' => $parent?->id, 'prepared_by' => $actor->id, 'reviewer_id' => $reviewerId, 'level' => $level, 'head_exception_reason' => $reason]);
             $this->event($plan, $actor, 'Plan created');
 
-            return $plan;
+            return $plan->refresh();
         });
     }
 
@@ -158,7 +158,8 @@ class CommitmentPlanning
             if ($plan->cycle->multi_campus_enabled && ! $plan->parent_id && empty($data['scope_metadata'])) {
                 $this->fail('Use guided target setting to confirm coverage, departments and quantity basis.');
             }
-            if ($plan->parent_id && ! $parent) {
+            $duty = $plan->level==='ipcr' && filled($plan->employee?->planning_duties) && filled($data['allocation_basis']['duty_reason'] ?? null);
+            if ($plan->parent_id && ! $parent && !$duty) {
                 $this->fail('Select a relevant target from the parent plan.');
             }
             if (! $parent && $plan->targets()->where('target', $data['target'])->where('success_indicator', $data['success_indicator'])->where('source_evidence', $data['source_evidence'])->exists()) {
@@ -297,6 +298,9 @@ class CommitmentPlanning
             if (! $plan->targets()->exists() || $plan->targets()->where('needs_reconciliation', true)->exists()) {
                 $this->fail('Add and reconcile the plan’s target lines before submitting.');
             }
+            if ($card = $plan->scorecard) {
+                app(PcrScoring::class)->checkLayout($card->layout, $plan->targets()->get());
+            }
             $plan->update(['state' => 'submitted']);
             app(PcrCompliance::class)->recordSubmission($plan->report, 'commitment');
             $this->event($plan, $actor, 'Commitments submitted');
@@ -309,7 +313,6 @@ class CommitmentPlanning
 
     public function approve(CommitmentPlan $plan, User $actor, array $external = []): void
     {
-        abort_unless($actor->id === $plan->reviewer_id && $actor->id !== $plan->prepared_by && $actor->id !== $plan->employee_id, 403);
         DB::transaction(function () use ($plan, $actor, $external) {
             $this->lockRoot($plan);
             // All siblings acquire the same parent lock before reserving quantities.
@@ -317,17 +320,27 @@ class CommitmentPlanning
                 CommitmentPlan::whereKey($plan->parent_id)->lockForUpdate()->firstOrFail();
             }
             $plan = CommitmentPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            abort_unless($actor->id === $plan->commitmentSigner() && $actor->id !== $plan->prepared_by && $actor->id !== $plan->employee_id, 403);
             if (! $plan->cycle->isOpen() || ! $plan->cycle->planning_enabled || ! in_array($plan->state, ['submitted', 'endorsed'], true)) {
                 $this->fail('Only submitted commitments in an open planning period can be approved.');
             }
             if ($plan->level === 'ipcr' && ! $plan->agreed_at) {
                 $this->fail('The employee must record agreement before commitment approval.');
             }
+            // Recheck the original reviewer's dispositions even when a second signer approves.
+            app(TargetConflictReview::class)->assertApproval($plan, $plan->reviewer);
+            if (($card = $plan->scorecard) && $card->commitment_approver_id && !$card->reviewed_at) {
+                abort_unless($plan->state === 'submitted', 422);
+                $card->reviewed_at = now();
+                $card->record($actor, 'Commitment reviewed');
+                $this->event($plan, $actor, 'Commitment reviewed', ['revision'=>$plan->revision]);
+                User::findOrFail($card->commitment_approver_id)->notify(new PlanningNotification($plan,'Reviewed commitments await your approval.'));
+                return;
+            }
             if ($plan->level === 'opcr' && (empty($external['pmt_reviewer']) || empty($external['university_approver']) || empty($external['evidence']) || empty($external['approved_on']))) {
                 $this->fail('Record the named PMT review and university approval evidence first.');
             }
             $awaitingParent = $plan->parent_id && $plan->parent->state !== 'approved';
-            app(TargetConflictReview::class)->assertApproval($plan, $actor);
             if ($plan->targets->groupBy('root_target_id')->contains(fn ($lines) => $lines->count() > 1)) {
                 $this->fail('Keep one target line per OPCR source lineage in each plan.');
             }
@@ -338,7 +351,7 @@ class CommitmentPlanning
                 if (! $awaitingParent && $target->measurement === 'count' && $this->reviewedShares($target) > $target->quantity) {
                     $this->fail('Existing confirmed child shares exceed this revised quantity. Reconcile allocations before approval.');
                 }
-                if ($plan->parent_id) {
+                if ($plan->parent_id && ! $target->isIndependentDuty($plan)) {
                     $parent = $target->parentTarget;
                     if (! $parent || $parent->plan_revision !== $plan->parent->revision || $target->source_revision !== $plan->parent->revision || ! $this->eligible($parent, $plan)) {
                         $this->fail('The source revision or eligibility changed. Refresh and reconcile this target.');
@@ -364,12 +377,13 @@ class CommitmentPlanning
                 return;
             }
             $plan->update(['state' => 'approved', 'approved_at' => now(), 'approved_revision' => $plan->revision]);
+            $card?->record($actor,'Commitments approved');
             $this->event($plan, $actor, 'Commitments approved', $external);
             $this->project($plan);
             User::find($plan->prepared_by)?->notify(new PlanningNotification($plan, 'Commitments approved. Final performance review remains separate.'));
             foreach (CommitmentPlan::where('parent_id', $plan->id)->where('state', 'endorsed')->get() as $reviewedChild) {
                 $evidence = $reviewedChild->events()->where('action', 'Reviewed; awaiting parent commitment approval')->first()?->data ?? [];
-                $this->approve($reviewedChild, $reviewedChild->reviewer, [...$evidence, 'published_after_parent_approval' => true]);
+                $this->approve($reviewedChild, User::findOrFail($reviewedChild->commitmentSigner()), [...$evidence, 'published_after_parent_approval' => true]);
             }
         });
     }
@@ -386,13 +400,19 @@ class CommitmentPlanning
             if ($plan->report->status === 'approved') {
                 $this->fail('The final performance report is archived. Use a later period rather than changing its commitments.');
             }
+            $card = $plan->scorecard;
+            if ($card && $card->stage !== 'preparation') {
+                $this->fail('Return the performance assessment before amending commitments.');
+            }
             $old = $plan->targets()->get();
+            $rows = [];
             $plan->update(['state' => 'draft', 'revision' => $plan->revision + 1, 'approved_at' => null, 'agreed_at' => null]);
             foreach ($old as $target) {
                 $copy = $target->replicate();
                 $copy->plan_revision = $plan->revision;
                 $copy->supersedes_id = $target->id;
                 $copy->save();
+                if ($card) $rows[$copy->id] = $card->layout['rows'][$target->id];
                 if (! $target->parent_target_id) {
                     $copy->update(['root_target_id' => $target->root_target_id ?: $target->id]);
                 }
@@ -404,13 +424,23 @@ class CommitmentPlanning
                     }
                 }
             }
+            if ($card) {
+                $new = $card->replicate();
+                $new->fill(['revision'=>$plan->revision,'layout'=>[...$card->layout,'rows'=>$rows],
+                    'reviewed_at'=>null,'decisions'=>[],'assessment'=>null,'version'=>0]);
+                $new->record($actor,'Amendment opened',$reason);
+            }
             $frontier = [$plan->id];
             while ($frontier) {
                 $children = CommitmentPlan::whereIn('parent_id', $frontier)->get();
                 foreach ($children as $child) {
-                    $child->targets()->update(['needs_reconciliation' => true]);
+                    $child->targets()->whereNotNull('parent_target_id')->update(['needs_reconciliation' => true]);
                     if ($child->state === 'endorsed') {
                         $child->update(['state' => 'draft', 'agreed_at' => null]);
+                        if ($childCard = $child->scorecard) {
+                            $childCard->reviewed_at = null;
+                            $childCard->record($actor, 'Parent amendment requires fresh review', $reason);
+                        }
                     }
                     $this->event($child, $actor, 'Parent revision needs reconciliation', ['parent_plan_id' => $plan->id, 'reason' => $reason]);
                 }
@@ -471,7 +501,7 @@ class CommitmentPlanning
     public function project(CommitmentPlan $plan): void
     {
         foreach ($plan->targets as $line) {
-            if ($line->contributes_only) {
+            if ($line->contributes_only || $line->isIndependentDuty($plan)) {
                 continue;
             }
             $root = $line;
