@@ -2,12 +2,67 @@
 
 namespace App\Services;
 
+use App\Models\OfficeTarget;
+use App\Models\PerformanceTarget;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use RuntimeException;
 
 class TargetWeightDistribution
 {
+    /** Fill missing review values from printed budgets, preserving confirmed and explicit weights. */
+    public function suggestFromGoals(Collection $drafts): void
+    {
+        $officeIds = $drafts->pluck('office_target_id')->filter();
+        $planIds = $drafts->pluck('performance_target_id')->filter();
+        $officeWeights = $officeIds->isEmpty() ? collect() : OfficeTarget::whereKey($officeIds->all())->pluck('weight', 'id');
+        $planWeights = $planIds->isEmpty() ? collect() : PerformanceTarget::whereKey($planIds->all())->pluck('weight', 'id');
+        $weight = fn ($draft) => $officeWeights[$draft->office_target_id] ?? $planWeights[$draft->performance_target_id] ?? $draft->proposal['weight'] ?? null;
+
+        foreach ($drafts->groupBy(fn ($draft) => $draft->goalGroupHeading()) as $category => $group) {
+            $weightedTitles = $group->filter(fn ($draft) => filled($draft->proposal['goal_hierarchy']['goal_title'] ?? null))
+                ->groupBy(fn ($draft) => $draft->proposal['goal_hierarchy']['goal_title'])
+                ->filter(fn ($rows) => $rows->contains(fn ($draft) => is_numeric($draft->proposal['goal_hierarchy']['goal_weight'] ?? null)));
+            $titleBudgets = $weightedTitles->map(fn ($rows) => $rows->pluck('proposal.goal_hierarchy.goal_weight')
+                ->filter(fn ($value) => is_numeric($value))->map(fn ($value) => (int) round($value * 100))->unique());
+            if ($titleBudgets->contains(fn ($budgets) => $budgets->count() !== 1)) {
+                continue;
+            }
+            $categoryWeight = $group->first()->proposal['goal_hierarchy']['category_weight'] ?? null;
+            $remaining = is_numeric($categoryWeight) ? (int) round($categoryWeight * 100) - $titleBudgets->sum(fn ($budgets) => $budgets->first()) : null;
+            if ($remaining !== null && $remaining < 0) {
+                continue;
+            }
+            foreach ($weightedTitles as $title => $rows) {
+                $this->fillGoalShares($rows, $titleBudgets[$title]->first(), $title, $weight);
+            }
+            if ($remaining !== null) {
+                $this->fillGoalShares($group->diff($weightedTitles->flatten(1)), $remaining, $category, $weight);
+            }
+        }
+    }
+
+    private function fillGoalShares(Collection $drafts, int $budget, string $label, callable $weight): void
+    {
+        $missing = $drafts->filter(fn ($draft) => $weight($draft) === null)->values();
+        if ($missing->isEmpty() || $missing->contains(fn ($draft) => $draft->office_target_id || $draft->performance_target_id)) {
+            return;
+        }
+        $available = $budget - $drafts->sum(fn ($draft) => (int) round(($weight($draft) ?? 0) * 100));
+        if ($available < $missing->count()) {
+            return;
+        }
+        $base = intdiv($available, $missing->count());
+        $remainder = $available % $missing->count();
+        foreach ($missing as $index => $draft) {
+            $draft->proposal = [...$draft->proposal,
+                'weight' => ($base + (int) ($index < $remainder)) / 100,
+                'weight_reason' => 'Equal share of the available weight for '.$label.'.',
+            ];
+        }
+    }
+
     /** Budgets are absolute percentages of the report, never percentages per assignee. */
     public function distribute(array $targets, array $plan): array
     {

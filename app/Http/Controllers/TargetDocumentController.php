@@ -128,7 +128,10 @@ class TargetDocumentController extends Controller
         $this->authorizeDocument($request, $document);
         abort_if($document->isManual(), 404);
 
-        return view('target-documents.show', ['document' => $document->load('drafts')]);
+        $document->setRelation('drafts', $document->drafts()->orderBy('id')->get());
+        app(\App\Services\TargetWeightDistribution::class)->suggestFromGoals($document->drafts);
+
+        return view('target-documents.show', ['document' => $document]);
     }
 
     public function destroy(Request $request, TargetDocument $document)
@@ -324,6 +327,13 @@ class TargetDocumentController extends Controller
     public function review(Request $request, TargetDocumentDraft $draft, GuidedTargetPlanning $guided)
     {
         $this->authorizeDocument($request, $draft->document);
+        if (! $draft->document->isManual()) {
+            $document = $draft->document;
+            $drafts = $document->drafts()->orderBy('id')->get();
+            app(\App\Services\TargetWeightDistribution::class)->suggestFromGoals($drafts);
+            $draft = $drafts->find($draft->id) ?? $draft;
+            $draft->setRelation('document', $document->setRelation('drafts', $drafts));
+        }
         $cycle = $draft->document->evaluationCycle;
         if ($cycle->planning_enabled) {
             $plans = CommitmentPlan::where('evaluation_cycle_id', $cycle->id)->where('level', 'opcr')

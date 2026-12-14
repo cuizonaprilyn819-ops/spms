@@ -107,6 +107,24 @@ class TargetHierarchyTest extends TestCase
         Http::assertSent(fn ($request) => in_array('input_image', array_column($request['input'][0]['content'], 'type'), true));
     }
 
+    public function test_review_fills_missing_weights_from_goal_and_preserves_printed_target_weights(): void
+    {
+        $document = $this->source();
+        $document->update(['status' => 'review']);
+        $goal = ['category' => 'Core Functions', 'category_weight' => 50];
+        $child = [...$goal, 'goal_title' => 'Student services', 'goal_weight' => 20];
+        $first = $document->drafts()->create(['proposal' => [...$this->target(), 'goal_hierarchy' => $child]]);
+        $document->drafts()->create(['proposal' => [...$this->target(), 'weight' => 8, 'goal_hierarchy' => $child]]);
+        $second = $document->drafts()->create(['proposal' => [...$this->target(), 'goal_hierarchy' => $goal]]);
+        $document->drafts()->create(['proposal' => [...$this->target(), 'goal_hierarchy' => $goal]]);
+
+        $this->get(route('target-drafts.review', $first))->assertOk()
+            ->assertViewHas('draft', fn ($draft) => (float) $draft->proposal['weight'] === 12.0);
+        $this->get(route('target-drafts.review', $second))->assertOk()
+            ->assertViewHas('draft', fn ($draft) => (float) $draft->proposal['weight'] === 15.0);
+        $this->get(route('target-documents.show', $document))->assertOk()->assertSee('50.00%');
+    }
+
     public function test_missing_hierarchy_triggers_focused_source_read_and_keeps_distinct_source_groups(): void
     {
         $document = $this->source();
