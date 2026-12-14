@@ -47,7 +47,8 @@ class OfficeHeadTargetProposalTest extends TestCase
         $this->assertSame(1, $director->notifications()->count());
         $this->post(route('office-target-proposals.review', $proposal), $decision)->assertSessionHasNoErrors();
         $this->assertDatabaseCount('office_targets', 1);
-        $this->get(route('planning.index'))->assertOk()->assertViewHas('proposals', fn ($items) => $items->isEmpty());
+        $this->get(route('planning.index'))->assertOk()
+            ->assertViewHas('reviewProposals', fn ($items) => $items->isEmpty());
     }
 
     public function test_explicit_head_can_revise_returned_target_and_ordinary_employee_cannot_add(): void

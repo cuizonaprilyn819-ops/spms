@@ -2,6 +2,7 @@
     <h2 class="text-lg font-semibold">Prepare targets</h2>
     @php
         $openCycles = $cycles->filter(fn ($cycle) => $cycle->isOpen());
+        $defaultCycleId = $openCycles->sortByDesc(fn ($cycle) => [$cycle->opened_at?->timestamp, $cycle->id])->first()?->id;
     @endphp
     @if($openCycles->isEmpty())
         <p class="text-sm text-slate-600">Open an evaluation period to prepare targets.</p>
@@ -14,7 +15,7 @@
                     <select name="evaluation_cycle_id" required>
                         <option value="">Select an open period</option>
                         @foreach($openCycles as $cycle)
-                            <option value="{{ $cycle->id }}" @selected(old('evaluation_cycle_id') == $cycle->id)>{{ $cycle->label }}</option>
+                            <option value="{{ $cycle->id }}" @selected(old('evaluation_cycle_id', $defaultCycleId) == $cycle->id)>{{ $cycle->label }}</option>
                         @endforeach
                     </select>
                 </label>
@@ -30,7 +31,7 @@
         </details>
         <details id="import-targets" class="planning-card" @if($errors->has('file')) open @endif>
             <summary>Import targets from a document</summary>
-            @include('target-documents.upload-form', ['cycles' => $openCycles])
+            @include('target-documents.upload-form', ['cycles' => $openCycles, 'defaultCycleId' => $defaultCycleId])
         </details>
     @endif
     <a class="font-semibold text-blue-800 underline" href="{{ route('target-documents.index') }}">Previously uploaded documents</a>

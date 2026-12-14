@@ -108,18 +108,19 @@ class OfficeTargetTest extends TestCase
         $this->actingAs($head)->get(route('office-targets.show', $hidden))->assertForbidden();
     }
 
-    public function test_campus_director_add_target_action_opens_office_assignment_form(): void
+    public function test_planning_officer_add_target_action_opens_commitment_planning(): void
     {
         $this->seed(RoleSeeder::class);
         $director = User::factory()->create();
         $director->assignRole('Planning Officer');
+        EvaluationCycle::create(['year' => 2026, 'semester' => EvaluationCycle::SECOND_SEMESTER, 'status' => EvaluationCycle::STATUS_OPEN]);
 
         $this->actingAs($director)->get(route('performance-targets.create'))
             ->assertRedirect(route('office-targets.create'));
 
         $this->actingAs($director)->get(route('office-targets.create'))
-            ->assertRedirect(route('target-documents.index'));
-        $this->get(route('target-documents.index'))->assertOk()->assertSee('Upload a target planning document');
+            ->assertRedirect(route('planning.index').'#target-entry');
+        $this->get(route('planning.index'))->assertOk()->assertSee('Import targets from a document');
     }
 
     public function test_administrator_add_target_action_also_opens_office_assignment_form(): void

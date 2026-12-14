@@ -52,6 +52,8 @@ class DashboardTest extends TestCase
         request()->setUserResolver(fn () => $supervisor);
         $supervisor->load(['office', 'roles']);
         $measure = function () {
+            // Each dashboard visit starts with fresh request-local planning caches.
+            $this->app->instance('request', request()->duplicate(attributes: []));
             \Illuminate\Support\Facades\DB::enableQueryLog();
             \Illuminate\Support\Facades\DB::flushQueryLog();
             $data = app(\App\Http\Controllers\DashboardController::class)()->getData();

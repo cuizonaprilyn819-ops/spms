@@ -255,7 +255,7 @@ class ReportController extends Controller
             'upcr' => Upcr::with(['dpcr.opcr.evaluationCycle', 'dpcr.opcr.office', 'employee.office', 'preparedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
                 ->latest(),
             'ipcr' => Ipcr::with(['upcr.dpcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
-                ->when(request()->user()->usesMyReports(), fn ($query) => $query->where('employee_id', request()->user()->id))
+                ->where(fn ($query) => $this->scopeIpcrRecords($query))
                 ->latest(),
         };
     }
@@ -267,8 +267,15 @@ class ReportController extends Controller
         return $model::query()
             ->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))))
             ->where('status', $model::STATUS_APPROVED)
-            ->when($type === 'ipcr' && request()->user()->usesMyReports(),
-                fn ($query) => $query->where('employee_id', request()->user()->id));
+            ->when($type === 'ipcr', fn ($query) => $query->where(fn ($ipcrs) => $this->scopeIpcrRecords($ipcrs)));
+    }
+
+    private function scopeIpcrRecords(Builder $query): void
+    {
+        $viewer = request()->user();
+        $query->where(fn ($legacy) => $legacy->whereDoesntHave('commitmentPlan')->legacyVisibleTo($viewer))
+            ->orWhere(fn ($planned) => $planned->whereHas('commitmentPlan')
+                ->when($viewer->usesMyReports(), fn ($own) => $own->where('employee_id', $viewer->id)));
     }
 
     private function archiveRow(string $type, object $record): array

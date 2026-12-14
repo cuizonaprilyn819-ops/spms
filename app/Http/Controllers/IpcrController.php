@@ -137,13 +137,7 @@ class IpcrController extends Controller
 
             return redirect()->route('planning.show', $ipcr->commitmentPlan);
         }
-        $viewer = request()->user();
-        if ($viewer->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR Head']) && ! $viewer->hasAnyRole(['Administrator', 'Planning Officer', 'Campus Director'])) {
-            abort_unless(in_array((int) $ipcr->employee?->office_id, app(\App\Services\TargetHierarchy::class)->managedOfficeIds($viewer)), 403);
-        }
-        if (request()->user()->usesMyReports()) {
-            abort_unless((int) $ipcr->employee_id === (int) request()->user()->id, 403);
-        }
+        abort_unless(Ipcr::legacyVisibleTo(request()->user())->whereKey($ipcr->id)->exists(), 403);
 
         return view('ipcrs.show', [
             'ipcr' => $ipcr->load(['upcr.dpcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'statusHistories.actor']),

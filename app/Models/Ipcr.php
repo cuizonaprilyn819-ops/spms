@@ -3,8 +3,9 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasReportWorkflow;
-
+use App\Services\TargetHierarchy;
 use Database\Factories\IpcrFactoryLike;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -33,6 +34,29 @@ class Ipcr extends Model
             'approved_at' => 'datetime',
             'submitted_at' => 'datetime', 'returned_at' => 'datetime',
         ];
+    }
+
+    public function scopeLegacyVisibleTo(Builder $query, User $viewer): Builder
+    {
+        if ($viewer->hasAnyRole(['Administrator', 'Planning Officer'])) {
+            return $query;
+        }
+        if ($viewer->hasRole('Campus Director')) {
+            $campus = $viewer->office?->campus;
+
+            return $campus === null ? $query->where('employee_id', $viewer->id)
+                : $query->whereHas('employee.office', fn ($office) => $office->where('campus', $campus));
+        }
+        if ($viewer->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR Head'])) {
+            $officeIds = app(TargetHierarchy::class)->managedOfficeIds($viewer);
+
+            return $query->whereHas('employee', fn ($employee) => $employee->whereIn('office_id', $officeIds));
+        }
+        if ($viewer->hasAnyRole(['HR', 'HRM Office II'])) {
+            return $query;
+        }
+
+        return $query->where('employee_id', $viewer->id);
     }
 
     public function upcr(): BelongsTo

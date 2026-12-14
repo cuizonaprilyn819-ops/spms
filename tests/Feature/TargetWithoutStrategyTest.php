@@ -21,8 +21,8 @@ class TargetWithoutStrategyTest extends TestCase
         $director->assignRole('Planning Officer');
         $office = Office::factory()->create(['campus' => config('hinunangan.campus_id'), 'is_active' => true]);
         $cycle = EvaluationCycle::create(['year' => 2026, 'semester' => EvaluationCycle::SECOND_SEMESTER, 'status' => EvaluationCycle::STATUS_OPEN]);
-        $this->actingAs($director)->get(route('office-targets.create'))->assertRedirect(route('target-documents.index'));
-        $this->get(route('target-documents.index'))->assertOk()
+        $this->actingAs($director)->get(route('office-targets.create'))->assertRedirect(route('planning.index').'#target-entry');
+        $this->get(route('planning.index'))->assertOk()
             ->assertDontSee('Strategic Alignment')->assertDontSee('Create a goal and objective first');
         $data = [
             'evaluation_cycle_id' => $cycle->id, 'title' => 'Quarterly reports',

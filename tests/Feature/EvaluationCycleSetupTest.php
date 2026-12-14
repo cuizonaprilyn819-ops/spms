@@ -109,11 +109,15 @@ class EvaluationCycleSetupTest extends TestCase
         $planner->assignRole('Planning Officer');
         $cycle = EvaluationCycle::where('status', EvaluationCycle::STATUS_OPEN)->firstOrFail();
 
-        foreach ([['opcrs.create', $director], ['target-documents.index', $planner]] as [$route, $actor]) {
+        foreach ([
+            ['opcrs.create', $director, '//select[@id="evaluation_cycle_id"]'],
+            ['planning.index', $planner, '//select[@id="document-cycle"]'],
+            ['planning.index', $planner, '//*[@id="manual-entry"]//select[@name="evaluation_cycle_id"]'],
+        ] as [$route, $actor, $selector]) {
             $response = $this->actingAs($actor)->get(route($route))->assertOk();
             $document = new \DOMDocument;
             @$document->loadHTML($response->getContent());
-            $selected = (new \DOMXPath($document))->query('//select[@name="evaluation_cycle_id"]/option[@selected]');
+            $selected = (new \DOMXPath($document))->query($selector.'/option[@selected]');
             $this->assertCount(1, $selected, $route);
             $this->assertSame((string) $cycle->id, $selected->item(0)->getAttribute('value'), $route);
         }

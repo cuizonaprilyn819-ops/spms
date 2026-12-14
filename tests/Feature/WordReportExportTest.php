@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Ipcr, PerformanceTarget, ReportGeneration, User};
+use App\Models\{Ipcr, Office, PerformanceTarget, ReportGeneration, User};
 use App\Services\WordReport;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -80,5 +80,39 @@ class WordReportExportTest extends TestCase
         $this->get(route('reports.word', 'upcr'))->assertForbidden();
         $this->get(route('reports.word', 'invalid'))->assertNotFound();
         $this->assertSame(2, ReportGeneration::where('format', 'word')->count());
+    }
+
+    public function test_supervisor_can_only_export_legacy_ipcrs_from_managed_offices(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $office = Office::factory()->create(['campus' => 6]);
+        $outsideOffice = Office::factory()->create(['campus' => 6]);
+        $supervisor = User::factory()->create(['office_id' => $office->id])->assignRole('Supervisor');
+        $managedReport = Ipcr::factoryLike()->create([
+            'employee' => User::factory()->create(['office_id' => $office->id]),
+            'title' => 'Managed office report',
+            'success_indicators' => 'Managed office indicator',
+            'status' => Ipcr::STATUS_APPROVED,
+        ]);
+        $outsideReport = Ipcr::factoryLike()->create([
+            'upcr' => $managedReport->upcr,
+            'employee' => User::factory()->create(['office_id' => $outsideOffice->id]),
+            'title' => 'Outside office report',
+            'success_indicators' => 'Outside office indicator',
+            'status' => Ipcr::STATUS_APPROVED,
+        ]);
+
+        $this->actingAs($supervisor);
+        $this->get(route('reports.index', ['type' => 'ipcr']))->assertOk()
+            ->assertSee($managedReport->title)->assertDontSee($outsideReport->title);
+        $bulk = $this->get(route('reports.word', 'ipcr'))->assertOk();
+        $xml = $this->documentXml($bulk->getContent());
+        $this->assertStringContainsString('Managed office indicator', $xml);
+        $this->assertStringNotContainsString('Outside office indicator', $xml);
+        $this->assertSame([$managedReport->id], ReportGeneration::latest('id')->first()->record_ids);
+
+        $this->get(route('reports.finished.word', ['ipcr', $managedReport->id]))->assertOk();
+        $this->get(route('reports.finished.word', ['ipcr', $outsideReport->id]))->assertNotFound();
+        $this->get(route('ipcrs.show', $outsideReport))->assertForbidden();
     }
 }
