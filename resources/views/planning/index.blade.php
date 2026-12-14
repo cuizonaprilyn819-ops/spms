@@ -27,6 +27,32 @@
     @if($myProposals->isNotEmpty())<a href="#my-proposals">My proposals</a>@endif
     @if($hasSetup)<a href="#office-setup">Duties &amp; office setup</a>@endif
 </nav>
+@if($canCreate || $canPropose)
+    <section class="planning-card space-y-3" aria-label="Planning directions">
+        @foreach($openPlanningCycles->groupBy(fn ($cycle) => implode(' → ', $cycle->planningLevels())) as $path => $periods)
+            @php($levels = $periods->first()->planningLevels())
+            <div>
+                @if($openPlanningCycles->count() > 1)
+                    <p class="mb-2 text-sm font-semibold">{{ $periods->pluck('label')->join(', ') }}</p>
+                @endif
+                <div class="grid gap-3 {{ $canPropose ? 'md:grid-cols-2' : '' }}">
+                    <div>
+                        <h2>{{ $canCreate && $planLevels->contains('opcr') ? 'Start with '.head($levels) : 'How targets reach your IPCR' }}</h2>
+                        <p class="text-sm text-slate-600">{{ $path }}</p>
+                        <p class="mt-1 text-sm">Each office passes its share of the target to the responsible teams and employees.</p>
+                    </div>
+                    @if($canPropose)
+                        <div>
+                            <h2>Start with an individual proposal</h2>
+                            <p class="text-sm text-slate-600">{{ implode(' → ', array_reverse($levels)) }}</p>
+                            <p class="mt-1 text-sm">You can propose a target even before parent plans exist. Each responsible head reviews it in turn.</p>
+                        </div>
+                    @endif
+                </div>
+            </div>
+        @endforeach
+    </section>
+@endif
 @if($managesPlanning)
     @include('planning.target-entry')
 @endif

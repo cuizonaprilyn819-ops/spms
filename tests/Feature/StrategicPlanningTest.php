@@ -69,6 +69,9 @@ class StrategicPlanningTest extends TestCase
         $cycle = EvaluationCycle::create([
             'year' => 2026, 'semester' => '2nd Semester', 'status' => 'open',
         ]);
+        EvaluationCycle::create([
+            'year' => 2027, 'semester' => EvaluationCycle::FIRST_SEMESTER, 'status' => 'open', 'planning_enabled' => true,
+        ]);
         $this->actingAs($planner);
         foreach (['Develop employee skills', 'Improve personnel records'] as $title) {
             $this->post(route('strategic-objectives.store', $goal), compact('title'))
@@ -98,6 +101,7 @@ class StrategicPlanningTest extends TestCase
             $direct = route('office-targets.create', ['strategic_objective_id' => $objective->id, 'direct' => 1]);
             $this->get(route('planning.index'))->assertOk()->assertSee($direct);
             $this->get($direct)->assertOk()->assertSee($objective->title)
+                ->assertViewHas('preselectedObjectiveId', $objective->id)
                 ->assertViewHas('cycles', fn ($cycles) => $cycles->modelKeys() === [$cycle->id])
                 ->assertSee('name="strategic_objective_id" value="'.$objective->id.'"', false);
         }
@@ -105,6 +109,7 @@ class StrategicPlanningTest extends TestCase
         $otherDirector = User::factory()->create();
         $otherDirector->assignRole('Campus Director');
         $this->actingAs($otherDirector)->get(route('strategic-objectives.create', $goal))->assertForbidden();
+        $this->get(route('office-targets.create', ['strategic_objective_id' => $objectives[0]->id]))->assertForbidden();
         $this->get(route('office-targets.create', ['strategic_objective_id' => $objectives[0]->id, 'direct' => 1]))->assertForbidden();
     }
 }

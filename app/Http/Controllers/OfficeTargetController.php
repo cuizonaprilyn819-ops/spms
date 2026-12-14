@@ -63,7 +63,7 @@ class OfficeTargetController extends Controller
 
         return $request->user()->hasAnyRole(['Administrator', 'Planning Officer'])
             ? redirect(route('planning.index').'#target-entry')
-            : redirect()->route('target-documents.index');
+            : $this->targetForm(null);
     }
 
     public function store(Request $request): RedirectResponse

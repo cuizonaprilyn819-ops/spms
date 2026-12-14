@@ -9,7 +9,13 @@
     <input type="hidden" name="strategic_objective_id" value="{{ $preselectedObjectiveId }}">
     <p class="rounded-lg bg-blue-50 p-4 text-spms-navy">Strategic objective &middot; {{ $objectiveTitle }}</p>
 @endif
-@if($cycles->isEmpty())<div class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800"><strong>No open period accepts direct assignments.</strong> Use Commitment Planning for periods with planning enabled.</div>@endif
+@if($cycles->isEmpty())
+    <div class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <strong>No open period accepts direct assignments.</strong>
+        Use <a class="font-semibold underline" href="{{ route('planning.index') }}">Commitment Planning</a> for periods with planning enabled,
+        or ask the Planning Officer about opening a period for direct assignments.
+    </div>
+@endif
 <div><x-input-label for="evaluation_cycle_id" value="Evaluation Period"/><select id="evaluation_cycle_id" name="evaluation_cycle_id" class="mt-1 block w-full rounded-lg border-gray-300" required @disabled($cycles->isEmpty())><option value="">Select an open period</option>@foreach($cycles as $cycle)<option value="{{ $cycle->id }}" @selected(old('evaluation_cycle_id', $target?->evaluation_cycle_id) == $cycle->id)>{{ $cycle->label }}</option>@endforeach</select><p class="mt-1 text-xs text-gray-500">Determines the quarter and year used for progress tracking and reports.</p><x-input-error :messages="$errors->get('evaluation_cycle_id')" class="mt-2"/></div>
 <div class="border-t border-gray-200 pt-5"><h3 class="text-sm font-bold text-spms-navy">Target Details</h3><p class="mt-1 text-sm text-gray-500">Review the measurable target and choose its assigned offices.</p></div>
 <div><x-input-label for="title" value="Target Title"/><x-text-input id="title" name="title" class="mt-1 block w-full" :value="old('title', $target?->title)" required/><x-input-error :messages="$errors->get('title')" class="mt-2"/></div>

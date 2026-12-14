@@ -57,7 +57,8 @@ class HrmOfficeAccessTest extends TestCase
             ->assertOk()
             ->assertSee('Employee')
             ->assertDontSee('<option value="Administrator"', false)
-            ->assertSee('Supervisor')
+            ->assertSee('<option value="Supervisor"', false)
+            ->assertDontSee('<option value="Planning Officer"', false)
             ->assertDontSee('<option value="Office Head"', false);
 
         $this

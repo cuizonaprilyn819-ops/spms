@@ -55,8 +55,9 @@ class OfficeTargetTest extends TestCase
         $goal = StrategicGoal::create(['title' => 'Institutional Excellence', 'description' => 'Strengthen transparent and accountable campus operations.', 'created_by' => $director->id]);
         $objective = $goal->objectives()->create(['title' => 'Improve the timeliness of office reporting.']);
 
-        $this->actingAs($director)->get(route('office-targets.create'))
-            ->assertRedirect(route('target-documents.index'));
+        $this->actingAs($director)->get(route('office-targets.create', ['strategic_objective_id' => $objective->id]))
+            ->assertOk()->assertSee($objective->title)
+            ->assertSee('name="strategic_objective_id" value="'.$objective->id.'"', false);
 
         $this->actingAs($director)->post(route('office-targets.store'), [
             'strategic_objective_id' => $objective->id,
@@ -120,7 +121,35 @@ class OfficeTargetTest extends TestCase
 
         $this->actingAs($director)->get(route('office-targets.create'))
             ->assertRedirect(route('planning.index').'#target-entry');
-        $this->get(route('planning.index'))->assertOk()->assertSee('Import targets from a document');
+        $this->get(route('planning.index'))->assertOk()->assertSee('Import targets from a document')
+            ->assertSee('action="'.route('target-documents.store').'"', false)
+            ->assertSee('type="file"', false);
+    }
+
+    public function test_campus_director_can_reach_the_assignment_form_without_document_upload_access(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $director = User::factory()->create()->assignRole('Campus Director');
+        EvaluationCycle::create([
+            'year' => 2027, 'semester' => EvaluationCycle::FIRST_SEMESTER, 'status' => 'open', 'planning_enabled' => true,
+        ]);
+
+        $this->actingAs($director)->get(route('performance-targets.create'))
+            ->assertRedirect(route('office-targets.create'));
+        $this->get(route('office-targets.create'))->assertOk()
+            ->assertSee('No open period accepts direct assignments.')
+            ->assertSee('href="'.route('planning.index').'"', false)
+            ->assertViewHas('cycles', fn ($cycles) => $cycles->isEmpty());
+        $this->get(route('planning.index'))->assertOk();
+        $this->get(route('target-documents.index'))->assertForbidden();
+
+        $cycle = EvaluationCycle::create([
+            'year' => 2027, 'semester' => EvaluationCycle::SECOND_SEMESTER, 'status' => 'open',
+        ]);
+        $this->get(route('office-targets.create'))->assertOk()
+            ->assertViewHas('cycles', fn ($cycles) => $cycles->modelKeys() === [$cycle->id])
+            ->assertDontSee('No open period accepts direct assignments.')
+            ->assertSee('action="'.route('office-targets.store').'"', false);
     }
 
     public function test_administrator_add_target_action_also_opens_office_assignment_form(): void

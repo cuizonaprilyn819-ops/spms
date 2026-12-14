@@ -143,6 +143,30 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertSame('draft', $root->report->fresh()->status);
     }
 
+    public function test_planning_directions_follow_the_period_root_and_available_actions(): void
+    {
+        $this->actingAs($this->campus->head)->get(route('planning.index'))->assertOk()
+            ->assertSee('Start with Campus OPCR')->assertSee('Campus OPCR → DPCR → UPCR → IPCR')
+            ->assertSee('href="#new-plan"', false)->assertDontSee('University OPCR →');
+        $this->get(route('planning.scope-create', $this->root()))->assertOk()
+            ->assertSee('2 in total or 2 per department');
+
+        $this->actingAs($this->employee)->get(route('planning.index'))->assertOk()
+            ->assertSee('Start with an individual proposal')->assertSee('IPCR → UPCR → DPCR → Campus OPCR')
+            ->assertSee('href="#proposals"', false)->assertDontSee('href="#new-plan"', false);
+
+        $universityCycle = EvaluationCycle::create([
+            'year' => 2027, 'semester' => EvaluationCycle::SECOND_SEMESTER, 'status' => 'open',
+            'planning_enabled' => true, 'multi_campus_enabled' => true, 'university_office_id' => $this->university->id,
+        ]);
+        $this->get(route('planning.index'))->assertOk()
+            ->assertSee($this->cycle->label)->assertSee($universityCycle->label)
+            ->assertSee('IPCR → UPCR → DPCR → Campus OPCR → University OPCR');
+
+        EvaluationCycle::query()->update(['status' => 'closed']);
+        $this->get(route('planning.index'))->assertOk()->assertDontSee('Planning directions');
+    }
+
     public function test_manual_and_document_targets_share_the_opcr_review_route(): void
     {
         $root = $this->root();
@@ -157,7 +181,8 @@ class CampusPlanningFlowTest extends TestCase
 
         foreach ([$manual, $document] as $input) {
             $review = route('target-drafts.review', ['draft' => $input, 'plan' => $root->id]);
-            $this->get($review)->assertOk()->assertSee('Review target')->assertSee('Responsible departments')->assertDontSee('Assign to offices');
+            $this->get($review)->assertOk()->assertSee('Review target')->assertSee('Responsible departments')->assertDontSee('Assign to offices')
+                ->assertDontSee('2 in total or 2 per department');
             $this->from($review)->post(route('planning.scope-store', $root), [...$data, 'document_draft_id' => $input->id, 'unified_review' => 1])
                 ->assertSessionHasNoErrors()->assertRedirect($review);
             $this->get($review)->assertOk()->assertSee('Calculated commitment')->assertSee('Add to OPCR draft');

@@ -47,9 +47,10 @@ class SupervisorAssignmentTest extends TestCase
             foreach ([$outsider, $admin] as $invalid) {
                 $this->post(route($type.'s.store'), array_replace($data, ['employee_id' => $invalid->id]))->assertForbidden();
             }
+            $this->actingAs($supervisor)->get(route($type.'s.index'))->assertOk()->assertSee('Updated assignment');
             if ($type === 'ipcr') {
                 $this->actingAs($employee)->get(route('ipcrs.index'))->assertOk()->assertSee('Updated assignment');
-                $this->get(route('ipcrs.show', $report))->assertOk();
+                $this->get(route('ipcrs.show', $report))->assertOk()->assertSee('Updated assignment');
             } else {
                 // An Employee assignment does not grant access to organisational UPCR administration.
                 $this->actingAs($employee)->get(route('upcrs.index'))->assertForbidden();

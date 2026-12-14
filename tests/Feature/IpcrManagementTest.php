@@ -24,7 +24,7 @@ class IpcrManagementTest extends TestCase
         $office = Office::factory()->activeForCampus()->create();
         $user = User::factory()->create(['office_id' => $office->id]);
         $user->assignRole('Employee');
-        $assignedEmployee = User::factory()->create();
+        $assignedEmployee = User::factory()->create(['office_id' => $office->id])->assignRole('Employee');
         $upcr = $this->approvedUpcrFor($office);
 
         $response = $this
