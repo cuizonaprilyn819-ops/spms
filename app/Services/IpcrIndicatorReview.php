@@ -46,7 +46,7 @@ class IpcrIndicatorReview
                 || ! $this->planning->eligible($source, $plan)) {
                 return null;
             }
-            $rows[$line->id] = ['line' => $line, 'measure' => $this->measure($line)];
+            $rows[$line->id] = ['line' => $line, 'measure' => self::measure($line)];
         }
         if (! $rows) {
             return null;
@@ -57,7 +57,26 @@ class IpcrIndicatorReview
         return compact('rows', 'signature');
     }
 
-    private function measure(PerformanceTarget $line): string
+    /** Keep the source wording for comparison without assigning the whole unit's quota. */
+    public static function personalize(array $data, PerformanceTarget $source): array
+    {
+        $basis = $data['allocation_basis'] ?? [];
+        if (($basis['generated'] ?? false) || ($source->measurement === 'count' && (float) $data['quantity'] !== (float) $source->quantity)) {
+            $basis['upcr_indicator'] = $source->success_indicator;
+            $basis['source_signature'] = FacultyIpcr::sourceSignature($source);
+            $data['allocation_basis'] = $basis;
+            $data['success_indicator'] = self::indicator(new PerformanceTarget($data), $basis['personal_action'] ?? null);
+        }
+
+        return $data;
+    }
+
+    public static function indicator(PerformanceTarget $line, ?string $action): string
+    {
+        return (filled($action) ? $action.' — ' : '').self::measure($line);
+    }
+
+    private static function measure(PerformanceTarget $line): string
     {
         $share = $line->contributes_only ? 'Contributor only, no separate output' : (float) $line->quantity.' '.$line->unit;
 
@@ -118,11 +137,11 @@ class IpcrIndicatorReview
             foreach ($actions as $id => $action) {
                 $line = $rows[$id]['line'];
                 $basis = $line->allocation_basis;
-                if (($basis['personal_action'] ?? null) === $action) {
+                $indicator = self::indicator($line, $action);
+                if (($basis['personal_action'] ?? null) === $action && $line->success_indicator === $indicator) {
                     continue;
                 }
                 $basis['personal_action'] = $action;
-                $indicator = filled($action) ? $action.' — '.$rows[$id]['measure'] : $basis['upcr_indicator'];
                 $line->update(['success_indicator' => $indicator, 'allocation_basis' => $basis]);
                 $changed[] = $id;
             }

@@ -9,13 +9,29 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <h3>{{ $period->label }} · {{ auth()->user()->office?->name }}</h3>
                 @if($choice['existing'])
-                    <a class="font-semibold text-blue-800 underline" href="{{ route('planning.show',$choice['existing']) }}">Open my IPCR</a>
+                    @php($correction = $choice['existing']->latestCorrection())
+                    <a class="font-semibold text-blue-800 underline" href="{{ route('planning.show',$choice['existing']) }}">{{ $correction ? 'Correct my IPCR' : ($choice['existing']->state === 'draft' ? 'Resume my IPCR' : 'Open my IPCR') }}</a>
                 @endif
             </div>
-            @if($choice['message'])<p>{{ $choice['message'] }}</p>@endif
+            @if($choice['existing'] && $correction)
+                <p class="rounded-md bg-amber-50 p-3 text-amber-950"><strong>Returned for correction</strong> · {{ $correction->data['reason'] }}</p>
+            @endif
+            @if($choice['message'] && (! $choice['existing'] || ! $correction || str_starts_with($choice['message'], 'Target #')))<p>{{ $choice['message'] }}</p>@endif
             @foreach($choice['blocked'] as $warning)
                 <p class="text-amber-800">{{ $warning }}</p>
             @endforeach
+            @if(! $choice['existing'] && ! $choice['lines'] && isset($choice['upcr']) && ! $choice['blocked'])
+                <details><summary>Other duties</summary>
+                    <form class="planning-form" method="post" action="{{ route('planning.store') }}">@csrf
+                        <input type="hidden" name="evaluation_cycle_id" value="{{ $period->id }}">
+                        <input type="hidden" name="level" value="ipcr">
+                        <input type="hidden" name="office_id" value="{{ $choice['upcr']->office_id }}">
+                        <input type="hidden" name="parent_id" value="{{ $choice['upcr']->id }}">
+                        <input type="hidden" name="employee_id" value="{{ auth()->id() }}">
+                        <button class="is-secondary">Start a draft for a separate duty</button>
+                    </form>
+                </details>
+            @endif
             @if($choice['lines'])
                 @php($unitPlan = $choice['upcr'])
                 <p>DPCR #{{ $unitPlan->parent_id }} ({{ $unitPlan->parent->state }}) → UPCR #{{ $unitPlan->id }} ({{ $unitPlan->state }}) → My draft</p>

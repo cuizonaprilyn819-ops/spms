@@ -120,8 +120,9 @@ class GuidedTargetPlanning
                 $this->planning->writable($draft->plan);
                 abort_unless($old->measurement === $data['measurement'] && $old->unit === $data['unit'], 422, 'Preserve the approved measurement and unit.');
                 $target = $draft->plan->targets()->where('root_target_id', $old->root_target_id)->firstOrFail();
+                $before = $target->toArray();
                 $target->update($data);
-                DB::table('target_eligibilities')->where('performance_target_id', $target->id)->whereNull('employee_id')->delete();
+                app(CommitmentCascade::class)->sourceEdited($target, $actor, $before);
                 $this->syncEligibility($target, $actor);
             } else {
                 $target = $this->planning->addTarget($draft->plan, $actor, $data);
@@ -140,7 +141,7 @@ class GuidedTargetPlanning
 
     public function syncEligibility(PerformanceTarget $target, User $actor): void
     {
-        if (! $target->scope_metadata) {
+        if (! $target->scope_metadata || $target->plan->level !== 'opcr') {
             return;
         }
         foreach (Office::where('parent_office_id', $target->plan->office_id)->get() as $child) {
@@ -148,8 +149,15 @@ class GuidedTargetPlanning
             if (! $relevant) {
                 continue;
             }
-            DB::table('target_eligibilities')->updateOrInsert(['performance_target_id' => $target->id, 'office_id' => $child->id, 'employee_id' => null],
-                ['reason' => $target->scope_metadata['matching_reason'], 'confirmed_by' => $actor->id, 'created_at' => now(), 'updated_at' => now()]);
+            // Preserve explicit assignments and their reasons. Out-of-scope rows
+            // stay in the audit trail but are excluded from active recipients.
+            $key = ['performance_target_id' => $target->id, 'office_id' => $child->id, 'employee_id' => null];
+            if (! DB::table('target_eligibilities')->where($key)->exists()) {
+                DB::table('target_eligibilities')->insert($key + [
+                    'reason' => $target->scope_metadata['matching_reason'], 'confirmed_by' => $actor->id,
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
         }
     }
 

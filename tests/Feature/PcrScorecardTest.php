@@ -196,7 +196,7 @@ class PcrScorecardTest extends TestCase
         $this->engine->submit($i, $employee);
         $approval = route('planning.transition', [$i, 'approve']);
         $this->post($approval)->assertSessionHasErrors('planning');
-        $this->actingAs($employee)->post(route('planning.transition', [$i, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->actingAs($employee)->post(route('planning.transition', [$i, 'agree']), ['confirmed' => 1, 'agreement_token' => $i->fresh()->agreementToken()])->assertSessionHasNoErrors();
         $scan = \App\Models\TargetConflictScan::sole();
         $this->assertFalse($scan->findings()->where('blocking',true)->exists());
         $this->actingAs($this->reviewer)->post($approval)->assertSessionHasErrors();
@@ -242,5 +242,24 @@ class PcrScorecardTest extends TestCase
         $marks[0] = $marks[1];
         $this->expectException(ValidationException::class);
         $score->calculate($layout, $lines, $marks);
+    }
+
+    public function test_review_queue(): void
+    {
+        [$office,$root,$source] = $this->root();
+        $dept = $this->office('division', $office);
+        [$plan,$line] = $this->link($root, $source, $dept, 'dpcr', 80);
+        $second = $this->officer();
+        $config = ['version' => 0, 'revision' => 1, 'confirm' => 1, 'designation' => 'Dean',
+            'sections' => [['category' => 'strategic', 'name' => 'Programs', 'original' => 100, 'weight' => 100]],
+            'rows' => [$line->id => ['section' => 0, 'objective' => 'Test', 'accountable' => 'Demo']],
+            'commitment_approver_id' => $second->id, 'assessor_id' => $second->id, 'reviewer_id' => $this->officer()->id, 'approver_id' => $this->officer()->id];
+        $this->actingAs($this->reviewer)->post(route('scorecards.configure', $plan), $config)->assertSessionHasNoErrors();
+        $this->engine->submit($plan, $dept->head);
+        $this->post(route('planning.transition', [$plan, 'approve']))->assertSessionHasNoErrors();
+        $this->assertSame($second->id, $plan->fresh()->commitmentSigner());
+        $this->get(route('planning.index'))->assertOk()->assertDontSee('Review DPCR');
+        $this->actingAs($second)->get(route('planning.index'))->assertOk()->assertDontSee('Review DPCR')->assertSee('Approve DPCR');
+        $this->get(route('planning.show', $plan))->assertOk()->assertSee('Approve commitments');
     }
 }

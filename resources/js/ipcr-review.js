@@ -41,3 +41,43 @@ export default function ipcrReview() {
         },
     };
 }
+
+function changed(field) {
+    if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked;
+    if (field.tagName === 'SELECT') {
+        const selected = Array.from(field.options).findIndex(option => option.defaultSelected);
+        return field.selectedIndex !== Math.max(0, selected);
+    }
+    return field.defaultValue !== undefined && field.value !== field.defaultValue;
+}
+
+export function planReview(blocked) {
+    return {
+        blocked,
+        dirty: false,
+        pending: [],
+        track(event) {
+            const form = event.target.closest('[data-plan-edit]');
+            if (!form) return;
+            this.pending = this.pending.filter(editor => editor !== form);
+            if (Array.from(form.elements).some(changed)) this.pending.push(form);
+            this.dirty = this.pending.length > 0;
+            if (this.dirty) {
+                const confirmation = this.$root.querySelector('[name="confirmed"][type="checkbox"]');
+                if (confirmation) confirmation.checked = false;
+            }
+        },
+        resetEditor(event) {
+            event.target.form.reset();
+            this.track(event);
+        },
+        guard(event) {
+            const other = this.pending.find(form => form !== event.target);
+            if (!other) return;
+            event.preventDefault();
+            other.closest('details')?.setAttribute('open', '');
+            other.scrollIntoView({block: 'center'});
+            other.querySelector('input:not([type=hidden]),textarea,select')?.focus({preventScroll:true});
+        },
+    };
+}

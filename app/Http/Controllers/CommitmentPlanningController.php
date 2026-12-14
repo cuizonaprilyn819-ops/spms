@@ -20,6 +20,9 @@ use App\Models\WorkflowAudit;
 use App\Notifications\PlanningNotification;
 use App\Notifications\TargetProposalNotification;
 use App\Services\AiAssistant;
+use App\Services\CommitmentCascade;
+use App\Services\FacultyIpcr;
+use App\Services\IpcrIndicatorReview;
 use App\Services\CommitmentPlanning;
 use App\Services\EvidenceAi;
 use App\Services\GuidedTargetPlanning;
@@ -72,7 +75,7 @@ class CommitmentPlanningController extends Controller
         $user = $request->user();
         $organization = $this->planning->organization;
         $managesPlanning = $user->hasAnyRole(['Administrator', 'Planning Officer']);
-        $plans = $organization->visiblePlans($user)->with(['office', 'cycle', 'employee'])->latest()->get();
+        $plans = $organization->visiblePlans($user)->with(['office', 'cycle', 'employee', 'scorecard'])->latest()->get();
         $offices = Office::forCampus()->orderBy('name')->get();
         $ownedIds = $organization->ownedOfficeIds($user);
         $ownedOffices = $offices->whereIn('id', $ownedIds);
@@ -80,8 +83,9 @@ class CommitmentPlanningController extends Controller
             && ($ownedOffices->contains($office) || ($office->id === $user->office_id && trim($user->planning_duties ?? '') !== '')));
         $cycles = EvaluationCycle::orderByDesc('year')->get();
         $openPlanningCycles = $cycles->filter(fn ($cycle) => $cycle->planning_enabled && $cycle->isOpen());
+        $faculty = app(FacultyIpcr::class)->availableTo($user);
         $parents = $plans;
-        if ($openPlanningCycles->isNotEmpty() && $planOffices->isNotEmpty()) {
+        if (! $faculty && $openPlanningCycles->isNotEmpty() && $planOffices->isNotEmpty()) {
             $parentOfficeIds = $offices->filter(fn ($office) => $ownedOffices->contains($office) || $office->id === $user->office_id)
                 ->flatMap(fn ($office) => [$office->id, $office->parent_office_id])->filter()->unique()->all();
             $parents = $parents->merge(CommitmentPlan::with('office')->whereIn('office_id', $parentOfficeIds)
@@ -100,6 +104,7 @@ class CommitmentPlanningController extends Controller
             'assignedOfficeTargets' => OfficeTarget::with(['createdBy', 'evaluationCycle'])
                 ->whereNull('performance_target_id')->assignedTo($user)
                 ->latest()->orderByDesc('id')->paginate(10, pageName: 'assigned_page')->withQueryString()->fragment('assigned-targets'),
+            'faculty' => $faculty,
             'parentPlans' => $parents,
             'cycles' => $cycles,
             'manualEntries' => $managesPlanning ? TargetDocument::where('path', '')
@@ -182,7 +187,23 @@ class CommitmentPlanningController extends Controller
         $sources = $plan->parent?->targets()->get() ?? collect();
         $sources = $sources->filter(fn ($t) => $this->planning->eligible($t, $plan))->map(fn ($t) => ['target' => $t, 'eligible' => true, 'summary' => $this->planning->summary($t), 'suggestion' => $this->planning->suggestion($t)]);
 
-        return view('planning.show', ['plan' => $plan, 'lines' => $plan->targets()->get()->map(fn ($t) => ['target' => $t, 'summary' => $this->planning->summary($t)]), 'sources' => $sources, 'canManage' => $this->planning->organization->canPrepare($r->user(), $plan), 'offices' => Office::forCampus()->where('parent_office_id', $plan->office_id)->get(), 'people' => User::where('office_id', $plan->office_id)->get(), 'eligibilities' => DB::table('target_eligibilities')->whereIn('performance_target_id', $plan->targets()->pluck('id'))->get(), 'scopeDrafts' => TargetScopeDraft::where('commitment_plan_id', $plan->id)->where('plan_revision', $plan->revision)->where('created_by', $r->user()->id)->whereNull('performance_target_id')->latest()->get(), 'recipientOffices' => Office::where('planning_level', 'division')->with('campusRecord')->get()->filter(fn ($o) => in_array($plan->office_id, $this->planning->organization->ancestors($o), true)), 'campuses' => Campus::where('is_active', true)->get(), 'events' => $plan->events()->with('actor')->paginate(20)]);
+        $issues = $plan->state === 'approved' ? [] : $this->planning->issues($plan);
+        $correction = $plan->latestCorrection();
+        $notified = $plan->events()->where('action', 'Target recipient notified')->get()
+            ->groupBy('data.target_id')->map(fn ($events) => $events->pluck('data.recipient_id'));
+        $recipientRows = $plan->targets->flatMap(fn ($t) => $this->planning->recipients($t));
+
+        $recipientOfficesById = Office::whereIn('id', $recipientRows->pluck('office_id'))->get()->keyBy('id');
+        $recipientsById = User::whereIn('id', $recipientRows->pluck('employee_id')->merge($recipientOfficesById->pluck('head_id'))->filter())->get()->keyBy('id');
+        foreach ($recipientRows as $row) {
+            $office = $recipientOfficesById->get($row->office_id);
+            $recipientId = $row->employee_id ?? $office?->head_id;
+            $row->office_name = $office?->name;
+            $row->recipient_name = $recipientsById->get($recipientId)?->name;
+            $row->notified = $notified->get($row->performance_target_id)?->contains($recipientId);
+        }
+
+        return view('planning.show', ['issues' => $issues, 'correction' => $correction, 'plan' => $plan, 'lines' => $plan->targets->map(fn ($t) => ['target' => $t, 'summary' => $this->planning->summary($t)]), 'sources' => $sources, 'canManage' => $this->planning->organization->canPrepare($r->user(), $plan), 'offices' => Office::forCampus()->where('parent_office_id', $plan->office_id)->get(), 'people' => User::where('office_id', $plan->office_id)->get(), 'eligibilities' => $recipientRows, 'scopeDrafts' => TargetScopeDraft::where('commitment_plan_id', $plan->id)->where('plan_revision', $plan->revision)->where('created_by', $r->user()->id)->whereNull('performance_target_id')->latest()->get(), 'recipientOffices' => Office::where('planning_level', 'division')->with('campusRecord')->get()->filter(fn ($o) => in_array($plan->office_id, $this->planning->organization->ancestors($o), true)), 'campuses' => Campus::where('is_active', true)->get(), 'events' => $plan->events()->with('actor')->paginate(20)]);
     }
 
     public function target(Request $r, CommitmentPlan $plan)
@@ -218,6 +239,7 @@ class CommitmentPlanningController extends Controller
             $this->planning->lockRoot($plan);
             $locked = CommitmentPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
             $this->planning->writable($locked);
+            $target->refresh();
             abort_unless($target->plan_revision === $locked->revision, 422);
             if (! $target->parent_target_id) {
                 $data = $this->targetData($r);
@@ -227,8 +249,20 @@ class CommitmentPlanningController extends Controller
                     $data['scope_metadata'] += ['confirmed_by' => $r->user()->id, 'confirmed_at' => now()->toIso8601String()];
                 }
             } else {
-                $data = $r->validate(['quantity' => ['required', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'], 'weight' => ['required', 'numeric', 'min:0', 'max:100'], 'source_target_id' => ['required', Rule::exists('performance_targets', 'id')], 'override_reason' => ['required', 'string', 'max:5000']]);
+                $data = $r->validate(['quantity' => ['required', 'numeric', $target->measurement === 'shared' ? 'min:0' : 'gt:0', 'max:9999999999.99', 'decimal:0,2'], 'weight' => ['required', 'numeric', 'min:0', 'max:100'], 'source_target_id' => ['required', Rule::exists('performance_targets', 'id')], 'override_reason' => ['required', 'string', 'max:5000']]);
                 $source = PerformanceTarget::findOrFail($data['source_target_id']);
+                if ($source->needs_reconciliation) {
+                    throw ValidationException::withMessages(['source_target_id' => 'Ask the parent head to reconcile this source first.']);
+                }
+                if ($source->measurement === 'shared') {
+                    $role = $r->validate(['shared_role' => 'sometimes|in:owner,contributor']);
+                    $data['contributes_only'] = isset($role['shared_role']) ? $role['shared_role'] === 'contributor' : $target->contributes_only;
+                    if (! $data['contributes_only'] && ($source->contributes_only || $this->planning->reviewedShares($source, $plan->id) > 0)) {
+                        throw ValidationException::withMessages(['shared_role' => 'An owner is already assigned. Choose contributor.']);
+                    }
+                } else {
+                    $data['contributes_only'] = false;
+                }
                 abort_unless($source->commitment_plan_id === $plan->parent_id && $source->plan_revision === $plan->parent->revision && $this->planning->eligible($source, $plan), 422, 'Select a current eligible parent target.');
                 abort_unless($source->root_target_id === $target->root_target_id, 422, 'Reconcile with the same OPCR target lineage. Add a separate target for a different responsibility.');
                 foreach (['measurement', 'unit', 'whole_numbers', 'standards', 'deadline', 'source_evidence', 'success_indicator'] as $key) {
@@ -239,7 +273,11 @@ class CommitmentPlanningController extends Controller
                 }
                 $data += ['scope_metadata' => $source->scope_metadata, 'parent_target_id' => $source->id, 'source_revision' => $plan->parent->revision, 'needs_reconciliation' => false, 'allocation_basis' => ['override_reason' => $data['override_reason'], 'confirmed_by' => $r->user()->id, 'suggestion' => $this->planning->suggestion($source)]];
                 if ($target->allocation_basis['generated'] ?? false) {
-                    $data['allocation_basis'] += ['generated' => true, 'source_signature' => \App\Services\FacultyIpcr::sourceSignature($source), 'upcr_indicator' => $source->success_indicator, 'dpcr_target_id' => $source->parent_target_id, 'period_id' => $plan->evaluation_cycle_id];
+                    $data['allocation_basis'] += [
+                        'source_signature' => FacultyIpcr::sourceSignature($source),
+                        'upcr_indicator' => $source->success_indicator,
+                        'dpcr_target_id' => $source->parent_target_id,
+                    ] + $target->allocation_basis;
                 }
                 $local = $r->validate(['local_target' => ['nullable', 'string', 'max:255']]);
                 if (isset($local['local_target'])) {
@@ -258,15 +296,18 @@ class CommitmentPlanningController extends Controller
                 abort_if($data['measurement'] !== $previous->measurement || $data['unit'] !== $previous->unit, 422, 'Keep the approved measurement and unit. Add a separate target for a different measure.');
             }
             if ($data['measurement'] === 'shared') {
-                $data['quantity'] = $target->contributes_only ? 0 : 1;
+                $data['quantity'] = ($data['contributes_only'] ?? $target->contributes_only) ? 0 : 1;
+            }
+            if ($target->parent_target_id && $locked->level === 'ipcr') {
+                $data = IpcrIndicatorReview::personalize($data, $source);
             }
             $locked->cycle->validateSchedule($data);
             $before = $target->toArray();
             $target->update($data);
             if ($target->scope_metadata) {
-                DB::table('target_eligibilities')->where('performance_target_id', $target->id)->whereNull('employee_id')->delete();
                 app(GuidedTargetPlanning::class)->syncEligibility($target, $r->user());
             }
+            app(CommitmentCascade::class)->sourceEdited($target, $r->user(), $before);
             WorkflowAudit::record($target, 'Commitment target edited', $before, $target->fresh()->toArray());
             $locked->update(['agreed_at' => null]);
             $this->planning->event($plan, $r->user(), 'Draft target changed', ['target_id' => $target->id]);
@@ -292,7 +333,7 @@ class CommitmentPlanningController extends Controller
             $this->planning->lockRoot($target->plan);
             DB::table('target_eligibilities')->updateOrInsert(['performance_target_id' => $target->id, 'office_id' => $office->id, 'employee_id' => $person?->id], ['reason' => $d['reason'], 'confirmed_by' => $r->user()->id, 'created_at' => now(), 'updated_at' => now()]);
             $this->planning->event($target->plan, $r->user(), 'Relevance confirmed', $d);
-            ($person ?? $office->head)?->notify(new PlanningNotification($target->plan, 'A target has been confirmed as relevant to your duties. Open Commitment Planning to prepare or review your draft.', route('planning.index')));
+            app(CommitmentCascade::class)->handoff($target, $r->user());
         });
 
         return back()->with('status', 'Target relevance confirmed.');
@@ -341,10 +382,25 @@ class CommitmentPlanningController extends Controller
         if ($action === 'submit') {
             $this->planning->submit($plan, $r->user());
         } elseif ($action === 'agree') {
-            abort_unless($plan->employee_id === $r->user()->id && in_array($plan->state, ['draft', 'submitted']) && $plan->cycle->isOpen(), 403);
-            $r->validate(['confirmed' => ['accepted']]);
-            $plan->update(['agreed_at' => now()]);
-            $this->planning->event($plan, $r->user(), 'Employee agreed');
+            abort_unless($plan->employee_id === $r->user()->id, 403);
+            $d = $r->validate(['confirmed' => ['accepted'], 'agreement_token' => 'required|string|size:64']);
+            DB::transaction(function () use ($plan, $r, $d) {
+                $this->planning->lockRoot($plan);
+                $current = CommitmentPlan::lockForUpdate()->findOrFail($plan->id);
+                abort_unless($current->level === 'ipcr' && $current->employee_id === $r->user()->id
+                    && in_array($current->state, ['draft','submitted'], true)
+                    && $current->cycle->planning_enabled && $current->cycle->isOpen(), 403);
+                if ($current->targets->isEmpty() || ! hash_equals($current->agreementToken(), $d['agreement_token'])) {
+                    throw ValidationException::withMessages(['agreement' => 'Reload and review the current saved commitments before agreeing.']);
+                }
+                $this->planning->requireReady($current);
+                if (! $current->agreed_at) {
+                    $current->update(['agreed_at' => now()]);
+                    $this->planning->event($current, $r->user(), 'Employee agreed', [
+                        'revision' => $current->revision, 'agreement_token' => $d['agreement_token'],
+                    ]);
+                }
+            });
         } elseif ($action === 'approve') {
             abort_unless($r->user()->id === $plan->commitmentSigner(), 403);
             $d = $r->validate(['pmt_reviewer' => ['nullable', 'string', 'max:255'], 'university_approver' => ['nullable', 'string', 'max:255'], 'approved_on' => ['nullable', 'date', 'before_or_equal:today'], 'evidence' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240']]);
@@ -372,6 +428,7 @@ class CommitmentPlanningController extends Controller
                     $card->record($r->user(),'Commitments returned',$d['reason']);
                 }
                 $this->planning->event($plan,$r->user(),'Returned for correction',$d);
+                app(CommitmentCascade::class)->notifyAuthors($plan, $plan->level_label.' returned for correction. '.$d['reason']);
             });
         } else {
             abort(404);
@@ -520,8 +577,20 @@ class CommitmentPlanningController extends Controller
         $target = PerformanceTarget::findOrFail($d['performance_target_id']);
         abort_unless($target->plan && $target->root_target_id === $output->root_target_id, 422);
         $this->manage($r, $target->plan);
-        DB::table('planning_contributions')->updateOrInsert(['planning_output_id' => $output->id, 'performance_target_id' => $target->id], ['details' => $d['details'], 'created_at' => now(), 'updated_at' => now()]);
-        $this->planning->event($target->plan, $r->user(), 'Contribution recorded without additional quantity', ['output_id' => $output->id]);
+        DB::transaction(function () use ($target, $output, $d, $r) {
+            $this->planning->lockRoot($target->plan);
+            $target->refresh();
+            $plan = $target->plan;
+            abort_unless($target->contributes_only && $target->measurement === 'shared'
+                && $target->plan_revision === $plan->revision && ! $target->needs_reconciliation
+                && $plan->state === 'approved' && $plan->cycle->isOpen() && $plan->report->status !== 'approved'
+                && $output->root_target_id === $target->root_target_id && ! $output->target->contributes_only, 422);
+            $key = ['planning_output_id' => $output->id, 'performance_target_id' => $target->id];
+            DB::table('planning_contributions')->updateOrInsert($key, fn ($exists) => [
+                'details' => $d['details'], 'updated_at' => now(), ...($exists ? [] : ['created_at' => now()]),
+            ]);
+            $this->planning->event($plan, $r->user(), 'Contribution recorded without additional quantity', $key);
+        });
 
         return back()->with('status', 'Contribution recorded; the output is still counted once.');
     }
@@ -537,6 +606,11 @@ class CommitmentPlanningController extends Controller
         $summary = $this->planning->summary($target);
         abort_if($summary['outputs']->whereNull('validated_at')->isNotEmpty() || ($summary['outputs']->isEmpty() && max((float) $r->input('quality_rating'), (float) $r->input('efficiency_rating'), (float) $r->input('timeliness_rating')) > 0), 422, 'Validate supporting output before recording a positive rating.');
         $d = $r->validate(['quality_rating' => ['required', 'numeric', 'min:0', 'max:5'], 'efficiency_rating' => ['required', 'numeric', 'min:0', 'max:5'], 'timeliness_rating' => ['required', 'numeric', 'min:0', 'max:5'], 'remarks' => ['nullable', 'string', 'max:5000']]);
+        if ($target->contributes_only && max($d['quality_rating'], $d['efficiency_rating'], $d['timeliness_rating']) > 0) {
+            abort_unless($summary['outputs']->contains(fn ($out) => $out->validated_at
+                && filled($summary['contributions']->get($out->id))), 422,
+                'Record the contribution against validated owner evidence before assigning a positive rating.');
+        }
         if ($summary['validated'] !== null && $summary['validated'] <= 0) {
             $d['quality_rating'] = $d['efficiency_rating'] = $d['timeliness_rating'] = 0;
         }

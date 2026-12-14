@@ -5,7 +5,7 @@ import '../css/target-assistance.css';
 import { installTargetAssistance } from './target-assistance';
 
 import Alpine from 'alpinejs';
-import ipcrReview from './ipcr-review';
+import ipcrReview, { planReview } from './ipcr-review';
 import { installBrowserApi } from './browser-api';
 import { installDashboardRefresh } from './dashboard-refresh';
 import { aiChat } from './ai-chat';
@@ -17,6 +17,7 @@ installWorkspaceUi();
 
 window.Alpine = Alpine;
 Alpine.data('ipcrReview', ipcrReview);
+Alpine.data('planReview', planReview);
 Alpine.data('aiChat', aiChat);
 
 Alpine.data('searchableSelect', (options, initialValue = '') => ({

@@ -8,18 +8,18 @@
     $managesPlanning = $user->hasAnyRole(['Administrator', 'Planning Officer']);
     $planLevels = $managesPlanning ? collect(['opcr', 'dpcr', 'upcr', 'ipcr']) : collect([$user->organizationalReportType(), 'ipcr'])->filter();
     $creationCycles = $openPlanningCycles->reject(fn ($cycle) => $cycle->pcr_creation_closes_at?->isPast());
-    $canCreate = $creationCycles->isNotEmpty() && $planOffices->isNotEmpty();
+    $canCreate = ! $faculty && $creationCycles->isNotEmpty() && $planOffices->isNotEmpty();
     $canPropose = $openPlanningCycles->isNotEmpty() && $user->office?->is_active && $user->office->hierarchy_verified_at;
-    $plansToReview = $plans->filter(fn ($plan) => $plan->reviewer_id === $user->id && $plan->state === 'submitted' && $plan->cycle->isOpen());
+    $plansToReview = $plans->filter(fn ($plan) => $plan->state === 'submitted' && $plan->commitmentSigner() === $user->id && $plan->cycle->isOpen());
     $hasReviews = $plansToReview->isNotEmpty() || $reviewProposals->isNotEmpty();
     $activationCycles = $managesPlanning ? $cycles->where('planning_enabled', false)->where('status', 'open') : collect();
     $hasSetup = $dutiesPeople->isNotEmpty() || $setupOffices->isNotEmpty() || $activationCycles->isNotEmpty() || $user->hasRole('Administrator');
 @endphp
 <nav class="spms-section-nav" aria-label="Planning sections">
-    @if($user->usesMyReports() || $assignedOfficeTargets->total())
+    @if($assignedOfficeTargets->total())
         <a href="#assigned-targets" aria-current="location">My Targets</a>
     @endif
-    <a href="#plans" @if(!$user->usesMyReports() && !$assignedOfficeTargets->total()) aria-current="location" @endif>My commitments</a>
+    <a href="#plans" @if(!$assignedOfficeTargets->total()) aria-current="location" @endif>My commitments</a>
     @if($managesPlanning)<a href="#target-entry">Prepare targets</a>@endif
     @if($canCreate)<a href="#new-plan">{{ $managesPlanning ? 'Create OPCR or other plan' : 'Create a plan' }}</a>@endif
     @if($canPropose)<a href="#proposals">Propose a target</a>@endif
@@ -30,9 +30,9 @@
 @if($managesPlanning)
     @include('planning.target-entry')
 @endif
-@if($user->usesMyReports() || $assignedOfficeTargets->total())
+@if($assignedOfficeTargets->total())
 <section id="assigned-targets" class="planning-card">
-    <h2>My Targets</h2>
+    <h2>Separate office assignments</h2>
     <p class="text-sm text-slate-500">Open an assigned target to view its details, submit evidence, or check progress.</p>
     <x-assigned-office-target-list :office-targets="$assignedOfficeTargets" show-period />
 </section>
@@ -93,7 +93,7 @@
 <h2 class="text-lg font-semibold">{{ $sectionId === 'reviews' ? 'Targets to review' : 'My proposals' }}</h2>
 @if($sectionId === 'reviews')
     @foreach($plansToReview as $plan)
-        <p class="planning-card"><a class="font-semibold text-blue-800 underline" href="{{ route('planning.show', $plan) }}">Review {{ $plan->level_label }} · {{ $plan->employee?->name ?? $plan->office->name }} · {{ $plan->cycle->label }}</a></p>
+        <p class="planning-card"><a class="font-semibold text-blue-800 underline" href="{{ route('planning.show', $plan) }}">{{ $plan->scorecard?->reviewed_at ? 'Approve' : 'Review' }} {{ $plan->level_label }} · {{ $plan->employee?->name ?? $plan->office->name }} · {{ $plan->cycle->label }}</a></p>
     @endforeach
 @endif
 @foreach($proposals as $proposal)<section class="planning-card"><h2>Proposal #{{ $proposal->id }} · {{ $proposal->proposal['target'] }}</h2><p><x-planning-status :state="$proposal->state" /> <span class="ml-2 text-sm text-slate-500">{{ $proposal->office->name }}</span></p><p class="mt-2 text-sm text-slate-600">Current review office: {{ $proposal->reviewOffice->name }} · {{ $proposal->cycle->label }}</p><p>{{ $proposal->review_notes }}</p>

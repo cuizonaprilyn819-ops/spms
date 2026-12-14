@@ -311,4 +311,65 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertSame(0, CommitmentPlan::count());
         $this->assertSame(0, PerformanceTarget::count());
     }
+
+    public function test_scoped_eligibility_and_parent_edits(): void
+    {
+        $root = $this->root();
+        $this->actingAs($this->campus->head)->post(route('planning.scope-store', $root), $this->data())->assertSessionHasNoErrors();
+        $draft = TargetScopeDraft::sole();
+        $this->post(route('planning.scope-confirm', $draft), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->post(route('planning.transition', [$root, 'submit']))->assertSessionHasNoErrors();
+        $line = $root->targets()->sole();
+        $dp = $this->engine->createPlan($this->department->head, $this->cycle, $this->department, 'dpcr', $root, null);
+        $this->assertTrue($this->engine->eligible($line, $dp));
+        $this->assertSame(1, $this->department->head->notifications()->count());
+        $this->actingAs($this->campus->head)->post(route('planning.eligibility', $line), ['office_id' => $this->department->id, 'reason' => 'Confirmed'])->assertSessionHasNoErrors();
+        $this->assertSame(1, $this->department->head->notifications()->count());
+        $this->actingAs($this->department->head)->post(route('planning.target', $dp), ['parent_target_id' => $line->id, 'quantity' => 2, 'weight' => 10, 'override_reason' => 'Schedule'])->assertSessionHasNoErrors();
+        $dline = $dp->targets()->sole();
+        $this->post(route('planning.eligibility', $dline), ['office_id' => $this->unit->id, 'reason' => 'Teaching unit'])->assertSessionHasNoErrors();
+        $up = $this->engine->createPlan($this->unit->head, $this->cycle, $this->unit, 'upcr', $dp, null);
+        $this->assertTrue($this->engine->eligible($dline, $up));
+        $this->actingAs($this->unit->head)->post(route('planning.target', $up), ['parent_target_id' => $dline->id, 'quantity' => 2, 'weight' => 10, 'override_reason' => 'Schedule'])->assertSessionHasNoErrors();
+        $this->actingAs($this->department->head)->post(route('planning.target-update', $dline), ['source_target_id' => $line->id, 'quantity' => 2, 'weight' => 12, 'override_reason' => 'Only weight change'])->assertSessionHasNoErrors();
+        $this->assertTrue($this->engine->eligible($dline->fresh(), $up));
+        $this->assertFalse($up->targets()->sole()->needs_reconciliation, $up->events()->first()->data['reason'] ?? 'Unexpected reconciliation');
+        $this->actingAs($this->unit->head)->post(route('planning.transition', [$up, 'submit']))->assertSessionHasNoErrors();
+    }
+
+    public function test_returned_root_change(): void
+    {
+        $root = $this->root();
+        $line = $this->engine->addTarget($root, $this->campus->head, app(GuidedTargetPlanning::class)->normalize($root, $this->data()));
+        $this->engine->submit($root, $this->campus->head);
+        $dp = $this->engine->createPlan($this->department->head, $this->cycle, $this->department, 'dpcr', $root, null);
+        $this->engine->addTarget($dp, $this->department->head, ['target' => 'Teaching', 'quantity' => 2, 'weight' => 10], $line);
+        $this->approve($dp);
+        $this->assertSame('endorsed', $dp->fresh()->state);
+        $this->actingAs($this->admin)->post(route('planning.transition', [$root, 'return']), ['reason' => 'Bring forward the deadline'])->assertSessionHasNoErrors();
+        $this->actingAs($this->campus->head)->post(route('planning.target-update', $line), ['deadline' => '2027-05-01', 'standards' => 'NEW TERMS'] + $this->data())->assertSessionHasNoErrors();
+        $this->approve($root->fresh());
+        $this->assertSame('approved', $root->fresh()->state);
+        $this->assertSame('draft', $dp->fresh()->state);
+        $this->assertTrue($dp->targets()->sole()->needs_reconciliation);
+        $this->actingAs($this->department->head)->post(route('planning.transition', [$dp, 'submit']))->assertSessionHasErrors('planning');
+    }
+
+    public function test_changed_rate_with_checks_on(): void
+    {
+        config(['spms.target_assistance.enabled' => true, 'spms.ai.enabled' => false]);
+        $root = $this->root();
+        $data = ['measurement' => 'rate', 'quantity' => 75, 'target' => 'Completion rate', 'success_indicator' => '75 percent of classes completed', 'unit' => '%', 'standards' => 'Completed classes'] + $this->data();
+        $line = $this->engine->addTarget($root, $this->campus->head, app(GuidedTargetPlanning::class)->normalize($root, $data));
+        $dp = $this->engine->createPlan($this->department->head, $this->cycle, $this->department, 'dpcr', $root, null);
+        $this->actingAs($this->department->head)->post(route('planning.target', $dp), ['parent_target_id' => $line->id, 'quantity' => 75, 'weight' => 10, 'override_reason' => 'Original standard'])->assertSessionHasNoErrors();
+        $this->actingAs($this->campus->head)->post(route('planning.target-update', $line), ['quantity' => 95, 'success_indicator' => '95 percent of classes completed', 'standards' => 'Documented classes with attendance sheets'] + $data)->assertSessionHasNoErrors();
+        $this->assertTrue($dp->targets()->sole()->needs_reconciliation);
+        $this->actingAs($this->department->head)->post(route('planning.transition', [$dp, 'submit']))->assertSessionHasErrors('planning');
+        $child = $dp->targets()->sole();
+        $this->post(route('planning.target-update', $child), ['source_target_id' => $line->id, 'quantity' => 75, 'weight' => 10, 'override_reason' => 'Update standard'])->assertSessionHasNoErrors();
+        $this->assertEquals(95,$child->fresh()->quantity);
+        $this->assertSame('Documented classes with attendance sheets',$child->fresh()->standards);
+        $this->post(route('planning.transition',[$dp, 'submit']))->assertSessionHasNoErrors();
+    }
 }

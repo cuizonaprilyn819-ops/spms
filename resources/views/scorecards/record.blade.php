@@ -29,7 +29,9 @@
             </td>
             <td class="py-3 pr-2">{{ $row['accountable'] ?? '-' }}<br>{{ isset($row['budget']) ? number_format($row['budget'],2) : '-' }}</td>
             <td class="py-3 pr-2">Reported {{ $line['reported'] ?? '-' }}<br>Validated {{ $line['validated'] ?? '-' }}<br>{{ $line['pending'] }} pending
-                @foreach($line['outputs'] as $output)<br>{{ $output['reference'] }} ({{ $output['mode'] }} {{ isset($output['denominator']) ? $output['numerator'].'/'.$output['denominator'] : $output['quantity'] }}) &middot; {{ $output['details'] }} ({{ $output['validated_at'] ? 'validated' : 'pending' }})@endforeach
+                @foreach($line['outputs'] as $output)<br>{{ $output['reference'] }} ({{ $output['mode'] }} {{ isset($output['denominator']) ? $output['numerator'].'/'.$output['denominator'] : $output['quantity'] }}) &middot; {{ $output['details'] }} ({{ $output['validated_at'] ? 'validated' : 'pending' }})
+                    @if($line['contributor'] ?? false)<br>Contribution · {{ $output['contribution'] ?? 'Not recorded' }}@endif
+                @endforeach
             </td>
             @foreach(['q','e','t','average'] as $metric)<td class="p-2">{{ $line[$metric] ?? '-' }}</td>@endforeach
             <td class="py-3">{{ ($line['status'] ?? '')==='na' ? 'N/A' : '' }} {{ $line['remarks'] ?? '' }}</td>

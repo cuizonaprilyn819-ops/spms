@@ -34,6 +34,28 @@ class CommitmentPlan extends Model
         return $this->hasOne(PcrScorecard::class)->where('revision', $this->matchingRevision('pcr_scorecards'));
     }
 
+    public function agreementToken(): string
+    {
+        $snapshot = [
+            $this->id, $this->revision, $this->employee_id, $this->reviewer_id,
+            $this->targets->sortBy('id')->map->getAttributes()->values()->all(),
+            $this->scorecard?->only(['layout', 'commitment_approver_id', 'assessor_id', 'reviewer_id', 'approver_id']),
+            $this->events()->where('action', 'Returned for correction')->value('id'),
+        ];
+
+        return hash_hmac('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR), config('app.key'));
+    }
+
+    public function latestCorrection(): ?PlanningEvent
+    {
+        if ($this->state !== 'draft') {
+            return null;
+        }
+        $decision = $this->events()->whereIn('action', ['Returned for correction', 'Commitments submitted'])->first();
+
+        return $decision?->action === 'Returned for correction' ? $decision : null;
+    }
+
     public function commitmentSigner(): int
     {
         return $this->scorecard?->reviewed_at ? $this->scorecard->commitment_approver_id : $this->reviewer_id;

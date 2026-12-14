@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import ipcrReview from '../../resources/js/ipcr-review.js';
+import ipcrReview, { planReview } from '../../resources/js/ipcr-review.js';
 
 function review(t, fields) {
     const fetch = globalThis.fetch;
@@ -50,4 +50,35 @@ test('AI failure leaves the saved draft editable', async t => {
     await state.suggest();
     assert.match(state.message, /unavailable/);
     assert.equal(state.busy, false);
+});
+
+test('any unsaved commitment blocks agreement and resets a checked confirmation', () => {
+    const state = planReview(false);
+    const confirm = { checked: true };
+    state.$root = { querySelector: () => confirm };
+    const field = { value: 'proposed', defaultValue: 'saved' };
+    const editor = { elements: [field], closest: () => null, scrollIntoView() {}, querySelector: () => null };
+    const event = { target: { closest: () => editor } };
+    state.track(event);
+    assert.equal(confirm.checked, false);
+    assert.equal(state.dirty, true);
+    let blocked = false;
+    state.guard({ target: {}, preventDefault: () => { blocked = true; } });
+    assert.equal(blocked, true);
+    state.guard({ target: editor, preventDefault: () => assert.fail('Save must be available') });
+    field.value = field.defaultValue;
+    state.track(event);
+    assert.equal(state.dirty, false);
+});
+
+test('an unsaved shared-role selection blocks confirmation until reset', () => {
+    const state = planReview(false);
+    state.$root = { querySelector: () => null };
+    const role = { tagName: 'SELECT', selectedIndex: 0, options: [{}, { defaultSelected: true }] };
+    const form = { elements: [role], reset() { role.selectedIndex = 1; } };
+    const event = { target: { form, closest: () => form } };
+    state.track(event);
+    assert.equal(state.dirty, true);
+    state.resetEditor(event);
+    assert.equal(state.dirty, false);
 });

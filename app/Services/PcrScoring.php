@@ -53,6 +53,7 @@ class PcrScoring
             $s = app(CommitmentPlanning::class)->summary($target);
             $outputs = $s['outputs']->sortBy('id');
             $lines[$target->id] = [
+                ...($target->contributes_only ? ['contributor' => true] : []),
                 'title' => $target->target, 'indicator' => $target->success_indicator,
                 'measure' => $target->measurement, 'target' => $target->quantity, 'unit' => $target->unit,
                 'deadline' => $target->deadline->toDateString(), 'standards' => $target->standards,
@@ -62,6 +63,7 @@ class PcrScoring
                 'extra' => $s['extra'], 'unallocated' => $s['unallocated'],
                 'pending' => $outputs->whereNull('validated_at')->count(),
                 'outputs' => $outputs->map(fn ($out) => [
+                    ...($target->contributes_only ? ['contribution' => $s['contributions']->get($out->id)] : []),
                     'id' => $out->id, 'reference' => $out->reference, 'details' => $out->details,
                     'quantity' => $out->quantity, 'numerator' => $out->numerator, 'denominator' => $out->denominator,
                     'validated_by' => $out->validated_by, 'mode' => $out->submission_mode, 'target' => $out->performance_target_id,
@@ -134,6 +136,11 @@ class PcrScoring
                 if (! isset($r[$key]) || ! is_numeric($r[$key]) || $r[$key] < 1 || $r[$key] > 5) {
                     $this->fail("Enter Q, E and T from 1 to 5 for #$id or explain N/A.");
                 }
+            }
+            if (($line['contributor'] ?? false) && ! collect($line['outputs'])->contains(
+                fn ($out) => filled($out['contribution'] ?? null) && filled($out['validated_at'] ?? null)
+            )) {
+                $this->fail("Record the contribution for #$id against validated owner evidence before rating it.");
             }
             if (! $line['outputs']) {
                 $this->fail("Attach and validate evidence for #$id, including evidence of non-completion.");

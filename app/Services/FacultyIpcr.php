@@ -38,9 +38,17 @@ class FacultyIpcr
         $result = compact('cycle', 'existing') + ['lines' => [], 'blocked' => [], 'message' => null];
         $stop = fn ($message) => ['message' => $message] + $result;
 
+        if ($existing && $existing->state !== 'approved' && ($issues = $this->planning->issues($existing))) {
+            return $stop('Target #'.array_key_first($issues).' · '.reset($issues));
+        }
         if ($existing && ($existing->office_id !== $person->office_id || $existing->state !== 'draft' || $existing->agreed_at || $existing->scorecard
             || $existing->revision !== 1 || $existing->prepared_by !== $person->id || $existing->report?->status !== 'draft')) {
-            return $stop('Your IPCR already exists. Open it to continue the current review or amendment.');
+            return $stop(match ($existing->state) {
+                'submitted' => 'Submitted for commitment review.',
+                'endorsed' => 'Endorsed. Waiting for parent approval.',
+                'approved' => 'Commitments approved. Open your IPCR to review progress.',
+                default => $existing->agreed_at ? 'Agreement recorded. Review your saved commitments before submitting.' : 'Continue your current IPCR.',
+            });
         }
         if (! $cycle->isOpen() || ! $cycle->planning_enabled || $cycle->pcr_creation_closes_at?->isPast()) {
             return $stop('IPCR creation is closed for this period.');
@@ -95,7 +103,7 @@ class FacultyIpcr
             $result['lines'][$line->id] = ['source' => $line] + $share;
         }
         if (! $result['lines']) {
-            $result['message'] = $existing ? 'Your draft already includes all available targets.'
+            $result['message'] = $existing ? 'Your eligible targets are in the draft. Review your commitments.'
                 : 'No targets are ready. Ask your unit head to confirm your UPCR eligibility and allocation.';
         }
         $result['token'] = hash_hmac('sha256', json_encode([

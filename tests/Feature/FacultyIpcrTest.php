@@ -191,7 +191,8 @@ class FacultyIpcrTest extends TestCase
         Http::fake(['api.openai.com/*' => Http::response(['status' => 'completed', 'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => $text]]]]])]);
         $this->postJson($url, compact('signature'))->assertOk()->assertExactJson(['actions' => [$line->id => 'Guide laboratory classes']]);
         Http::assertSent(fn ($r) => $r['model'] === 'gpt-5.2' && str_contains($r['input'], 'Teach laboratory') && ! str_contains($r['input'], $other->target) && ! str_contains($r['input'], $this->employee->email));
-        $this->assertSame($source->success_indicator, $line->fresh()->success_indicator);
+        $this->assertSame($source->success_indicator, $line->fresh()->allocation_basis['upcr_indicator']);
+        $this->assertSame('4 classes by Jun 15, 2027. Attendance recorded', $line->fresh()->success_indicator);
         $this->post($save, ['signature' => $signature, 'actions' => [$line->id => 'Teach 99 classes']])->assertSessionHasErrors();
         $payload = ['signature' => $signature, 'actions' => [$line->id => 'Teach laboratory classes']];
         $this->post($save, $payload)->assertSessionHasNoErrors();
@@ -201,5 +202,110 @@ class FacultyIpcrTest extends TestCase
         $this->post(route('planning.transition', [$draft, 'submit']))->assertSessionHasNoErrors();
         $this->assertSame('submitted', $draft->fresh()->state);
         $this->post($save, $payload)->assertSessionHasErrors('ipcr');
+    }
+
+    public function test_weight_edit_preserves_personal_action_and_requires_new_agreement(): void
+    {
+        $source = $this->source();
+        $this->generate()->assertSessionHasNoErrors();
+        $plan = $this->draft();
+        $line = $plan->targets()->sole();
+        $review = app(IpcrIndicatorReview::class);
+        $signature = $review->preview($this->employee, $plan)['signature'];
+        $this->post(route('planning.ipcr-review', $plan), ['signature' => $signature, 'actions' => [$line->id => 'Guide mapping exercises']])->assertSessionHasNoErrors();
+        $token = $plan->fresh()->agreementToken();
+        $this->post(route('planning.target-update', $line), ['source_target_id' => $source->id, 'weight' => 15, 'quantity' => 4, 'override_reason' => 'Update weight only'])->assertSessionHasNoErrors();
+        $line->refresh();
+        $this->assertSame('Guide mapping exercises', $line->allocation_basis['personal_action']);
+        $this->assertStringStartsWith('Guide mapping exercises — 4 classes', $line->success_indicator);
+        $url = route('planning.transition', [$plan, 'agree']);
+        $this->post($url, ['confirmed' => 1, 'agreement_token' => $token])->assertSessionHasErrors('agreement');
+        $this->assertNull($plan->fresh()->agreed_at);
+        $this->post($url, ['confirmed' => 1, 'agreement_token' => $plan->fresh()->agreementToken()])->assertSessionHasNoErrors();
+        $this->assertNotNull($plan->fresh()->agreed_at);
+    }
+
+    public function test_personal_quota_and_returned_plan_have_one_clear_next_action(): void
+    {
+        $source = $this->source();
+        $source->update(['success_indicator' => 'Conduct 10 laboratory classes by June']);
+        $this->generate()->assertSessionHasNoErrors();
+        $plan = $this->draft();
+        $line = $plan->targets()->sole();
+        $this->assertSame('4 classes by Jun 15, 2027. Attendance recorded', $line->success_indicator);
+        $this->assertSame($source->success_indicator, $line->allocation_basis['upcr_indicator']);
+        $this->get(route('planning.index'))->assertOk()->assertSee('Resume my IPCR')->assertDontSee('No office targets assigned yet')->assertDontSee('No parent');
+        $this->post(route('planning.transition', [$plan, 'submit']))->assertSessionHasNoErrors();
+        $before = $this->employee->notifications()->count();
+        $this->actingAs($plan->reviewer)->post(route('planning.transition', [$plan, 'return']), ['reason' => 'Correct the teaching schedule'])->assertSessionHasNoErrors();
+        $this->assertSame($before + 1, $this->employee->notifications()->count());
+        $this->actingAs($this->employee)->get(route('planning.show', $plan))->assertOk()
+            ->assertSeeInOrder(['Returned for correction', 'Correct the teaching schedule', 'Review my success indicators', 'Resubmit commitments for review']);
+        $this->get(route('planning.index'))->assertOk()->assertSee('Correct my IPCR');
+        $this->post(route('planning.transition', [$plan, 'submit']))->assertSessionHasNoErrors();
+        $this->assertNull($plan->fresh()->latestCorrection());
+    }
+
+    public function test_current_capacity_and_changes_to_the_parent_are_checked_before_submission(): void
+    {
+        $source = $this->source();
+        $this->generate()->assertSessionHasNoErrors();
+        $plan = $this->draft();
+        $this->actingAs($this->plans['upcr']->office->head)->post(route('planning.driver', $source), [
+            'office_id' => $plan->office_id, 'employee_id' => $this->employee->id, 'name' => 'Teaching load', 'value' => 4, 'capacity' => 2, 'source' => 'New schedule', 'valid_until' => today()->addYear()->toDateString(),
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($this->employee)->get(route('planning.index'))->assertSee('exceeds recorded capacity of 2');
+        $this->post(route('planning.transition', [$plan, 'submit']))->assertSessionHasErrors('planning');
+        $this->actingAs($this->plans['upcr']->office->head)->post(route('planning.target-update', $source), [
+            'source_target_id' => $source->parent_target_id, 'quantity' => 9, 'weight' => 20, 'override_reason' => 'Reallocate one class',
+        ])->assertSessionHasNoErrors();
+        $line = $plan->targets()->sole();
+        $this->assertTrue($line->needs_reconciliation);
+        $this->actingAs($this->employee)->get(route('planning.show', $plan))->assertOk()->assertSee('Current source');
+        $this->post(route('planning.target-update', $line), ['source_target_id' => $source->id, 'quantity' => 2, 'weight' => 20, 'override_reason' => 'Confirmed capacity'])->assertSessionHasNoErrors();
+        $this->assertFalse($line->fresh()->needs_reconciliation);
+        $this->post(route('planning.transition', [$plan, 'submit']))->assertSessionHasNoErrors();
+    }
+
+    public function test_second_owner_can_switch_to_contributor_after_return(): void
+    {
+        $source = $this->source('shared', false);
+        DB::table('target_eligibilities')->insert(['performance_target_id' => $source->id, 'office_id' => $this->other->office_id, 'employee_id' => $this->other->id, 'reason' => 'Same team', 'confirmed_by' => $this->plans['upcr']->prepared_by]);
+        foreach ($this->plans as $parent) {
+            $this->engine->submit($parent, $parent->office->head);
+            $this->engine->approve($parent->fresh(), $parent->reviewer, ['pmt_reviewer' => 'Test PMT', 'university_approver' => 'Test approver', 'approved_on' => '2026-11-01', 'evidence' => 'test-only.pdf']);
+        }
+        foreach ([$this->employee, $this->other] as $person) {
+            $info = app(FacultyIpcr::class)->choices($person)[0];
+            $this->actingAs($person)->post(route('planning.generate-ipcr', $this->cycle), ['token' => $info['token'], 'shared' => [$source->id => 'owner']])->assertSessionHasNoErrors();
+            $p = CommitmentPlan::where('employee_id', $person->id)->sole();
+            $this->post(route('planning.transition', [$p, 'agree']), ['confirmed' => 1, 'agreement_token' => $p->fresh()->agreementToken()])->assertSessionHasNoErrors();
+            $this->post(route('planning.transition', [$p, 'submit']))->assertSessionHasNoErrors();
+        }
+        $first = $this->draft();
+        $this->actingAs($first->reviewer)->post(route('planning.transition', [$first, 'approve']))->assertSessionHasNoErrors();
+        $this->post(route('planning.transition', [$p, 'approve']))->assertSessionHasErrors();
+        $this->post(route('planning.transition', [$p, 'return']), ['reason' => 'Switch to contributor'])->assertSessionHasNoErrors();
+        $this->actingAs($this->other)->get(route('planning.show', $p))->assertOk()->assertSee('name="shared_role"', false);
+        $line = $p->targets()->sole();
+        $this->post(route('planning.target-update', $line), ['source_target_id' => $source->id, 'weight' => 20, 'quantity' => 1, 'shared_role' => 'contributor', 'override_reason' => 'Owner confirmed'])->assertSessionHasNoErrors();
+        $this->assertTrue($line->fresh()->contributes_only);
+        $this->assertEquals(0, $line->fresh()->quantity);
+        $this->post(route('planning.transition',[$p, 'submit']))->assertSessionHasNoErrors();
+        $this->assertSame('submitted',$p->fresh()->state);
+    }
+
+    public function test_manual_and_generated_shares_use_the_same_personal_measure(): void
+    {
+        $source = $this->source();
+        $source->update(['success_indicator' => 'Conduct 10 laboratory classes']);
+        $plan = $this->engine->createPlan($this->employee, $this->cycle, $this->employee->office, 'ipcr', $this->plans['upcr'], $this->employee);
+        $this->post(route('planning.target', $plan), [
+            'parent_target_id' => $source->id, 'quantity' => 4, 'weight' => 15, 'override_reason' => 'Four scheduled sessions',
+        ])->assertSessionHasNoErrors();
+        $line = $plan->targets()->sole();
+        $this->assertSame('4 classes by Jun 15, 2027. Attendance recorded', $line->success_indicator);
+        $this->assertSame($source->success_indicator, $line->allocation_basis['upcr_indicator']);
+        $this->post(route('planning.transition', [$plan, 'submit']))->assertSessionHasNoErrors();
     }
 }

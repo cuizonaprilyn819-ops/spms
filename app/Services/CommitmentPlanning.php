@@ -169,6 +169,9 @@ class CommitmentPlanning
                 if ($parent->commitment_plan_id !== $plan->parent_id || $parent->plan_revision !== $plan->parent->revision) {
                     $this->fail('Select a target from the current parent revision.');
                 }
+                if ($parent->needs_reconciliation) {
+                    $this->fail('The parent head must reconcile the target first.');
+                }
                 if (! $this->eligible($parent, $plan)) {
                     $this->fail('The parent head must confirm this target’s relevance to the office or employee first.');
                 }
@@ -206,6 +209,9 @@ class CommitmentPlanning
                 $data['quantity'] = 1;
             }
             $plan->cycle->validateSchedule($data);
+            if ($parent && $plan->level === 'ipcr') {
+                $data = IpcrIndicatorReview::personalize($data, $parent);
+            }
             $target = $plan->report->performanceTargets()->create([...$data, 'commitment_plan_id' => $plan->id, 'plan_revision' => $plan->revision, 'created_by' => $actor->id, 'weight' => $data['weight'] ?? 0]);
             if (! $parent) {
                 $target->update(['root_target_id' => $target->id]);
@@ -218,15 +224,23 @@ class CommitmentPlanning
         });
     }
 
-    public function eligible(PerformanceTarget $source, CommitmentPlan $destination): bool
+    public function withinScope(PerformanceTarget $source, Office $office): bool
     {
         if ($source->scope_metadata) {
             $recipients = Office::whereIn('id', $source->scope_metadata['recipient_ids'])->get();
-            $branch = $this->organization->ancestors($destination->office);
-            $relevant = $recipients->contains(fn ($o) => in_array($destination->office_id, $this->organization->ancestors($o), true) || in_array($o->id, $branch, true));
+            $branch = $this->organization->ancestors($office);
+            $relevant = $recipients->contains(fn ($o) => in_array($office->id, $this->organization->ancestors($o), true) || in_array($o->id, $branch, true));
             if (! $relevant) {
                 return false;
             }
+        }
+        return true;
+    }
+
+    public function eligible(PerformanceTarget $source, CommitmentPlan $destination): bool
+    {
+        if (! $this->withinScope($source, $destination->office)) {
+            return false;
         }
         $q = DB::table('target_eligibilities')->where('performance_target_id', $source->id)->where('office_id', $destination->office_id);
 
@@ -248,9 +262,22 @@ class CommitmentPlanning
             ->get()->filter(fn ($t) => $t->plan_revision === $t->plan->approved_revision)->sum('quantity');
     }
 
+    public function recipients(PerformanceTarget $line): \Illuminate\Support\Collection
+    {
+        $rows = DB::table('target_eligibilities')->where('performance_target_id', $line->id)->get();
+        if (! $line->scope_metadata || $rows->isEmpty()) {
+            return $rows;
+        }
+        $offices = Office::whereIn('id', $rows->pluck('office_id'))->get()->keyBy('id');
+
+        return $rows->filter(fn ($row) => isset($offices[$row->office_id]) && $this->withinScope($line, $offices[$row->office_id]));
+    }
+
     public function suggestion(PerformanceTarget $parent): array
     {
-        $rows = DB::table('planning_drivers')->where('performance_target_id', $parent->id)->get();
+        $eligible = $this->recipients($parent);
+        $rows = DB::table('planning_drivers')->where('performance_target_id', $parent->id)->get()
+            ->filter(fn ($row) => $eligible->contains(fn ($e) => $e->office_id === $row->office_id && $e->employee_id === $row->employee_id));
         $drivers = [];
         foreach ($rows as $d) {
             $drivers[$d->id] = ['value' => (float) $d->value, 'capacity' => $d->capacity === null ? null : (float) $d->capacity, 'office_id' => $d->office_id, 'employee_id' => $d->employee_id, 'name' => $d->name, 'source' => $d->source, 'valid_until' => $d->valid_until];
@@ -258,7 +285,6 @@ class CommitmentPlanning
         if ($parent->measurement !== 'count') {
             return ['drivers' => $drivers, 'shares' => [], 'unallocated' => null];
         }
-        $eligible = DB::table('target_eligibilities')->where('performance_target_id', $parent->id)->get();
         $missing = $eligible->contains(fn ($e) => ! $rows->contains(fn ($r) => $r->office_id === $e->office_id && $r->employee_id === $e->employee_id && $r->valid_until >= today()->toDateString()));
         if ($missing || $rows->contains(fn ($r) => $r->valid_until < today()->toDateString())) {
             return ['drivers' => $drivers, 'shares' => [], 'unallocated' => $parent->quantity, 'requires_manual' => 'Record current inputs for every eligible recipient, or enter quantities manually.'];
@@ -288,21 +314,75 @@ class CommitmentPlanning
         });
     }
 
-    private function checkGeneratedSources(CommitmentPlan $plan): void
+    /** Keyed by current target ID so each message can link to the right editor. */
+    public function issues(CommitmentPlan $plan): array
     {
-        if ($plan->level !== 'ipcr') {
-            return;
-        }
+        $issues = [];
         foreach ($plan->targets as $line) {
-            if (empty($line->allocation_basis['generated'])) {
+            if ($line->needs_reconciliation) {
+                $issues[$line->id] = 'The parent changed. Review the current source and reconcile this target.';
+                continue;
+            }
+            if (! $plan->parent_id || $line->isIndependentDuty($plan)) {
                 continue;
             }
             $source = $line->parentTarget;
-            if (! $source || $source->needs_reconciliation || $source->plan_revision !== $plan->parent?->revision
-                || FacultyIpcr::sourceSignature($source) !== ($line->allocation_basis['source_signature'] ?? null)
-                || ! $this->eligible($source, $plan)) {
-                $this->fail('Your UPCR target or eligibility changed. Reconcile the linked target before continuing.');
+            if (! $source || $source->needs_reconciliation || $source->commitment_plan_id !== $plan->parent_id
+                || $source->plan_revision !== $plan->parent->revision || $line->source_revision !== $plan->parent->revision
+                || $source->root_target_id !== $line->root_target_id || ! $this->eligible($source, $plan)) {
+                $issues[$line->id] = 'The source or eligibility changed. Ask the parent head to confirm eligibility and reconcile this target.';
+                continue;
             }
+            $differences = [];
+            foreach (['measurement', 'unit', 'whole_numbers', 'standards', 'source_evidence'] as $key) {
+                if ($line->$key !== $source->$key) {
+                    $differences[] = str_replace('_', ' ', $key);
+                }
+            }
+            if ($line->deadline?->toDateString() !== $source->deadline?->toDateString()) {
+                $differences[] = 'deadline';
+            }
+            if ($source->measurement === 'rate' && (float) $line->quantity !== (float) $source->quantity) {
+                $differences[] = 'rate';
+            }
+            if (isset($line->allocation_basis['source_signature'])) {
+                if (FacultyIpcr::sourceSignature($source) !== ($line->allocation_basis['source_signature'] ?? null)) {
+                    $differences[] = 'UPCR terms';
+                }
+            } elseif ($line->success_indicator !== $source->success_indicator) {
+                $differences[] = 'indicator';
+            }
+            if ($differences) {
+                $issues[$line->id] = 'Reconcile changed '.implode(', ', $differences).' with source #'.$source->id.'.';
+                continue;
+            }
+            $partialCount = $source->measurement === 'count' && (float) $line->quantity !== (float) $source->quantity;
+            if ($plan->level === 'ipcr' && ($partialCount || filled($line->allocation_basis['personal_action'] ?? null))
+                && $line->success_indicator !== IpcrIndicatorReview::indicator($line, $line->allocation_basis['personal_action'] ?? null)) {
+                $issues[$line->id] = 'Review and save your personal measure before confirming. The saved wording still uses the unit indicator.';
+                continue;
+            }
+            if ($source->measurement === 'count') {
+                $capacity = DB::table('planning_drivers')->where('performance_target_id', $source->id)
+                    ->where('office_id', $plan->office_id)->where('employee_id', $plan->employee_id)
+                    ->whereDate('valid_until', '>=', today())->value('capacity');
+                if ($capacity !== null && (float) $line->quantity > (float) $capacity) {
+                    $issues[$line->id] = 'Your share of '.(float) $line->quantity.' exceeds recorded capacity of '.(float) $capacity.'. Revise it or ask the parent head to update capacity.';
+                }
+            }
+            if ($source->measurement === 'shared' && ! $line->contributes_only
+                && ($source->contributes_only || $this->reviewedShares($source, $plan->id) > 0)) {
+                $issues[$line->id] = 'Another owner is responsible. Change your role to contributor before submitting.';
+            }
+        }
+
+        return $issues;
+    }
+
+    public function requireReady(CommitmentPlan $plan): void
+    {
+        if ($issues = $this->issues($plan)) {
+            $this->fail('Target #'.array_key_first($issues).' · '.reset($issues));
         }
     }
 
@@ -316,7 +396,7 @@ class CommitmentPlanning
             if (! $plan->targets()->exists() || $plan->targets()->where('needs_reconciliation', true)->exists()) {
                 $this->fail('Add and reconcile the plan’s target lines before submitting.');
             }
-            $this->checkGeneratedSources($plan);
+            $this->requireReady($plan);
             if ($card = $plan->scorecard) {
                 app(PcrScoring::class)->checkLayout($card->layout, $plan->targets()->get());
             }
@@ -324,6 +404,9 @@ class CommitmentPlanning
             app(PcrCompliance::class)->recordSubmission($plan->report, 'commitment');
             $this->event($plan, $actor, 'Commitments submitted');
             $plan->reviewer->notify(new PlanningNotification($plan, 'Commitments are ready for your review.'));
+            foreach ($plan->targets as $target) {
+                app(CommitmentCascade::class)->handoff($target, $actor);
+            }
             if (config('spms.target_assistance.enabled')) {
                 DB::afterCommit(fn () => app(TargetConflictReview::class)->scan($plan->fresh(), $actor, true, true));
             }
@@ -346,7 +429,13 @@ class CommitmentPlanning
             if ($plan->level === 'ipcr' && ! $plan->agreed_at) {
                 $this->fail('The employee must record agreement before commitment approval.');
             }
-            $this->checkGeneratedSources($plan);
+            $this->requireReady($plan);
+            if ($plan->level === 'ipcr') {
+                $agreed = $plan->events()->where('action', 'Employee agreed')->first()?->data['agreement_token'] ?? null;
+                if ($agreed && ! hash_equals($agreed, $plan->agreementToken())) {
+                    $this->fail('The saved commitments changed. Return the IPCR for fresh employee agreement.');
+                }
+            }
             // Recheck the original reviewer's dispositions even when a second signer approves.
             app(TargetConflictReview::class)->assertApproval($plan, $plan->reviewer);
             if (($card = $plan->scorecard) && $card->commitment_approver_id && !$card->reviewed_at) {
@@ -454,15 +543,9 @@ class CommitmentPlanning
             while ($frontier) {
                 $children = CommitmentPlan::whereIn('parent_id', $frontier)->get();
                 foreach ($children as $child) {
-                    $child->targets()->whereNotNull('parent_target_id')->update(['needs_reconciliation' => true]);
-                    if ($child->state === 'endorsed') {
-                        $child->update(['state' => 'draft', 'agreed_at' => null]);
-                        if ($childCard = $child->scorecard) {
-                            $childCard->reviewed_at = null;
-                            $childCard->record($actor, 'Parent amendment requires fresh review', $reason);
-                        }
+                    foreach ($child->targets()->whereNotNull('parent_target_id')->get() as $line) {
+                        app(CommitmentCascade::class)->invalidate($line, $actor, $reason);
                     }
-                    $this->event($child, $actor, 'Parent revision needs reconciliation', ['parent_plan_id' => $plan->id, 'reason' => $reason]);
                 }
                 $frontier = $children->modelKeys();
             }
@@ -512,7 +595,12 @@ class CommitmentPlanning
         $reported = $target->contributes_only ? null : $value($outputs);
         $validated = $target->contributes_only ? null : $value($outputs->whereNotNull('validated_at'));
 
-        return ['required' => $target->quantity, 'reported' => $reported, 'validated' => $validated,
+        $contributions = $target->contributes_only
+            ? DB::table('planning_contributions')->where('performance_target_id', $target->id)
+                ->whereIn('planning_output_id', $outputs->pluck('id'))->pluck('details', 'planning_output_id')
+            : collect();
+
+        return ['contributions' => $contributions, 'required' => $target->quantity, 'reported' => $reported, 'validated' => $validated,
             'percent' => $reported === null || ! $target->quantity ? null : round(100 * $reported / $target->quantity, 2),
             'unallocated' => $target->measurement === 'count' && $target->plan->level !== 'ipcr' ? max(0, $target->quantity - $this->used($target)) : null,
             'extra' => $reported === null || ! in_array($target->measurement, ['count', 'shared']) ? null : max(0, $reported - $target->quantity), 'outputs' => $outputs];

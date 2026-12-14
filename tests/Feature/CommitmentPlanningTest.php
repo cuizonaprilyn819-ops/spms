@@ -481,4 +481,38 @@ class CommitmentPlanningTest extends TestCase
         $this->assertDatabaseCount('office_targets', 0);
         $this->post(route('target-drafts.assign', $draft), [])->assertStatus(422);
     }
+
+    public function test_contribution_proof(): void
+    {
+        [$office,$root,$t] = $this->root('shared', 1);
+        $a = $this->office('division', $office);
+        $b = $this->office('division', $office);
+        [$pa,$ta] = $this->link($root, $t, $a, 'dpcr', 1);
+        $this->approve($pa);
+        DB::table('target_eligibilities')->insert(['performance_target_id' => $t->id, 'office_id' => $b->id, 'reason' => 'Contribute', 'confirmed_by' => $root->prepared_by]);
+        $pb = $this->plan($b, 'dpcr', $root);
+        $this->actingAs($b->head)->post(route('planning.target', $pb), ['parent_target_id' => $t->id, 'quantity' => 1, 'weight' => 10, 'contributes_only' => 1, 'override_reason' => 'Contribute'])->assertSessionHasNoErrors();
+        $tb = $pb->targets()->sole();
+        $this->approve($pb);
+        $this->actingAs($a->head)->post(route('planning.output', $ta), ['reference' => 'DEMO-SHARED', 'details' => 'Shared output', 'quantity' => 1, 'evidence' => UploadedFile::fake()->create('proof.png', 1, 'image/png')])->assertSessionHasNoErrors();
+        $out = PlanningOutput::sole();
+        $this->actingAs($this->reviewer)->post(route('planning.output-validate', $out))->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('planning_contributions', 0);
+        $this->post(route('planning.rate', $tb), ['quality_rating' => 5, 'efficiency_rating' => 5, 'timeliness_rating' => 5])->assertUnprocessable();
+        $before = app(\App\Services\PcrScoring::class)->evidence($pb->fresh());
+        $this->actingAs($b->head)->post(route('planning.contribution', $out), ['performance_target_id' => $tb->id, 'details' => 'Helped facilitate a workshop'])->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('planning_contributions', 1);
+        $after = app(\App\Services\PcrScoring::class)->evidence($pb->fresh());
+        $this->assertNotEquals($before, $after);
+        $this->assertSame('Helped facilitate a workshop', $after[$tb->id]['outputs'][0]['contribution']);
+        $this->actingAs($this->reviewer)->post(route('planning.rate', $tb), ['quality_rating' => 5, 'efficiency_rating' => 4, 'timeliness_rating' => 5])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertEquals(1, $this->engine->summary($t)['validated']);
+        $scoring = app(\App\Services\PcrScoring::class);
+        $layout = ['sections' => [['name' => 'Workshop', 'weight' => 100]], 'rows' => [$tb->id => ['section' => 0]]];
+        $ratings = [$tb->id => ['q' => 5, 'e' => 5, 't' => 5]];
+        $this->assertEquals(5, $scoring->calculate($layout, $after, $ratings)['total']);
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('Record the contribution');
+        $scoring->calculate($layout,$before,$ratings);
+    }
 }
