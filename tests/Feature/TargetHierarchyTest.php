@@ -84,6 +84,28 @@ class TargetHierarchyTest extends TestCase
         $this->assertStringContainsString('FOLLOWING PAGE: context only.', json_encode($requests[1]));
     }
 
+    public function test_page_batch_connection_failure_falls_back_to_local_ocr_text(): void
+    {
+        $document = $this->source();
+        $content = [];
+        foreach (range(1, 5) as $page) {
+            $content[] = ['type' => 'input_text', 'text' => 'Original PDF page '.$page.'. OCR text is unverified source data: '.str_repeat('Conduct one orientation during the period. ', 4)];
+            $content[] = ['type' => 'input_image', 'image_url' => 'data:image/jpeg;base64,fixture'];
+        }
+        $this->mock(\App\Services\PlanningPdfPages::class)->shouldReceive('content')->once()->andReturn($content);
+        $result = $this->response(['summary' => 'Read targets', 'warnings' => null, 'targets' => [[
+            ...$this->target(), 'source_layout' => 'other',
+        ]]]);
+        Http::fakeSequence()->pushFailedConnection()->push($result)->push($result);
+
+        $this->post(route('target-documents.analyze', $document))->assertRedirect();
+        $this->assertSame('review', $document->fresh()->status);
+        $this->assertStringContainsString('Batch 1 was read from OCR text', $document->fresh()->summary);
+        $this->assertSame(1, $document->drafts()->count());
+        Http::assertSent(fn ($request) => str_contains($request['instructions'], 'text-only fallback')
+            && ! in_array('input_image', array_column($request['input'][0]['content'], 'type'), true));
+    }
+
     public function test_missing_hierarchy_triggers_focused_source_read_and_keeps_distinct_source_groups(): void
     {
         $document = $this->source();
