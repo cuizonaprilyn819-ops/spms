@@ -63,7 +63,7 @@ class PlanningPdfPages
             }
             $indicator = preg_match('/success\s+indicators?|targets\s*\+\s*measures/i', $text);
             $heading = preg_match('/strategic\s+(?:objectives?|priorities|goals?)|core\s+functions|support\s+functions/i', $text);
-            $columns = preg_match('/mfo\s*\/\s*pap|program\s+outcomes?|allotted\s+budget|actual\s+accomplishments?|accountable|rating\s+scale/i', $text);
+            $columns = preg_match('/mfo\s*\/\s*pap|program(?:\s*\/\s*project)?(?:\s*\/\s*activity)?\s+outcomes?|allotted\s+budget|actual\s+accomplishments?|accountable|rating\s+scale/i', $text);
             $measure = preg_match('/\d\s*%|\b(?:accomplishments?|accomplishment report|rating|completion rate|target output)\b/i', $text);
             if ($indicator || ($heading && ($columns || $measure)) || ($inTable && $measure)) {
                 $selected[] = (int) $page;

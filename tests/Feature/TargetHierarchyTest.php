@@ -37,6 +37,27 @@ class TargetHierarchyTest extends TestCase
         return ['title' => 'Revise curriculum', 'success_indicator' => 'One curriculum revised', 'source_excerpt' => '1 curriculum revised and approved', 'target_value' => 1, 'unit_of_measure' => 'curricula', 'weight' => null, 'weight_reason' => null, 'deadline' => null, 'cd_only' => false, 'classification_reason' => 'Source indicator', 'suggested_offices' => []];
     }
 
+    public function test_opcr_with_program_project_activity_outcomes_keeps_program_and_outcome_under_printed_goal(): void
+    {
+        $document = $this->source();
+        $target = [
+            ...$this->target(), 'source_layout' => 'program_outcome', 'program' => 'Strengthen student services',
+            'program_outcome' => 'Conduct orientation for new and continuing students',
+            'success_indicator' => 'Four orientations conducted within the rating period',
+            'goal_hierarchy' => ['category' => 'Strategic Goal No. 1', 'category_weight' => 50, 'goal_title' => 'Student Affairs and Services'],
+        ];
+        Http::fakeSequence()->push($this->response(['summary' => 'Student services', 'warnings' => '', 'targets' => [$target]]));
+        $this->post(route('target-documents.analyze', $document))->assertRedirect();
+        $this->assertSame($target['program_outcome'], $document->drafts()->sole()->proposal['program_outcome']);
+        $page = $this->get(route('target-documents.show', $document))->assertOk();
+        $html = new \DOMDocument;
+        @$html->loadHTML($page->getContent());
+        $xpath = new \DOMXPath($html);
+        $this->assertSame(1, $xpath->query('//details[summary[contains(., "Strategic Goal No. 1")]]/details[summary[contains(., "Student Affairs and Services")]]/details[summary[contains(., "Strengthen student services")]]/details[summary[contains(., "Conduct orientation")]]/article[contains(., "Four orientations")]')->length);
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => str_contains($request['instructions'], 'Program/Project/Activity Outcome'));
+    }
+
     public function test_missing_hierarchy_triggers_focused_source_read_and_keeps_distinct_source_groups(): void
     {
         $document = $this->source();

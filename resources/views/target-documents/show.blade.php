@@ -107,27 +107,21 @@
                     </form>
                 </details>
             @endif
-            @foreach($goalDrafts->groupBy(fn ($draft) => $weightedHeading(
-                $draft->proposal['goal_hierarchy']['goal_title'] ?? $draft->proposal['program'] ?? null,
-                $draft->proposal['goal_hierarchy']['goal_weight'] ?? null,
-                'Goal title not identified',
-            )) as $goalTitle => $titleDrafts)
-            <details class="mt-4 rounded-lg border border-gray-200 p-4"><summary class="cursor-pointer break-words font-semibold"><span class="sr-only">Goal title </span>{{ $goalTitle }}</summary>
-                @foreach($titleDrafts->groupBy(fn ($draft) => $draft->proposal['goal_hierarchy']['objective'] ?? $draft->proposal['program_outcome'] ?? 'Objective not identified') as $objective => $objectiveDrafts)
-                <details class="mt-4 rounded-lg border border-gray-200 p-4"><summary class="cursor-pointer break-words font-semibold"><span class="sr-only">Objective </span>{{ $objective }}</summary>
-                @foreach($objectiveDrafts as $draft)
-                <article class="mt-4 border-t pt-4"><h3 class="font-bold">{{ $draft->proposal['title'] }}</h3>
-                    <p class="mt-2 text-sm">{{ $draft->proposal['success_indicator'] }}</p>
-                    <p class="mt-2 text-sm font-semibold">Weight: {{ isset($draft->proposal['weight']) ? number_format($draft->proposal['weight'], 2).'%' : 'Needs review' }} · Measure: {{ $draft->proposal['target_value'] ?? 'Quantity needs review' }} {{ $draft->proposal['unit_of_measure'] ?? 'Unit needs review' }}</p>
-                    @if($draft->proposal['weight_reason'] ?? null)<p class="mt-1 text-xs text-gray-600">Weight basis: {{ $draft->proposal['weight_reason'] }}</p>@endif
-                    <blockquote class="mt-3 border-l-4 pl-4 text-sm">{{ $draft->proposal['source_excerpt'] }}</blockquote>
-                    <a href="{{ route('target-drafts.review', $draft) }}" class="mt-3 inline-block rounded-lg border px-4 py-2 font-semibold">{{ $draft->office_target_id ? 'View assignment' : ($draft->performance_target_id ? 'View imported target' : 'Review target') }}</a>
-                </article>
-                @endforeach
-                </details>
-                @endforeach
-            </details>
-            @endforeach
+            @php
+                $branches = $goalDrafts->map(function ($draft) use ($weightedHeading) {
+                    $proposal = $draft->proposal;
+                    $hierarchy = $proposal['goal_hierarchy'] ?? [];
+                    $path = [
+                        ['label' => 'Goal title', 'value' => $weightedHeading($hierarchy['goal_title'] ?? null, $hierarchy['goal_weight'] ?? null, '')],
+                        ['label' => 'Objective', 'value' => $hierarchy['objective'] ?? null],
+                        ['label' => 'Program', 'value' => $proposal['program'] ?? null],
+                        ['label' => 'Program or project outcome', 'value' => $proposal['program_outcome'] ?? null],
+                    ];
+
+                    return ['draft' => $draft, 'path' => array_values(array_filter($path, static fn ($item) => filled($item['value'])))];
+                });
+            @endphp
+            @include('target-documents.target-branches', ['branches' => $branches, 'depth' => 0])
         </details>
         @endforeach
         <x-workflow-audit :subject="$document" />
