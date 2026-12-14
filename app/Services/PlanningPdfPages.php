@@ -38,7 +38,7 @@ class PlanningPdfPages
             $text = $this->readText($workspace, $images);
             $selected = $this->select($text);
             if (! $selected) {
-                throw new RuntimeException('SPMS could not identify a planning target table in this PDF. Check the original or enter the targets manually.');
+                throw new RuntimeException('SPMS could not identify readable planning targets in this PDF. Check the original or enter the targets manually.');
             }
             $content = [];
             foreach ($selected as $page) {
@@ -61,11 +61,12 @@ class PlanningPdfPages
             if (preg_match('/^\s*(?:means of verification|supporting (?:documents|evidence)|mov attachments|(?:appendix|annex)\s+[a-z0-9]+)\b[^\n]*$/imu', $start)) {
                 break;
             }
-            $indicator = preg_match('/success\s+indicators?|targets\s*\+\s*measures/i', $text);
-            $heading = preg_match('/strategic\s+(?:objectives?|priorities|goals?)|core\s+functions|support\s+functions/i', $text);
+            $indicator = preg_match('/success\s+indicators?|targets\s*(?:\+|and|\/)\s*measures|performance\s+(?:indicators?|measures?|targets?)|target\s+outputs?|planned\s+(?:outputs?|deliverables)|\bKPIs?\b/i', $text);
+            $heading = preg_match('/strategic\s+(?:objectives?|priorities|goals?)|core\s+functions|support\s+functions|(?:office|individual)\s+performance\s+commitment|\b(?:planning|work|action)\s+plan\b|(?:annual|quarterly|semester)\s+targets?/i', $text);
             $columns = preg_match('/mfo\s*\/\s*pap|program(?:\s*\/\s*project)?(?:\s*\/\s*activity)?\s+outcomes?|allotted\s+budget|actual\s+accomplishments?|accountable|rating\s+scale/i', $text);
             $measure = preg_match('/\d\s*%|\b(?:accomplishments?|accomplishment report|rating|completion rate|target output)\b/i', $text);
-            if ($indicator || ($heading && ($columns || $measure)) || ($inTable && $measure)) {
+            $plannedAction = preg_match('/\b(?:prepare|complete|conduct|deliver|submit|implement|review|monitor|publish|organize|facilitate|process|provide|maintain|update|train|develop|achieve)\b[^\r\n]{0,130}\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|all|each|every)\b/i', $text);
+            if ($indicator || ($heading && ($columns || $measure || $plannedAction)) || ($inTable && ($measure || $plannedAction))) {
                 $selected[] = (int) $page;
                 $inTable = true;
             } elseif (mb_strlen(trim($text)) > 250) {

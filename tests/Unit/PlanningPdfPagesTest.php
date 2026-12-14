@@ -21,4 +21,15 @@ class PlanningPdfPagesTest extends TestCase
         $this->assertSame([2, 4], (new PlanningPdfPages)->select($pages));
         $this->assertSame([], (new PlanningPdfPages)->select(['Cover sheet', 'Attendance report']));
     }
+
+    public function test_recognizes_unfamiliar_headers_and_narrative_plans(): void
+    {
+        $pages = [
+            1 => 'Cover sheet',
+            2 => "Semester Targets\nConduct four orientations by June 30.",
+            3 => "Unit\nPlanned Deliverables\nSubmit two reports.",
+            4 => "Supporting Documents\n100% completion",
+        ];
+        $this->assertSame([2, 3], (new PlanningPdfPages)->select($pages));
+    }
 }
