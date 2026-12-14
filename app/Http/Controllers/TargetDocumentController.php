@@ -245,8 +245,7 @@ class TargetDocumentController extends Controller
         $this->authorizeDocument($request, $document);
         abort_if($document->isManual(), 404);
         $data = $request->validate([
-            'draft_ids' => ['required', 'array', 'min:1', 'max:120'],
-            'draft_ids.*' => ['required', 'integer', 'distinct', 'min:1'],
+            'goal_group' => ['required', 'integer', 'min:1'],
             'goal_category' => ['required', 'string', 'max:1000'],
             'goal_category_weight' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
         ]);
@@ -254,9 +253,20 @@ class TargetDocumentController extends Controller
         DB::transaction(function () use ($document, $data) {
             $source = TargetDocument::whereKey($document->id)->lockForUpdate()->firstOrFail();
             abort_unless($source->status === 'review', 422, 'Wait for document analysis to finish.');
-            $drafts = $source->drafts()->whereIn('id', $data['draft_ids'])->orderBy('id')->lockForUpdate()->get();
-            if ($drafts->count() !== count($data['draft_ids']) || $drafts->contains(fn ($draft) => $draft->office_target_id || $draft->performance_target_id)) {
-                throw ValidationException::withMessages(['draft_ids' => 'Select unassigned targets from this document.']);
+            $allDrafts = $source->drafts()->orderBy('id')->lockForUpdate()->get();
+            $anchor = $allDrafts->find($data['goal_group']);
+            if (! $anchor) {
+                throw ValidationException::withMessages(['goal_group' => 'Choose a goal from this document.']);
+            }
+            $heading = $anchor->goalGroupHeading();
+            $drafts = $allDrafts->filter(fn ($draft) => $draft->goalGroupHeading() === $heading);
+            if ($drafts->contains(fn ($draft) => $draft->office_target_id || $draft->performance_target_id)) {
+                throw ValidationException::withMessages(['goal_group' => 'This goal contains assigned or imported targets and cannot be renamed.']);
+            }
+            $newHeading = TargetDocumentDraft::goalHeading($data['goal_category'], $data['goal_category_weight'] ?? null);
+            if ($allDrafts->contains(fn ($draft) => $draft->goalGroupHeading() !== $heading
+                && mb_strtolower($draft->goalGroupHeading()) === mb_strtolower($newHeading))) {
+                throw ValidationException::withMessages(['goal_category' => 'Another goal already has this name and weight.']);
             }
 
             $before = [];
@@ -276,7 +286,7 @@ class TargetDocumentController extends Controller
             WorkflowAudit::record($source, 'Goal category corrected during document review', $before, $after);
         });
 
-        return redirect()->route('target-documents.show', $document)->with('status', 'Goal updated for the selected targets.');
+        return redirect()->route('target-documents.show', $document)->with('status', 'Goal name and weight updated.');
     }
 
     public function divideWeights(Request $request, TargetDocument $document, TargetDocumentAi $ai)

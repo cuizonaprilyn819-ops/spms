@@ -151,38 +151,43 @@ class TargetHierarchyTest extends TestCase
         Http::assertSentCount(1);
     }
 
-    public function test_planner_can_move_selected_drafts_to_a_typed_goal_and_keep_it_after_rereading(): void
+    public function test_planner_can_rename_a_whole_goal_and_keep_it_after_rereading(): void
     {
         $document = $this->source();
         $document->update(['status' => 'review']);
         $selected = $document->drafts()->create(['proposal' => [...$this->target(), 'weight' => 12]]);
-        $untouched = $document->drafts()->create(['proposal' => $this->target()]);
+        $sameGroup = $document->drafts()->create(['proposal' => $this->target()]);
+        $untouched = $document->drafts()->create(['proposal' => [...$this->target(),
+            'goal_hierarchy' => ['category' => 'Core Functions', 'category_weight' => 30]]]);
         $otherDocument = $document->replicate();
         $otherDocument->save();
         $foreign = $otherDocument->drafts()->create(['proposal' => $this->target()]);
         $url = route('target-documents.goal', $document);
-        $data = ['draft_ids' => [$selected->id], 'goal_category' => 'Strategic Objectives', 'goal_category_weight' => 60];
+        $data = ['goal_group' => $selected->id, 'goal_category' => 'Strategic Objectives', 'goal_category_weight' => 60];
 
-        $this->get(route('target-documents.show', $document))->assertOk()->assertSee('Edit goal');
-        $this->patch($url, [...$data, 'draft_ids' => [$selected->id, $foreign->id]])->assertSessionHasErrors('draft_ids');
+        $this->get(route('target-documents.show', $document))->assertOk()->assertSee('Edit goal')->assertDontSee('draft_ids[]');
+        $this->patch($url, [...$data, 'goal_group' => $foreign->id])->assertSessionHasErrors('goal_group');
+        $this->patch($url, [...$data, 'goal_category' => 'Core Functions', 'goal_category_weight' => 30])->assertSessionHasErrors('goal_category');
         $this->assertArrayNotHasKey('goal_hierarchy', $selected->fresh()->proposal);
         $this->actingAs(User::factory()->create()->assignRole('Planning Officer'))->patch($url, $data)->assertForbidden();
         $this->actingAs(User::findOrFail($document->created_by))->patch($url, $data)->assertSessionHasNoErrors()->assertRedirect();
         $this->assertSame('Strategic Objectives', $selected->fresh()->proposal['goal_hierarchy']['category']);
         $this->assertEquals(60, $selected->fresh()->proposal['goal_hierarchy']['category_weight']);
         $this->assertEquals(12, $selected->fresh()->proposal['weight']);
-        $this->assertArrayNotHasKey('goal_hierarchy', $untouched->fresh()->proposal);
+        $this->assertSame('Strategic Objectives (60%)', $sameGroup->fresh()->goalGroupHeading());
+        $this->assertSame('Core Functions (30%)', $untouched->fresh()->goalGroupHeading());
 
         Http::fakeSequence()->push($this->response(['warnings' => '', 'mappings' => [
             ['target_index' => 0, 'program' => null, 'program_outcome' => null,
                 'goal_hierarchy' => ['category' => 'Different AI guess', 'category_weight' => 30, 'objective' => 'Review curriculum']],
             ['target_index' => 1, 'program' => null, 'program_outcome' => null],
+            ['target_index' => 2, 'program' => null, 'program_outcome' => null],
         ]]));
         $this->post(route('target-documents.hierarchy', $document))->assertRedirect();
         $this->assertSame('Strategic Objectives', $selected->fresh()->proposal['goal_hierarchy']['category']);
         $this->assertSame('Review curriculum', $selected->fresh()->proposal['goal_hierarchy']['objective']);
         $this->get(route('target-documents.show', $document))->assertOk()
-            ->assertSee('Strategic Objectives (60%)')->assertSee('Goal not identified');
+            ->assertSee('Strategic Objectives (60%)')->assertDontSee('Goal not identified');
         $this->assertDatabaseCount('office_targets', 0);
     }
 

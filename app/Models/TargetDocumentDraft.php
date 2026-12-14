@@ -18,4 +18,21 @@ class TargetDocumentDraft extends Model
     {
         return $this->belongsTo(TargetDocument::class, 'target_document_id');
     }
+
+    public static function goalHeading(?string $category, int|float|string|null $weight): string
+    {
+        $category = trim($category ?? '');
+        if ($category === '') {
+            return 'Goal not identified';
+        }
+
+        return $weight === null ? $category : $category.' ('.rtrim(rtrim(number_format($weight, 2, '.', ''), '0'), '.').'%)';
+    }
+
+    public function goalGroupHeading(): string
+    {
+        $hierarchy = $this->proposal['goal_hierarchy'] ?? [];
+
+        return self::goalHeading($hierarchy['category'] ?? null, $hierarchy['category_weight'] ?? null);
+    }
 }
