@@ -37,8 +37,10 @@ class TargetDocumentAi
             $instructions .= ' Use Hinunangan Campus (Campus 6) offices only.';
         }
         $source = $this->sourceContent($document);
-        $context = ['type' => 'input_text', 'text' => json_encode(['offices' => $offices->toArray(), 'evaluation_period' => ['label' => $cycle->label, 'starts_on' => $cycle->periodStart()->toDateString(), 'ends_on' => $cycle->periodEnd()->toDateString()]], JSON_THROW_ON_ERROR)];
+        $period = ['label' => $cycle->label, 'starts_on' => $cycle->periodStart()->toDateString(), 'ends_on' => $cycle->periodEnd()->toDateString()];
         $batched = $document->mime_type === 'application/pdf' && count($source) > 8;
+        $context = ['type' => 'input_text', 'text' => json_encode($batched
+            ? ['evaluation_period' => $period] : ['offices' => $offices->toArray(), 'evaluation_period' => $period], JSON_THROW_ON_ERROR)];
         $result = $batched
             ? $this->analyzePageBatches($instructions, array_chunk($source, 2), $context)
             : $this->request($instructions, [...$source, $context], config('spms.ai.document_model'), 32000);
@@ -148,7 +150,7 @@ class TargetDocumentAi
                 $content[] = ['type' => 'input_text', 'text' => 'FOLLOWING PAGE: context only. Use it to complete a row that starts on an extraction page. Extract no new targets from this page.'];
                 array_push($content, ...$pages[$start + count($batch)]);
             }
-            $batchInstructions = $instructions.' Respect the extraction boundaries in the input. Keep notes, excerpts, and assignment rationales brief. Cite original page numbers. Ignore accomplishments and ratings as sources of targets.';
+            $batchInstructions = $instructions.' Respect the extraction boundaries. Cite original page numbers. Keep each identifying excerpt to one sentence or short phrase. For this extraction pass, omit suggested_offices, weight_reason and classification_reason. Keep cd_only and flag uncertain responsibilities in warnings. Extract source weights and deadlines only. Ignore accomplishments and ratings.';
             try {
                 $part = $this->readPlanningBatch($batchInstructions, $content, $batch, $index + 1, $warnings);
             } catch (RuntimeException $exception) {
@@ -158,7 +160,13 @@ class TargetDocumentAi
                 || ! array_key_exists('warnings', $part) || (! is_null($part['warnings']) && ! is_string($part['warnings']))) {
                 throw new RuntimeException('AI returned an incomplete result for planning page batch '.($index + 1).'. Retry analysis.');
             }
-            array_push($targets, ...$part['targets']);
+            foreach ($part['targets'] as $target) {
+                $targets[] = is_array($target) ? $target + [
+                    'suggested_offices' => [],
+                    'weight_reason' => null,
+                    'classification_reason' => 'Check the source responsibility and select the appropriate office during review.',
+                ] : $target;
+            }
             $notes[] = $part['summary'];
             $warnings[] = $part['warnings'];
             $last = end($part['targets']);
@@ -176,25 +184,25 @@ class TargetDocumentAi
 
     private function readPlanningBatch(string $instructions, array $content, array $batch, int $number, array &$warnings): array
     {
-        try {
-            return $this->request($instructions, $content, config('spms.ai.document_model'), 12000, 40);
-        } catch (RuntimeException $exception) {
-            if (! ($exception->getPrevious() instanceof \Illuminate\Http\Client\ConnectionException)) {
-                throw $exception;
-            }
-
-            $ocrPages = collect($batch)->flatten(1)->where('type', 'input_text');
-            if ($ocrPages->count() !== count($batch) || $ocrPages->contains(fn ($page) =>
-                mb_strlen(trim(strstr($page['text'] ?? '', ':') ?: '')) < 75)) {
-                throw $exception;
-            }
-
+        $ocrPages = collect($batch)->flatten(1)->where('type', 'input_text');
+        if ($ocrPages->count() === count($batch) && $ocrPages->every(fn ($page) =>
+            mb_strlen(trim(strstr($page['text'] ?? '', ':') ?: '')) >= 75)) {
             $textOnly = array_values(array_filter($content, fn ($part) => $part['type'] === 'input_text'));
-            $result = $this->request($instructions.' This is a text-only fallback. OCR can reorder table cells. Extract only readable planned targets, and leave any uncertain quantity, weight, goal, program or outcome null. Never infer a value from a nearby unrelated cell.', $textOnly, config('spms.ai.document_model'), 10000, 45);
-            $warnings[] = "Batch {$number} was read from OCR text after the image request timed out. Compare the target wording, quantities and grouping with the original before assigning.";
+            try {
+                $result = $this->request($instructions.' Use the provided OCR text. It can reorder cells. Leave uncertain values or groupings null and never borrow text from a nearby unrelated cell.', $textOnly, config('spms.ai.document_model'), 7000, 45);
+                if (! empty($result['targets'])) {
+                    $warnings[] = "Batch {$number} was read from OCR text. Verify its target wording, quantities and grouping against the original.";
 
-            return $result;
+                    return $result;
+                }
+            } catch (RuntimeException $exception) {
+                if (! ($exception->getPrevious() instanceof \Illuminate\Http\Client\ConnectionException)) {
+                    throw $exception;
+                }
+            }
         }
+
+        return $this->request($instructions, $content, config('spms.ai.document_model'), 7000, 40);
     }
 
     public function weights(TargetDocument $document, array $targets): array
