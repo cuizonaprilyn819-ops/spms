@@ -106,6 +106,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
         Route::get('target-documents/{document}/download', [TargetDocumentController::class, 'download'])->name('target-documents.download');
         Route::post('target-documents/{document}/analyze', [TargetDocumentController::class, 'analyze'])->middleware('throttle:5,1')->name('target-documents.analyze');
         Route::post('target-documents/{document}/hierarchy', [TargetDocumentController::class, 'repairHierarchy'])->middleware('throttle:5,1')->name('target-documents.hierarchy');
+        Route::patch('target-documents/{document}/goal', [TargetDocumentController::class, 'updateGoal'])->name('target-documents.goal');
         Route::post('target-documents/{document}/weights', [TargetDocumentController::class, 'divideWeights'])->middleware('throttle:5,1')->name('target-documents.weights');
         Route::post('target-drafts/manual', [TargetDocumentController::class, 'manual'])->middleware('throttle:10,1')->name('target-drafts.manual');
         Route::get('target-drafts/{draft}', [TargetDocumentController::class, 'review'])->name('target-drafts.review');

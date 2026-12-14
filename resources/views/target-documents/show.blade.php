@@ -64,7 +64,49 @@
             ));
         @endphp
         @foreach($goals as $goal => $goalDrafts)
-        <details class="rounded-xl border border-gray-200 bg-white p-6"><summary class="cursor-pointer break-words text-lg font-bold"><span class="sr-only">Goal </span>{{ $goal }}</summary>
+        @php
+            $editableDrafts = $goalDrafts->filter(fn ($draft) => !$draft->office_target_id && !$draft->performance_target_id);
+            $goalGroupId = $goalDrafts->first()->id;
+            $editingGoal = (string) old('goal_group') === (string) $goalGroupId;
+            $goalHierarchy = $goalDrafts->first()->proposal['goal_hierarchy'] ?? [];
+        @endphp
+        <details class="rounded-xl border border-gray-200 bg-white p-6" @if($editingGoal) open @endif><summary class="cursor-pointer break-words text-lg font-bold"><span class="sr-only">Goal </span>{{ $goal }}</summary>
+            @if($document->status === 'review' && $editableDrafts->isNotEmpty())
+                <details class="mt-4 rounded-lg border border-gray-200 p-4" @if($editingGoal) open @endif>
+                    <summary class="cursor-pointer font-semibold text-spms-navy">Edit goal</summary>
+                    <form method="POST" action="{{ route('target-documents.goal', $document) }}" class="mt-4 space-y-4">
+                        @csrf
+                        @method('PATCH')
+                        <input type="hidden" name="goal_group" value="{{ $goalGroupId }}">
+                        <div class="grid gap-4 sm:grid-cols-3">
+                            <div class="sm:col-span-2">
+                                <x-input-label for="goal-category-{{ $goalGroupId }}" value="Goal name" />
+                                <x-text-input id="goal-category-{{ $goalGroupId }}" name="goal_category" type="text" maxlength="1000" required
+                                    class="mt-1 block w-full" :value="$editingGoal ? old('goal_category') : ($goalHierarchy['category'] ?? '')" />
+                            </div>
+                            <div>
+                                <x-input-label for="goal-weight-{{ $goalGroupId }}" value="Goal weight (%)" />
+                                <x-text-input id="goal-weight-{{ $goalGroupId }}" name="goal_category_weight" type="number" min="0" max="100" step="0.01"
+                                    class="mt-1 block w-full" :value="$editingGoal ? old('goal_category_weight') : ($goalHierarchy['category_weight'] ?? '')" />
+                                <p class="mt-1 text-xs text-gray-600">Optional. Use the weight printed on the goal heading.</p>
+                            </div>
+                        </div>
+                        <fieldset>
+                            <legend class="font-semibold">Targets to move to this goal</legend>
+                            <div class="mt-2 max-h-72 space-y-2 overflow-y-auto">
+                                @foreach($editableDrafts as $draft)
+                                    <label class="flex items-start gap-2 rounded border border-gray-200 p-2 text-sm">
+                                        <input type="checkbox" name="draft_ids[]" value="{{ $draft->id }}" class="mt-1 rounded border-gray-300"
+                                            @checked($editingGoal && in_array($draft->id, array_map('intval', (array) old('draft_ids', []))))>
+                                        <span class="min-w-0 break-words"><strong>{{ $draft->proposal['title'] }}</strong><br>{{ $draft->proposal['success_indicator'] }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </fieldset>
+                        <x-primary-button>Save goal</x-primary-button>
+                    </form>
+                </details>
+            @endif
             @foreach($goalDrafts->groupBy(fn ($draft) => $weightedHeading(
                 $draft->proposal['goal_hierarchy']['goal_title'] ?? $draft->proposal['program'] ?? null,
                 $draft->proposal['goal_hierarchy']['goal_weight'] ?? null,

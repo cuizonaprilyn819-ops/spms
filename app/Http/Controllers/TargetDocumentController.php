@@ -219,7 +219,14 @@ class TargetDocumentController extends Controller
                 foreach ($result['mappings'] as $mapping) {
                     $draft = TargetDocumentDraft::whereKey($drafts[$mapping['target_index']]->id)->lockForUpdate()->firstOrFail();
                     $before[$draft->id] = $draft->proposal;
-                    $draft->update(['proposal' => [...$draft->proposal, ...\Illuminate\Support\Arr::only($mapping, ['program', 'program_outcome', 'goal_hierarchy'])]]);
+                    $changes = \Illuminate\Support\Arr::only($mapping, ['program', 'program_outcome', 'goal_hierarchy']);
+                    if ($draft->proposal['goal_category_reviewed'] ?? false) {
+                        $changes['goal_hierarchy'] = [
+                            ...($changes['goal_hierarchy'] ?? $draft->proposal['goal_hierarchy']),
+                            ...\Illuminate\Support\Arr::only($draft->proposal['goal_hierarchy'], ['category', 'category_weight']),
+                        ];
+                    }
+                    $draft->update(['proposal' => [...$draft->proposal, ...$changes]]);
                     $after[$draft->id] = $draft->proposal;
                 }
                 WorkflowAudit::record($locked, 'Source program and outcome hierarchy re-read', $before, ['drafts' => $after, 'warnings' => $result['warnings']]);
@@ -231,6 +238,45 @@ class TargetDocumentController extends Controller
         }
 
         return redirect()->route('target-documents.show', $document)->with('status', 'Program/outcome re-read finished. Check the grouping and any source-reading notes below.');
+    }
+
+    public function updateGoal(Request $request, TargetDocument $document)
+    {
+        $this->authorizeDocument($request, $document);
+        abort_if($document->isManual(), 404);
+        $data = $request->validate([
+            'draft_ids' => ['required', 'array', 'min:1', 'max:120'],
+            'draft_ids.*' => ['required', 'integer', 'distinct', 'min:1'],
+            'goal_category' => ['required', 'string', 'max:1000'],
+            'goal_category_weight' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
+        ]);
+
+        DB::transaction(function () use ($document, $data) {
+            $source = TargetDocument::whereKey($document->id)->lockForUpdate()->firstOrFail();
+            abort_unless($source->status === 'review', 422, 'Wait for document analysis to finish.');
+            $drafts = $source->drafts()->whereIn('id', $data['draft_ids'])->orderBy('id')->lockForUpdate()->get();
+            if ($drafts->count() !== count($data['draft_ids']) || $drafts->contains(fn ($draft) => $draft->office_target_id || $draft->performance_target_id)) {
+                throw ValidationException::withMessages(['draft_ids' => 'Select unassigned targets from this document.']);
+            }
+
+            $before = [];
+            $after = [];
+            foreach ($drafts as $draft) {
+                $proposal = $draft->proposal;
+                $before[$draft->id] = $proposal['goal_hierarchy'] ?? null;
+                $proposal['goal_hierarchy'] = [
+                    ...($proposal['goal_hierarchy'] ?? []),
+                    'category' => $data['goal_category'],
+                    'category_weight' => isset($data['goal_category_weight']) ? (float) $data['goal_category_weight'] : null,
+                ];
+                $proposal['goal_category_reviewed'] = true;
+                $draft->update(['proposal' => $proposal]);
+                $after[$draft->id] = $proposal['goal_hierarchy'];
+            }
+            WorkflowAudit::record($source, 'Goal category corrected during document review', $before, $after);
+        });
+
+        return redirect()->route('target-documents.show', $document)->with('status', 'Goal updated for the selected targets.');
     }
 
     public function divideWeights(Request $request, TargetDocument $document, TargetDocumentAi $ai)
