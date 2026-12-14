@@ -34,6 +34,23 @@ class OptionalIntegrationsTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_gpt_52_is_the_default_for_chat_and_document_analysis_without_loading_live_credentials(): void
+    {
+        $this->assertFalse(config('spms.ai.enabled'));
+        $this->assertTrue(blank(config('spms.ai.api_key')));
+        $this->assertSame('gpt-5.2', config('spms.ai.model'));
+        $this->assertSame('gpt-5.2', config('spms.ai.document_model'));
+
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test-only']);
+        Http::fake(['api.openai.com/v1/responses' => Http::response([
+            'status' => 'completed',
+            'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => 'Ready']]]],
+        ])]);
+        $this->blade('<x-ai-chat />')->assertSee('gpt-5.2')->assertDontSee('test-only');
+        $this->assertSame('Ready', app(AiAssistant::class)->draft('chat', ['message' => 'Ready?']));
+        Http::assertSent(fn ($request) => $request['model'] === 'gpt-5.2' && $request['store'] === false);
+    }
+
     public function test_ai_returns_draft_without_storing_at_provider(): void
     {
         config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test-only', 'spms.ai.model' => 'configured-model']);

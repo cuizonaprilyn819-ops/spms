@@ -4,7 +4,13 @@ These adapters are disabled by default and require deployment configuration.
 
 ## AI
 
-Set `SPMS_AI_ENABLED=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL` in the deployment environment after approving the model and data-sharing policy. Never put the key in browser code or commit it.
+SPMS uses the [OpenAI Responses API](https://developers.openai.com/api/docs/models/gpt-5.2) with `gpt-5.2` by default. Set `OPENAI_API_KEY` on the server and set `SPMS_AI_ENABLED=true` only where use of the service is authorized. Keep the key out of Git, browser code and logs.
+
+`OPENAI_MODEL` controls chat, report wording, conflict review, evidence analysis and rating suggestions. `OPENAI_DOCUMENT_MODEL` can override the model used for extraction, hierarchy and target weights. Unset or blank model settings use the defaults. The assistant header displays the configured general model when enabled.
+
+AI features can incur API charges. Document analysis can send source pages or text and office information. Evidence analysis can send uploaded files, target information and answers. The requests set `store=false`. Review the data before using these workflows. Use a synthetic example to check the connection.
+
+After a configuration change, reload any cached Laravel configuration and restart long-running workers for `mov-processing` and `target-assistance`. The PHP tests use simulated provider responses and isolate the server API key.
 
 `App\Services\AiAssistant::draft()` supports `targets`, `summary`, and `recommendations`, returning advisory plain-text drafts. It uses the Responses API, disables provider response storage, bounds output size and request time, and returns a safe manual-entry fallback message on failure. A caller must authorize and minimize the supplied context. It does not inspect uploaded document contents automatically, assign ratings or save approvals.
 

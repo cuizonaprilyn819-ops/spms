@@ -1,5 +1,7 @@
 <?php
 
+$model = trim((string) env('OPENAI_MODEL')) ?: 'gpt-5.2';
+
 return [
     'mov' => [
         'connection' => env('SPMS_MOV_CONNECTION', 'mov-processing'),
@@ -9,8 +11,8 @@ return [
     'ai' => [
         'enabled' => env('SPMS_AI_ENABLED', false),
         'api_key' => env('OPENAI_API_KEY'),
-        'model' => env('OPENAI_MODEL'),
-        'document_model' => env('OPENAI_DOCUMENT_MODEL', env('OPENAI_MODEL')),
+        'model' => $model,
+        'document_model' => trim((string) env('OPENAI_DOCUMENT_MODEL')) ?: $model,
         'statement_template' => env('SPMS_REPORT_STATEMENT_TEMPLATE'),
     ],
     'email_notifications' => env('SPMS_EMAIL_NOTIFICATIONS', false),

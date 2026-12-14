@@ -1,7 +1,7 @@
 <div x-data="aiChat" data-endpoint="{{ route('assistant.chat') }}" class="spms-assistant fixed bottom-5 right-5 z-50" @keydown.escape.window="if (open) toggle()">
     <section x-show="open" style="display: none" id="spms-ai-chat" aria-labelledby="spms-ai-title" class="mb-3 flex w-[calc(100vw-2.5rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl" role="region">
         <header class="flex items-center justify-between bg-spms-navy px-4 py-3 text-white">
-            <div><h2 id="spms-ai-title" class="font-bold">SPMS Assistant</h2><p class="text-xs text-blue-100">Help with targets and reports</p></div>
+            <div><h2 id="spms-ai-title" class="font-bold">SPMS Assistant</h2><p class="text-xs text-blue-100">Help with targets and reports @if(config('spms.ai.enabled') && filled(config('spms.ai.api_key')))&middot; {{ config('spms.ai.model') }}@endif</p></div>
             <button type="button" @click="toggle()" class="rounded p-2 hover:bg-white/10" aria-label="Close assistant">✕</button>
         </header>
         <div x-ref="messages" role="log" aria-live="polite" aria-label="Chat messages" class="h-72 max-h-[45vh] space-y-3 overflow-y-auto p-4 text-sm">
