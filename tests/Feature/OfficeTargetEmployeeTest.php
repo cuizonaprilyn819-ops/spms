@@ -183,7 +183,9 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->actingAs($employee);
         $completionUrl = route('target-movs.complete', $target);
         $this->patch($completionUrl)->assertRedirect();
-        $this->get(route('office-targets.show', $target))->assertOk()->assertSee('Prepare My IPCR Report');
+        $this->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('Choose a report type')
+            ->assertSee(route('ipcrs.create', ['office_target_id' => $target->id]), false);
         $this->get(route('ipcrs.create', ['office_target_id' => $target->id]))->assertOk()->assertSee($target->success_indicator);
         $this->get(route('ipcrs.create', ['office_target_id' => $target->id]))->assertDontSee('Linked UPCR')->assertDontSee('No approved UPCR');
         $ipcrData = ['office_target_id' => $target->id, 'title' => 'Completed Target IPCR', 'success_indicators' => $target->success_indicator];

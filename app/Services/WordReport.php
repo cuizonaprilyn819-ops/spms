@@ -8,9 +8,12 @@ class WordReport
 
     public function generate(array $report): string
     {
-        $ipcr = $report['type'] === 'ipcr';
-        $body = $ipcr ? app(IpcrWordLayout::class)->body($report['forms']) : $this->genericBody($report);
-        $width = $ipcr ? 20160 : 15840;
+        $body = match ($report['type']) {
+            'ipcr' => app(IpcrWordLayout::class)->body($report['forms']),
+            'upcr' => app(UpcrWordLayout::class)->body($report['forms']),
+            default => $this->genericBody($report),
+        };
+        $width = in_array($report['type'], ['ipcr', 'upcr'], true) ? 20160 : 15840;
         $document = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$body
             .'<w:sectPr><w:pgSz w:w="'.$width.'" w:h="12240" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360"/></w:sectPr></w:body></w:document>';

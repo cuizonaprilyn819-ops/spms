@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasReportWorkflow;
+use App\Services\TargetHierarchy;
 
 use Database\Factories\UpcrFactoryLike;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,6 +27,23 @@ class Upcr extends Model
     protected function casts(): array
     {
         return ['submitted_at' => 'datetime', 'returned_at' => 'datetime', 'approved_at' => 'datetime'];
+    }
+
+    public function scopeLegacyVisibleTo(Builder $query, User $viewer): Builder
+    {
+        if ($viewer->hasAnyRole(['Administrator', 'Planning Officer'])) {
+            return $query;
+        }
+        if ($viewer->hasRole('Campus Director') && $viewer->office?->campus !== null) {
+            return $query->whereHas('employee.office', fn ($office) => $office->where('campus', $viewer->office->campus));
+        }
+        if ($viewer->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR', 'HR Head'])) {
+            $officeIds = app(TargetHierarchy::class)->managedOfficeIds($viewer);
+
+            return $query->whereHas('employee', fn ($employee) => $employee->whereIn('office_id', $officeIds));
+        }
+
+        return $viewer->hasRole('HRM Office II') ? $query : $query->where('employee_id', $viewer->id);
     }
 
     public function dpcr(): BelongsTo

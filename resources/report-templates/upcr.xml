@@ -1,0 +1,2289 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<w:body xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr>
+      <w:spacing w:after="240" w:line="240" w:lineRule="exact"/>
+      <w:jc w:val="center"/>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:sz w:val="24"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+    </w:pPr>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:sz w:val="24"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t xml:space="preserve">UNIT </w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:sz w:val="24"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t>PERFORMANCE COMMITMENT AND REVIEW (</w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:sz w:val="24"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t>U</w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:sz w:val="24"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t>PCR)</w:t>
+    </w:r>
+  </w:p>
+  <w:p>
+    <w:pPr>
+      <w:spacing w:after="640" w:line="220" w:lineRule="exact"/>
+      <w:ind w:left="720" w:firstLine="540"/>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+    </w:pPr>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t xml:space="preserve">I, </w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:bCs/>
+        <w:i/>
+        <w:iCs/>
+        <w:szCs w:val="24"/>
+        <w:u w:val="single"/>
+      </w:rPr>
+      <w:t xml:space="preserve">(Name of the User), </w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:bCs/>
+        <w:i/>
+        <w:iCs/>
+        <w:szCs w:val="24"/>
+        <w:u w:val="single"/>
+      </w:rPr>
+      <w:t xml:space="preserve">(Position Title) of </w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:bCs/>
+        <w:i/>
+        <w:iCs/>
+        <w:szCs w:val="24"/>
+        <w:u w:val="single"/>
+      </w:rPr>
+      <w:t>(Office of the user)</w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:bCs/>
+        <w:i/>
+        <w:iCs/>
+        <w:szCs w:val="24"/>
+        <w:u w:val="single"/>
+      </w:rPr>
+      <w:t>,</w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:szCs w:val="24"/>
+        <w:u w:val="single"/>
+      </w:rPr>
+      <w:t xml:space="preserve"> </w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t xml:space="preserve">commit to deliver to be rated and agree on the attainment of the following targets in accordance with the indicated measures for the period of </w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t>(Evaluation Period)</w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t>.</w:t>
+    </w:r>
+  </w:p>
+  <w:p>
+    <w:pPr>
+      <w:spacing w:after="320" w:line="220" w:lineRule="exact"/>
+      <w:ind w:left="13680"/>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+    </w:pPr>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t xml:space="preserve">(NAME OF THE USER) </w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:br/>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t xml:space="preserve">(Position Title) </w:t>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:br/>
+    </w:r>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t>Date: ___________</w:t>
+    </w:r>
+  </w:p>
+  <w:tbl>
+    <w:tblPr>
+      <w:tblW w:w="17400" w:type="dxa"/>
+      <w:tblInd w:w="550" w:type="dxa"/>
+      <w:tblBorders>
+        <w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+      </w:tblBorders>
+      <w:tblLayout w:type="fixed"/>
+      <w:tblCellMar>
+        <w:left w:w="100" w:type="dxa"/>
+        <w:right w:w="100" w:type="dxa"/>
+      </w:tblCellMar>
+      <w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="0"/>
+    </w:tblPr>
+    <w:tblGrid>
+      <w:gridCol w:w="12200"/>
+      <w:gridCol w:w="5200"/>
+    </w:tblGrid>
+    <w:tr>
+      <w:trPr>
+        <w:trHeight w:val="230"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="12200" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="220" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Approved by:</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="5200" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="220" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Date:</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:trHeight w:val="910"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="12200" w:type="dxa"/>
+          <w:vAlign w:val="bottom"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="220" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:szCs w:val="24"/>
+              <w:u w:val="single"/>
+            </w:rPr>
+            <w:t xml:space="preserve">(NAME OF THE PARENT OFFICE HEAD) </w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:br/>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:bCs/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>(Position Title of the parent office Head, Parent Office)</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="5200" w:type="dxa"/>
+          <w:vAlign w:val="bottom"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="220" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:trHeight w:val="1130"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="12200" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>RATING SCALE</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="5200" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="220" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>5 - Outstanding</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:br/>
+            <w:t>4 - Very Satisfactory</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:br/>
+            <w:t>3 - Satisfactory</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:br/>
+            <w:t>2 - Unsatisfactory</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:br/>
+            <w:t>1 - Poor</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+    </w:tr>
+  </w:tbl>
+  <w:tbl>
+    <w:tblPr>
+      <w:tblOverlap w:val="never"/>
+      <w:tblW w:w="17290" w:type="dxa"/>
+      <w:jc w:val="center"/>
+      <w:tblBorders>
+        <w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+      </w:tblBorders>
+      <w:tblLayout w:type="fixed"/>
+      <w:tblCellMar>
+        <w:left w:w="100" w:type="dxa"/>
+        <w:right w:w="100" w:type="dxa"/>
+      </w:tblCellMar>
+      <w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="0"/>
+    </w:tblPr>
+    <w:tblGrid>
+      <w:gridCol w:w="3500"/>
+      <w:gridCol w:w="3710"/>
+      <w:gridCol w:w="990"/>
+      <w:gridCol w:w="1350"/>
+      <w:gridCol w:w="2880"/>
+      <w:gridCol w:w="630"/>
+      <w:gridCol w:w="630"/>
+      <w:gridCol w:w="720"/>
+      <w:gridCol w:w="630"/>
+      <w:gridCol w:w="2250"/>
+    </w:tblGrid>
+    <w:tr>
+      <w:trPr>
+        <w:trHeight w:val="230"/>
+        <w:tblHeader/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3500" w:type="dxa"/>
+          <w:vMerge w:val="restart"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>MFO/PAP</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3710" w:type="dxa"/>
+          <w:vMerge w:val="restart"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Success Indicator</w:t>
+          </w:r>
+        </w:p>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>(Target + Measure)</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="990" w:type="dxa"/>
+          <w:vMerge w:val="restart"/>
+          <w:vAlign w:val="center"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Alloted</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t xml:space="preserve"> Budget</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="1350" w:type="dxa"/>
+          <w:vMerge w:val="restart"/>
+          <w:vAlign w:val="center"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Division/ Individuals</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t xml:space="preserve"> </w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Accountable</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2880" w:type="dxa"/>
+          <w:vMerge w:val="restart"/>
+          <w:vAlign w:val="center"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Actual Accomplishments</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2610" w:type="dxa"/>
+          <w:gridSpan w:val="4"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Rating</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2250" w:type="dxa"/>
+          <w:vMerge w:val="restart"/>
+          <w:vAlign w:val="center"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Remarks</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:trHeight w:val="250"/>
+        <w:tblHeader/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3500" w:type="dxa"/>
+          <w:vMerge/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3710" w:type="dxa"/>
+          <w:vMerge/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="990" w:type="dxa"/>
+          <w:vMerge/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="1350" w:type="dxa"/>
+          <w:vMerge/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2880" w:type="dxa"/>
+          <w:vMerge/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Q1</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>E2</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="720" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>T3</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>A4</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2250" w:type="dxa"/>
+          <w:vMerge/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:trHeight w:val="250"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="17290" w:type="dxa"/>
+          <w:gridSpan w:val="10"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>GOAL</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t xml:space="preserve"> </w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>(Total Percent of the divided weight %)</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:trHeight w:val="270"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="17290" w:type="dxa"/>
+          <w:gridSpan w:val="10"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>(</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Goal’s</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t xml:space="preserve"> Title)</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t xml:space="preserve"> (weight % of this objective) %</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:trHeight w:val="870"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3500" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Objective</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3710" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:i/>
+              <w:iCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:i/>
+              <w:iCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>(Target under this</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:i/>
+              <w:iCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t xml:space="preserve"> </w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:i/>
+              <w:iCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Objective</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:i/>
+              <w:iCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>)</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="990" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="1350" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>(Assigned Employee Position)</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2880" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="720" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2250" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+    </w:tr>
+  </w:tbl>
+  <w:p>
+    <w:pPr>
+      <w:spacing w:after="480" w:line="20" w:lineRule="exact"/>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:sz w:val="8"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+    </w:pPr>
+  </w:p>
+  <w:p>
+    <w:pPr>
+      <w:pageBreakBefore/>
+      <w:spacing w:after="0" w:line="20" w:lineRule="exact"/>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:sz w:val="8"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+    </w:pPr>
+  </w:p>
+  <w:tbl>
+    <w:tblPr>
+      <w:tblW w:w="17760" w:type="dxa"/>
+      <w:tblInd w:w="550" w:type="dxa"/>
+      <w:tblBorders>
+        <w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+        <w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/>
+      </w:tblBorders>
+      <w:tblLayout w:type="fixed"/>
+      <w:tblCellMar>
+        <w:left w:w="100" w:type="dxa"/>
+        <w:right w:w="100" w:type="dxa"/>
+      </w:tblCellMar>
+      <w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="0"/>
+    </w:tblPr>
+    <w:tblGrid>
+      <w:gridCol w:w="3780"/>
+      <w:gridCol w:w="2610"/>
+      <w:gridCol w:w="1080"/>
+      <w:gridCol w:w="990"/>
+      <w:gridCol w:w="1350"/>
+      <w:gridCol w:w="810"/>
+      <w:gridCol w:w="1710"/>
+      <w:gridCol w:w="270"/>
+      <w:gridCol w:w="630"/>
+      <w:gridCol w:w="720"/>
+      <w:gridCol w:w="720"/>
+      <w:gridCol w:w="630"/>
+      <w:gridCol w:w="720"/>
+      <w:gridCol w:w="1710"/>
+      <w:gridCol w:w="30"/>
+    </w:tblGrid>
+    <w:tr>
+      <w:trPr>
+        <w:gridAfter w:val="1"/>
+        <w:wAfter w:w="30" w:type="dxa"/>
+        <w:trHeight w:val="330"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3780" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Total Overall Rating</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3690" w:type="dxa"/>
+          <w:gridSpan w:val="2"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="990" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="1350" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2790" w:type="dxa"/>
+          <w:gridSpan w:val="3"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="720" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="720" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2430" w:type="dxa"/>
+          <w:gridSpan w:val="2"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:gridAfter w:val="1"/>
+        <w:wAfter w:w="30" w:type="dxa"/>
+        <w:trHeight w:val="330"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3780" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Final Average Rating</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3690" w:type="dxa"/>
+          <w:gridSpan w:val="2"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="990" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="1350" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2790" w:type="dxa"/>
+          <w:gridSpan w:val="3"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="720" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="720" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2430" w:type="dxa"/>
+          <w:gridSpan w:val="2"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:gridAfter w:val="1"/>
+        <w:wAfter w:w="30" w:type="dxa"/>
+        <w:trHeight w:val="330"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3780" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Adjectival Rating</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3690" w:type="dxa"/>
+          <w:gridSpan w:val="2"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="990" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="1350" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2790" w:type="dxa"/>
+          <w:gridSpan w:val="3"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="720" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="720" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="630" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2430" w:type="dxa"/>
+          <w:gridSpan w:val="2"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:gridAfter w:val="1"/>
+        <w:wAfter w:w="30" w:type="dxa"/>
+        <w:trHeight w:val="330"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="7470" w:type="dxa"/>
+          <w:gridSpan w:val="3"/>
+          <w:vAlign w:val="bottom"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Assessed by:</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2340" w:type="dxa"/>
+          <w:gridSpan w:val="2"/>
+          <w:vAlign w:val="bottom"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Reviewed by:</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="7920" w:type="dxa"/>
+          <w:gridSpan w:val="9"/>
+          <w:vAlign w:val="bottom"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Approved by:</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:trHeight w:val="1457"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3780" w:type="dxa"/>
+          <w:vAlign w:val="bottom"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:bCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+              <w:u w:val="single"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:bCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+              <w:u w:val="single"/>
+            </w:rPr>
+            <w:t>(NAME OF THE USER)</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2610" w:type="dxa"/>
+          <w:vMerge w:val="restart"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Date:</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="4230" w:type="dxa"/>
+          <w:gridSpan w:val="4"/>
+          <w:vAlign w:val="bottom"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="540" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+              <w:u w:val="single"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+              <w:u w:val="single"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:bCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+              <w:u w:val="single"/>
+            </w:rPr>
+            <w:t>(NAME OF THE</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:bCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+              <w:u w:val="single"/>
+            </w:rPr>
+            <w:t xml:space="preserve"> PMT Chairman</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:bCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+              <w:u w:val="single"/>
+            </w:rPr>
+            <w:t>)</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="1710" w:type="dxa"/>
+          <w:vMerge w:val="restart"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Date:</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3690" w:type="dxa"/>
+          <w:gridSpan w:val="6"/>
+          <w:vAlign w:val="bottom"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:bCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:bCs/>
+              <w:sz w:val="18"/>
+              <w:szCs w:val="22"/>
+            </w:rPr>
+            <w:t>(NAME OF THE PARENT OFFICE HEAD)</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="1740" w:type="dxa"/>
+          <w:gridSpan w:val="2"/>
+          <w:vMerge w:val="restart"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>Date:</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+    </w:tr>
+    <w:tr>
+      <w:trPr>
+        <w:trHeight w:val="368"/>
+      </w:trPr>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3780" w:type="dxa"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:bCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+              <w:u w:val="single"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:b/>
+              <w:bCs/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+              <w:u w:val="single"/>
+            </w:rPr>
+            <w:t>(Position Title)</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="2610" w:type="dxa"/>
+          <w:vMerge/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="4230" w:type="dxa"/>
+          <w:gridSpan w:val="4"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="540" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>PMT</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t xml:space="preserve"> </w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="1710" w:type="dxa"/>
+          <w:vMerge/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="3690" w:type="dxa"/>
+          <w:gridSpan w:val="6"/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:jc w:val="center"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>(Position Title of the parent office Head</w:t>
+          </w:r>
+          <w:r>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+            <w:t>)</w:t>
+          </w:r>
+        </w:p>
+      </w:tc>
+      <w:tc>
+        <w:tcPr>
+          <w:tcW w:w="1740" w:type="dxa"/>
+          <w:gridSpan w:val="2"/>
+          <w:vMerge/>
+        </w:tcPr>
+        <w:p>
+          <w:pPr>
+            <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+            <w:rPr>
+              <w:rFonts w:cs="Arial"/>
+              <w:sz w:val="20"/>
+              <w:szCs w:val="24"/>
+            </w:rPr>
+          </w:pPr>
+        </w:p>
+      </w:tc>
+    </w:tr>
+  </w:tbl>
+  <w:p>
+    <w:pPr>
+      <w:spacing w:after="0" w:line="200" w:lineRule="exact"/>
+      <w:ind w:left="720"/>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:i/>
+        <w:sz w:val="20"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+    </w:pPr>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:i/>
+        <w:sz w:val="20"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
+      <w:t>Legend     1- Quality                2 – Efficiency          3 – Timeliness          4 - Average</w:t>
+    </w:r>
+  </w:p>
+  <w:p>
+    <w:pPr>
+      <w:spacing w:after="120"/>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:bCs/>
+        <w:sz w:val="28"/>
+        <w:szCs w:val="72"/>
+      </w:rPr>
+    </w:pPr>
+    <w:r>
+      <w:rPr>
+        <w:rFonts w:cs="Arial"/>
+        <w:b/>
+        <w:bCs/>
+        <w:sz w:val="28"/>
+        <w:szCs w:val="72"/>
+      </w:rPr>
+      <w:t>Supporting Documents</w:t>
+    </w:r>
+  </w:p>
+</w:body>

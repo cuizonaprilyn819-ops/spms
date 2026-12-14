@@ -61,9 +61,12 @@ class MovQuestionnaireWorkflowTest extends TestCase
         $page = $this->get(route('office-targets.show', $target))->assertOk()->getContent();
         $start = strpos($page, '<section id="target-movs"');
         $mov = substr($page, $start, strpos($page, '</section>', $start) - $start);
-        $this->assertStringNotContainsString('Prepare My IPCR Report', $mov);
+        $this->assertStringNotContainsString('Choose a report type', $mov);
         $this->assertStringContainsString('Upload MOV files', $mov);
-        $this->assertStringContainsString('Prepare My IPCR Report', substr($page, strpos($page, '</section>', $start)));
+        $report = substr($page, strpos($page, '<section aria-labelledby="target-report-heading"'));
+        $this->assertStringContainsString('Choose a report type', $report);
+        $this->assertStringContainsString(route('ipcrs.create', ['office_target_id' => $target->id]), $report);
+        $this->assertStringNotContainsString(route('upcrs.create'), $report);
         Http::fakeSequence()->push($this->response([...$this->questions(), 'mov_title' => 'Article publication evidence', 'mov_description' => 'Supporting files for the assigned university articles.']));
         $response = $this->postJson('/api/movs/questions', ['target_ref' => 'office:'.$target->id])
             ->assertOk()->assertJsonStructure(['redirect']);
@@ -78,6 +81,18 @@ class MovQuestionnaireWorkflowTest extends TestCase
         });
         $this->get($response->json('redirect'))->assertOk()->assertSee('How many articles')->assertSee('name="files[]"', false)
             ->assertSee('Article publication evidence')->assertSee('Supporting files for the assigned university articles.');
+    }
+
+    public function test_office_head_report_menu_offers_unit_report_without_an_individual_assignment(): void
+    {
+        [$employee, $target] = $this->fixture();
+        $head = User::factory()->create(['office_id' => $employee->office_id])->assignRole('Unit Head');
+
+        $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('Choose a report type')
+            ->assertSee(route('upcrs.create'), false)
+            ->assertDontSee(route('dpcrs.create'), false)
+            ->assertDontSee(route('ipcrs.create', ['office_target_id' => $target->id]), false);
     }
 
     public function test_exhausted_ai_quota_explains_why_upload_questions_cannot_start(): void
