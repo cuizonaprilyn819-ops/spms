@@ -3,6 +3,9 @@
 <div class="planning-page mx-auto max-w-7xl space-y-6 p-6">
 @include('planning.messages')
 <x-plan-lineage :plan="$plan" />
+@if($plan->employee_id === auth()->id() && $plan->state === 'draft')
+    @include('planning.ipcr-review')
+@endif
 <section class="planning-card"><h2>Weighted performance review</h2>
 <p>{{ $plan->scorecard ? 'Stage · '.ucfirst($plan->scorecard->stage) : 'A scoped Planning Officer or administrator can set duties, weights and signatories before submission.' }}</p>
 <a class="font-semibold text-blue-800 underline" href="{{ route('scorecards.show',$plan) }}">Open scorecard and signatories</a></section>
@@ -18,12 +21,12 @@
 <button>Add separate duty</button></form></details>
 @endif
 <section id="responsibility" class="planning-card"><div class="flex flex-wrap justify-between gap-3"><div><h2>Commitments and responsibility</h2><p class="text-sm text-slate-600">Reviewer: {{ $plan->reviewer->name }}. Planning approval is separate from final performance review.</p>
-@if($plan->parent)<a href="{{ route('planning.show',$plan->parent) }}" class="text-blue-700 underline">Parent: {{ strtoupper($plan->parent->level) }} #{{ $plan->parent_id }}</a>
+@if($plan->parent && app(\App\Services\PlanningOrganization::class)->canView(auth()->user(), $plan->parent))<a href="{{ route('planning.show',$plan->parent) }}" class="text-blue-700 underline">Parent: {{ strtoupper($plan->parent->level) }} #{{ $plan->parent_id }}</a>
 @endif
 @if($plan->head_exception_reason)<p>Head’s reporting path: {{ $plan->head_exception_reason }}</p>
 @endif</div><div class="space-x-3"><a class="text-blue-700 underline" href="{{ route('planning.export',[$plan,'pdf']) }}">PDF</a><a class="text-blue-700 underline" href="{{ route('planning.export',[$plan,'excel']) }}">Excel</a></div></div>
 @if($canManage && $plan->state==='draft')<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'submit']) }}">
-@csrf<button>Submit commitments for review</button></form>
+@csrf<button x-data="{ unsaved: false }" @ipcr-edited.window="unsaved = $event.detail" :disabled="unsaved">Submit commitments for review</button></form>
 @endif
 @if($plan->employee_id===auth()->id() && in_array($plan->state,['draft','submitted']))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'agree']) }}">
 @csrf<label><input type="checkbox" name="confirmed" value="1" required> I discussed and agree with these commitments.</label><button>Record my agreement</button></form>
@@ -48,9 +51,10 @@
 @csrf<label>Reason<textarea name="reason" required></textarea></label><button class="is-secondary">Open a new revision for review</button></form></details>
 @endif
 </section>
-@if($plan->parent && $canManage && $plan->state==='draft')<section class="planning-card"><h2>Get relevant targets</h2><p>Drafts do not reserve quantities. Approval checks the remaining allocation again.</p><form method="post" action="{{ route('planning.suggest',$plan) }}" class="planning-form">
+@php($availableSources = $plan->level === 'ipcr' ? $sources->reject(fn($s) => $lines->contains(fn($row) => $row['target']->root_target_id === $s['target']->root_target_id)) : $sources)
+@if($plan->parent && $canManage && $plan->state==='draft' && ($plan->level !== 'ipcr' || $availableSources->isNotEmpty()))<section class="planning-card"><h2>Get relevant targets</h2><p>Drafts do not reserve quantities. Approval checks the remaining allocation again.</p><form method="post" action="{{ route('planning.suggest',$plan) }}" class="planning-form">
 @csrf<button>Suggest relevance from verified duties</button></form>
-@forelse($sources as $source)
+@forelse($availableSources as $source)
 @php($t=$source['target'])<div class="my-4 rounded border p-4"><h3>#{{ $t->id }} · {{ $t->target }}</h3><p>{{ $t->success_indicator }}</p><p>{{ $t->quantity }} {{ $t->unit }} · {{ $t->standards }}</p><p>Unallocated: {{ $source['summary']['unallocated'] ?? 'Not a divisible count' }}</p>
 @if($source['eligible'])<form class="planning-form" method="post" action="{{ route('planning.target',$plan) }}">
 @csrf<input type="hidden" name="parent_target_id" value="{{ $t->id }}"><label>Local target title (optional)<input name="local_target" maxlength="255" placeholder="Use wording appropriate to your office"></label><label>Your committed quantity<input type="number" name="quantity" min="0.01" step="0.01" value="{{ $t->measurement==='count' ? '' : $t->quantity }}" required></label>

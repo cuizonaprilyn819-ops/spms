@@ -8,6 +8,7 @@ use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EvaluationController;
 use App\Http\Controllers\EvaluationCycleController;
 use App\Http\Controllers\EvidenceAnalysisController;
+use App\Http\Controllers\FacultyIpcrController;
 use App\Http\Controllers\GuidedTargetController;
 use App\Http\Controllers\HistoricalPcrController;
 use App\Http\Controllers\HrHeadRatingController;
@@ -70,6 +71,9 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::put('evidence/{type}/{id}/statement', [EvidenceAnalysisController::class, 'update'])->name('evidence.statement');
     Route::post('evidence/{type}/{id}/answers', [EvidenceAnalysisController::class, 'answers'])->middleware('throttle:10,1')->name('evidence.answers');
 
+    Route::post('planning/generate-ipcr/{cycle}', [FacultyIpcrController::class, 'generate'])->middleware('throttle:15,1')->name('planning.generate-ipcr');
+    Route::post('planning/{plan}/ipcr-wording', [FacultyIpcrController::class, 'suggest'])->middleware('throttle:6,1')->name('planning.ipcr-wording');
+    Route::post('planning/{plan}/ipcr-review', [FacultyIpcrController::class, 'save'])->name('planning.ipcr-review');
     Route::get('planning', [CommitmentPlanningController::class, 'index'])->name('planning.index');
     Route::post('movs/questions', [MovController::class, 'questions'])->middleware('throttle:10,1')->name('movs.questions');
     Route::get('office-target-proposals', [\App\Http\Controllers\OfficeTargetProposalController::class, 'index'])->name('office-target-proposals.index');

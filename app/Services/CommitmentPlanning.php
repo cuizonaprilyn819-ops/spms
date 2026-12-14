@@ -288,6 +288,24 @@ class CommitmentPlanning
         });
     }
 
+    private function checkGeneratedSources(CommitmentPlan $plan): void
+    {
+        if ($plan->level !== 'ipcr') {
+            return;
+        }
+        foreach ($plan->targets as $line) {
+            if (empty($line->allocation_basis['generated'])) {
+                continue;
+            }
+            $source = $line->parentTarget;
+            if (! $source || $source->needs_reconciliation || $source->plan_revision !== $plan->parent?->revision
+                || FacultyIpcr::sourceSignature($source) !== ($line->allocation_basis['source_signature'] ?? null)
+                || ! $this->eligible($source, $plan)) {
+                $this->fail('Your UPCR target or eligibility changed. Reconcile the linked target before continuing.');
+            }
+        }
+    }
+
     public function submit(CommitmentPlan $plan, User $actor): void
     {
         abort_unless($this->organization->canPrepare($actor, $plan), 403);
@@ -298,6 +316,7 @@ class CommitmentPlanning
             if (! $plan->targets()->exists() || $plan->targets()->where('needs_reconciliation', true)->exists()) {
                 $this->fail('Add and reconcile the plan’s target lines before submitting.');
             }
+            $this->checkGeneratedSources($plan);
             if ($card = $plan->scorecard) {
                 app(PcrScoring::class)->checkLayout($card->layout, $plan->targets()->get());
             }
@@ -327,6 +346,7 @@ class CommitmentPlanning
             if ($plan->level === 'ipcr' && ! $plan->agreed_at) {
                 $this->fail('The employee must record agreement before commitment approval.');
             }
+            $this->checkGeneratedSources($plan);
             // Recheck the original reviewer's dispositions even when a second signer approves.
             app(TargetConflictReview::class)->assertApproval($plan, $plan->reviewer);
             if (($card = $plan->scorecard) && $card->commitment_approver_id && !$card->reviewed_at) {

@@ -20,6 +20,7 @@
                 @include('historical-pcrs.cards', ['items' => $historicalPcrs->take(4)])
             </section>
             <div id="current-report-forms">
+                <x-generate-ipcr />
             <p class="mb-4 text-sm text-slate-500">Generate reports anytime, before or after the evaluation period. Unrecorded accomplishments remain blank. All generations are logged.</p>
             <div class="mb-6 flex flex-wrap gap-3">
                 @foreach($reports as $type => $title)

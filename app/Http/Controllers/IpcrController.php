@@ -52,6 +52,7 @@ class IpcrController extends Controller
             'sourceUpcr' => $sourceUpcr,
             'upcrs' => Upcr::with(['dpcr.opcr.evaluationCycle', 'dpcr.opcr.office', 'employee'])
                 ->whereHas('employee', fn ($query) => $query->where('office_id', request()->user()->office_id))
+                ->whereDoesntHave('dpcr.opcr.evaluationCycle', fn ($q) => $q->where('planning_enabled', true))
                 ->where('status', Upcr::STATUS_APPROVED)
                 ->orderByDesc('created_at')
                 ->get(),

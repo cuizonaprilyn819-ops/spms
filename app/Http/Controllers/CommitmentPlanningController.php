@@ -238,6 +238,9 @@ class CommitmentPlanningController extends Controller
                     $data['quantity'] = $source->quantity;
                 }
                 $data += ['scope_metadata' => $source->scope_metadata, 'parent_target_id' => $source->id, 'source_revision' => $plan->parent->revision, 'needs_reconciliation' => false, 'allocation_basis' => ['override_reason' => $data['override_reason'], 'confirmed_by' => $r->user()->id, 'suggestion' => $this->planning->suggestion($source)]];
+                if ($target->allocation_basis['generated'] ?? false) {
+                    $data['allocation_basis'] += ['generated' => true, 'source_signature' => \App\Services\FacultyIpcr::sourceSignature($source), 'upcr_indicator' => $source->success_indicator, 'dpcr_target_id' => $source->parent_target_id, 'period_id' => $plan->evaluation_cycle_id];
+                }
                 $local = $r->validate(['local_target' => ['nullable', 'string', 'max:255']]);
                 if (isset($local['local_target'])) {
                     $data['target'] = $local['local_target'];
@@ -319,7 +322,9 @@ class CommitmentPlanningController extends Controller
     public function suggest(Request $r, CommitmentPlan $plan, AiAssistant $ai)
     {
         $this->manage($r, $plan);
-        $context = ['office_mandate' => $plan->office->mandate, 'employee_duties' => $plan->employee?->planning_duties, 'targets' => $plan->parent?->targets()->get(['id', 'target', 'success_indicator', 'standards'])->toArray() ?? []];
+        $context = ['office_mandate' => $plan->office->mandate, 'employee_duties' => $plan->employee?->planning_duties, 'targets' => $plan->parent?->targets()->get()
+            ->filter(fn ($source) => $plan->level !== 'ipcr' || $this->planning->eligible($source, $plan))
+            ->map(fn ($source) => $source->only('id', 'target', 'success_indicator', 'standards'))->values()->all() ?? []];
         try {
             $draft = $ai->draft('cascade', $context);
         } catch (\RuntimeException $e) {

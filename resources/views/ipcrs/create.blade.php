@@ -5,6 +5,9 @@
 
     <div class="py-8">
         <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+            @php($options = $sourceTarget ? [] : app(\App\Services\FacultyIpcr::class)->choices(auth()->user()))
+            <x-generate-ipcr :options="$options" />
+            @if(!$options || $upcrs->isNotEmpty())
             <div class="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
                 <form method="POST" action="{{ route('ipcrs.store') }}" class="space-y-6">
                     @csrf
@@ -66,6 +69,7 @@
                     </div>
                 </form>
             </div>
+            @endif
         </div>
     </div>
 </x-app-layout>
