@@ -35,8 +35,7 @@ class UpcrController extends Controller
 
     public function create(): View
     {
-        abort_unless(request()->user()->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR', 'HR Head', 'Planning Officer']) && request()->user()->office_id, 403);
-        abort_if(request()->user()->hasAnyRole(['Division Head', 'Unit Head']) && ! request()->user()->hasAnyRole(['Administrator', 'Planning Officer', 'HR', 'HR Head']) && request()->user()->organizationalReportType() !== 'upcr', 403);
+        abort_unless(request()->user()->canPrepareOrganizationalReport('upcr'), 403);
 
         return view('upcrs.create', [
             'dpcrs' => Dpcr::with(['opcr.evaluationCycle', 'opcr.office', 'employee'])
@@ -50,8 +49,7 @@ class UpcrController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        abort_unless($request->user()->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR', 'HR Head', 'Planning Officer']) && $request->user()->office_id, 403);
-        abort_if($request->user()->hasAnyRole(['Division Head', 'Unit Head']) && ! $request->user()->hasAnyRole(['Administrator', 'Planning Officer', 'HR', 'HR Head']) && $request->user()->organizationalReportType() !== 'upcr', 403);
+        abort_unless($request->user()->canPrepareOrganizationalReport('upcr'), 403);
         $data = $request->validate([
             'dpcr_id' => ['required', 'integer', Rule::exists('dpcrs', 'id')],
             'employee_id' => ['required', 'integer', Rule::exists('users', 'id')],

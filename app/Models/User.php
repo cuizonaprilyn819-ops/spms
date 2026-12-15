@@ -30,6 +30,24 @@ class User extends Authenticatable
         return $this->office_id && Office::where('parent_office_id', $this->office_id)->exists() ? 'dpcr' : 'upcr';
     }
 
+    public function canPrepareOrganizationalReport(string $type): bool
+    {
+        if (! $this->office_id) {
+            return false;
+        }
+        if ($type === 'opcr') {
+            return $this->hasRole('Campus Director');
+        }
+        if (! in_array($type, ['dpcr', 'upcr'], true)
+            || ! $this->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR', 'HR Head', 'Planning Officer'])) {
+            return false;
+        }
+
+        return ! $this->hasAnyRole(['Division Head', 'Unit Head'])
+            || $this->hasAnyRole(['Administrator', 'Planning Officer', 'HR', 'HR Head'])
+            || $this->organizationalReportType() === $type;
+    }
+
     public function usesMyReports(): bool
     {
         return $this->hasRole('Employee') && ! $this->hasAnyRole(['Administrator', 'HR', 'HR Head', 'HRM Office II', 'Campus Director', 'Planning Officer', 'Supervisor', 'Unit Head', 'Division Head']);

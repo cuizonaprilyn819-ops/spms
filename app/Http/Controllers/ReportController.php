@@ -151,6 +151,9 @@ class ReportController extends Controller
 
     private function pdfDocument(string $type, array $data): \Barryvdh\DomPDF\PDF
     {
+        if ($type === 'upcr') {
+            return Pdf::loadView('reports.exports.upcr', $data)->setPaper('legal', 'landscape');
+        }
         if ($type !== 'ipcr') {
             return Pdf::loadView('reports.exports.pdf', $data)->setPaper('a4', 'landscape');
         }
@@ -197,7 +200,7 @@ class ReportController extends Controller
 
     private function wordDownload(string $type, ?int $finishedId = null): Response
     {
-        $report = $this->reportData($type, true, $finishedId, $type === 'ipcr');
+        $report = $this->reportData($type, true, $finishedId, true);
         return response(app(\App\Services\WordReport::class)->generate($report), 200, [
             'Content-Type' => \App\Services\WordReport::MIME,
             'Content-Disposition' => 'attachment; filename="'.$this->filename($type, 'docx', $finishedId).'"',
@@ -253,6 +256,7 @@ class ReportController extends Controller
             'dpcr' => Dpcr::with(['opcr.evaluationCycle', 'opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
                 ->latest(),
             'upcr' => Upcr::with(['dpcr.opcr.evaluationCycle', 'dpcr.opcr.office', 'employee.office', 'preparedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
+                ->where(fn ($upcrs) => $this->scopeUpcrRecords($upcrs))
                 ->latest(),
             'ipcr' => Ipcr::with(['upcr.dpcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
                 ->where(fn ($query) => $this->scopeIpcrRecords($query))
@@ -267,7 +271,8 @@ class ReportController extends Controller
         return $model::query()
             ->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))))
             ->where('status', $model::STATUS_APPROVED)
-            ->when($type === 'ipcr', fn ($query) => $query->where(fn ($ipcrs) => $this->scopeIpcrRecords($ipcrs)));
+            ->when($type === 'ipcr', fn ($query) => $query->where(fn ($ipcrs) => $this->scopeIpcrRecords($ipcrs)))
+            ->when($type === 'upcr', fn ($query) => $query->where(fn ($upcrs) => $this->scopeUpcrRecords($upcrs)));
     }
 
     private function scopeIpcrRecords(Builder $query): void
@@ -276,6 +281,12 @@ class ReportController extends Controller
         $query->where(fn ($legacy) => $legacy->whereDoesntHave('commitmentPlan')->legacyVisibleTo($viewer))
             ->orWhere(fn ($planned) => $planned->whereHas('commitmentPlan')
                 ->when($viewer->usesMyReports(), fn ($own) => $own->where('employee_id', $viewer->id)));
+    }
+
+    private function scopeUpcrRecords(Builder $query): void
+    {
+        $query->whereHas('commitmentPlan')
+            ->orWhere(fn ($legacy) => $legacy->whereDoesntHave('commitmentPlan')->legacyVisibleTo(request()->user()));
     }
 
     private function archiveRow(string $type, object $record): array
@@ -405,6 +416,9 @@ class ReportController extends Controller
         }
 
         $schoolFormat = $schoolPdf && $type === 'ipcr' ? app(\App\Services\IpcrPdfFormat::class)->data($record, $targetLines, $rows) : [];
+        if ($schoolPdf && $type === 'upcr') {
+            $schoolFormat = app(\App\Services\UpcrSchoolFormat::class)->data($record, $targetLines, $rows);
+        }
 
         return [
             'heading' => $this->formHeading($type),

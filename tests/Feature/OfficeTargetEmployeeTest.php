@@ -45,7 +45,15 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->actingAs($planner)->get(route('office-targets.show', $target))->assertOk()->assertSee('Approve MOV');
         $this->patch($reviewUrl, ['decision' => 'returned'])->assertSessionHasErrors('mov_review_reason');
         $this->patch($reviewUrl, ['decision' => 'returned', 'mov_review_reason' => 'Include the system identifier.'])->assertSessionHasNoErrors()->assertRedirect();
-        $this->actingAs($employee)->get(route('office-targets.show', $target))->assertOk()->assertSee('Include the system identifier.');
+        $this->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('Include the system identifier.')->assertDontSee('Upload revised MOV');
+        $this->actingAs($employee)->get(route('office-targets.show', $target))->assertOk()
+            ->assertSeeInOrder(['Upload revised MOV', 'Include the system identifier.']);
+        config(['spms.ai.enabled' => true]);
+        $this->get(route('office-targets.show', $target))->assertOk()
+            ->assertSeeInOrder(['Upload revised MOV', 'Include the system identifier.'])
+            ->assertSee(route('movs.create', ['office_target_id' => $target->id]), false);
+        config(['spms.ai.enabled' => false]);
         $this->assertNotEmpty(app(\App\Services\ReportEvidence::class)->issues($report));
         $this->actingAs($head)->patch($ratingUrl, $rating)->assertUnprocessable();
 
@@ -183,7 +191,9 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->actingAs($employee);
         $completionUrl = route('target-movs.complete', $target);
         $this->patch($completionUrl)->assertRedirect();
-        $this->get(route('office-targets.show', $target))->assertOk()->assertSee('Prepare My IPCR Report');
+        $this->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('Choose a report type')
+            ->assertSee(route('ipcrs.create', ['office_target_id' => $target->id]), false);
         $this->get(route('ipcrs.create', ['office_target_id' => $target->id]))->assertOk()->assertSee($target->success_indicator);
         $this->get(route('ipcrs.create', ['office_target_id' => $target->id]))->assertDontSee('Linked UPCR')->assertDontSee('No approved UPCR');
         $ipcrData = ['office_target_id' => $target->id, 'title' => 'Completed Target IPCR', 'success_indicators' => $target->success_indicator];

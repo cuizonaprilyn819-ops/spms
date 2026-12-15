@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Ipcr, Office, PerformanceTarget, ReportGeneration, User};
+use App\Models\{Ipcr, Office, OfficeTarget, PerformanceTarget, ReportGeneration, TargetDocument, Upcr, User};
 use App\Services\WordReport;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -114,5 +114,52 @@ class WordReportExportTest extends TestCase
         $this->get(route('reports.finished.word', ['ipcr', $managedReport->id]))->assertOk();
         $this->get(route('reports.finished.word', ['ipcr', $outsideReport->id]))->assertNotFound();
         $this->get(route('ipcrs.show', $outsideReport))->assertForbidden();
+    }
+
+    public function test_upcr_uses_the_school_form_with_linked_goal_groups_and_scoped_exports(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $office = Office::factory()->create(['campus' => 6]);
+        $other = Office::factory()->create(['campus' => 6]);
+        $supervisor = User::factory()->create(['office_id' => $office->id])->assignRole('Supervisor');
+        $report = Upcr::factoryLike()->create(['employee' => $supervisor, 'status' => Upcr::STATUS_APPROVED]);
+        $outside = Upcr::factoryLike()->create([
+            'dpcr' => $report->dpcr,
+            'employee' => User::factory()->create(['office_id' => $other->id]), 'status' => Upcr::STATUS_APPROVED,
+        ]);
+        $cycle = $report->dpcr->opcr->evaluationCycle;
+        $source = TargetDocument::create([
+            'created_by' => $supervisor->id, 'evaluation_cycle_id' => $cycle->id,
+            'original_name' => 'planning.pdf', 'path' => 'documents/planning.pdf', 'mime_type' => 'application/pdf',
+        ]);
+        foreach (['Service desk', 'Network & systems'] as $goalTitle) {
+            $target = OfficeTarget::create([
+                'evaluation_cycle_id' => $cycle->id, 'title' => $goalTitle, 'success_indicator' => 'Complete '.$goalTitle,
+                'target_value' => 1, 'unit_of_measure' => 'activity', 'weight' => 15,
+                'deadline' => $cycle->periodEnd(), 'created_by' => $supervisor->id,
+            ]);
+            $target->offices()->attach($office->id, ['upcr_id' => $report->id, 'allocated_target_value' => 1]);
+            $source->drafts()->create(['office_target_id' => $target->id, 'proposal' => ['goal_hierarchy' => [
+                'category' => 'Core Functions', 'category_weight' => 30, 'goal_title' => $goalTitle,
+                'goal_weight' => 15, 'objective' => 'Improve reliability',
+            ]]]);
+        }
+
+        $this->actingAs($supervisor);
+        $word = $this->get(route('reports.word', 'upcr'))->assertOk()->assertHeader('Content-Type', WordReport::MIME);
+        $xml = $this->documentXml($word->getContent());
+        $this->assertStringContainsString('w:w="20160" w:h="12240" w:orient="landscape"', $xml);
+        $this->assertSame(1, substr_count($xml, 'Core Functions (30%)'));
+        $this->assertStringContainsString('Service desk (15%)', $xml);
+        $this->assertStringContainsString('Network &amp; systems (15%)', $xml);
+        $this->assertStringContainsString('Complete Network &amp; systems', $xml);
+        $this->assertStringContainsString('Improve reliability', $xml);
+        $this->assertStringContainsString('Supporting Documents', $xml);
+        $this->assertStringNotContainsString('(NAME OF THE USER)', $xml);
+        $this->assertSame([$report->id], ReportGeneration::latest('id')->first()->record_ids);
+
+        $this->get(route('reports.finished.word', ['upcr', $report->id]))->assertOk();
+        $this->get(route('reports.finished.pdf', ['upcr', $report->id]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get(route('reports.finished.word', ['upcr', $outside->id]))->assertNotFound();
     }
 }

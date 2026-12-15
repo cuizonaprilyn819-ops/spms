@@ -28,7 +28,7 @@ class OpcrController extends Controller
 
     public function create(): View
     {
-        abort_unless(request()->user()->hasRole('Campus Director') && request()->user()->office_id, 403);
+        abort_unless(request()->user()->canPrepareOrganizationalReport('opcr'), 403);
         return view('opcrs.create', [
             'cycles' => \App\Models\EvaluationCycle::where('status', 'open')->orderByDesc('year')->get(),
             'offices' => \App\Models\Office::forCampus()->whereKey(request()->user()->office_id)->get(),
@@ -37,7 +37,7 @@ class OpcrController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        abort_unless($request->user()->hasRole('Campus Director') && $request->user()->office_id, 403);
+        abort_unless($request->user()->canPrepareOrganizationalReport('opcr'), 403);
         $data = $request->validate([
             'evaluation_cycle_id' => ['required', 'integer', 'exists:evaluation_cycles,id'],
             'office_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('offices', 'id')->where('is_active', true)->where('campus', config('hinunangan.campus_id'))],
