@@ -23,6 +23,8 @@
     @elseif($canSubmit)
     @php
         $assignment = $target->assignedEmployees()->whereKey($user->id)->first();
+        $returned = $requiresMovReview && $assignment->pivot->accepted_at
+            && $movReview->latest($target->id, $user->id, $user->office_id)?->planningReview?->action === \App\Services\TargetMovReview::RETURNED;
     @endphp
     @unless($assignment->pivot->accepted_at)<form method="POST" action="{{ route('office-targets.accept', $target) }}" class="mt-3">@csrf @method('PATCH')<button class="rounded-lg border px-4 py-2">Accept assignment</button></form>@endunless
     @if($assignment->pivot->completed_at)
@@ -36,7 +38,7 @@
     @endif
     @if($assignment->pivot->accepted_at)
     @if(config('spms.ai.enabled'))
-    <a href="{{ route('movs.create', ['office_target_id' => $target->id]) }}" class="mt-4 inline-flex min-h-11 items-center rounded-lg bg-spms-navy px-4 py-2 text-sm font-semibold text-white">Upload MOV files</a>
+    <a href="{{ route('movs.create', ['office_target_id' => $target->id]) }}" class="mt-4 inline-flex min-h-11 items-center rounded-lg bg-spms-navy px-4 py-2 text-sm font-semibold text-white">{{ $returned ? 'Upload revised MOV' : 'Upload MOV files' }}</a>
     <p class="mt-2 text-xs text-gray-600">Attach files first. AI analyzes the evidence, then asks only for missing details before preparing your report summary.</p>
     @else
     <form method="POST" action="{{ route('target-movs.store', $target) }}" enctype="multipart/form-data" class="mt-4 space-y-3">
@@ -57,7 +59,7 @@
         @foreach ($errors->get('files.*') as $fileErrors)
             <x-input-error :messages="$fileErrors" />
         @endforeach
-        <x-primary-button>Submit MOV</x-primary-button>
+        <x-primary-button>{{ $returned ? 'Upload revised MOV' : 'Submit MOV' }}</x-primary-button>
     </form>
     @endif
     @endif
@@ -93,8 +95,7 @@
                 @if($requiresMovReview)
                     <x-target-mov-planning-review :file="$submission['review']"
                         :can-decide="$reviewOffice && $movReview->canDecide($user, $mov, $reviewOffice)"
-                        :show-rating="$headApproved->has($index)" :report="$reportsToRate->get($mov->user_id)"
-                        :uploads-locked="$uploadsLocked && (int) $mov->user_id === $user->id" />
+                        :show-rating="$headApproved->has($index)" :report="$reportsToRate->get($mov->user_id)" />
                 @endif
                 @if($requiresMovReview && $submission['review']->planningReview)
                     <details class="mt-4">

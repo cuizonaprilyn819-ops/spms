@@ -1,4 +1,4 @@
-@props(['file', 'canDecide', 'showRating' => false, 'report' => null, 'uploadsLocked' => false])
+@props(['file', 'canDecide', 'showRating' => false, 'report' => null])
 @php
     $decision = $file->planningReview;
 @endphp
@@ -24,9 +24,6 @@
         @elseif($decision)
             <p class="mt-2 font-semibold text-amber-800">Returned for revision</p>
             <p class="mt-1 whitespace-pre-line">{{ $decision->after['reason'] }}</p>
-            @if(!$uploadsLocked && $file->user_id === auth()->id())
-                <a class="mt-2 inline-block font-semibold underline" href="{{ route('movs.create', ['office_target_id' => $file->office_target_id]) }}">Upload revised MOV</a>
-            @endif
         @else
             <p class="mt-2 text-slate-600">Awaiting Planning Officer approval.</p>
             @if($canDecide)
