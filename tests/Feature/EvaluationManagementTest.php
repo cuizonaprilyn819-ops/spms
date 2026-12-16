@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Evaluation;
+use App\Models\{Ipcr, Office, OfficeTarget};
 use App\Models\PerformanceTarget;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
@@ -12,6 +13,54 @@ use Tests\TestCase;
 class EvaluationManagementTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_campus_director_can_rate_only_the_office_head_for_an_approved_target(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $directorOffice = Office::factory()->activeForCampus()->create();
+        $director = User::factory()->create(['office_id' => $directorOffice->id])->assignRole('Campus Director');
+        $directorOffice->update(['head_id' => $director->id]);
+        $office = Office::factory()->activeForCampus()->create(['parent_office_id' => $directorOffice->id]);
+        $head = User::factory()->create(['office_id' => $office->id, 'name' => 'Eligible Office Head'])->assignRole('Supervisor');
+        $office->update(['head_id' => $head->id]);
+        $employee = User::factory()->create(['office_id' => $office->id, 'name' => 'Ordinary Employee'])->assignRole('Employee');
+        $cycle = \App\Models\EvaluationCycle::create(['year' => 2026, 'semester' => '2nd Semester', 'status' => 'open']);
+        $target = OfficeTarget::create([
+            'title' => 'Assigned head target', 'success_indicator' => 'One checklist', 'target_value' => 1, 'unit_of_measure' => 'checklist',
+            'weight' => 20, 'deadline' => '2026-12-31', 'priority' => 'medium', 'created_by' => $director->id, 'evaluation_cycle_id' => $cycle->id,
+        ]);
+        $target->offices()->attach($office->id, ['allocated_target_value' => 1]);
+        $target->assignedEmployees()->attach($head->id, ['assigned_by' => $director->id, 'accepted_at' => now(), 'completed_at' => now(), 'allocated_target_value' => 1, 'completed_value' => 1]);
+        \Illuminate\Support\Facades\Storage::fake('local')->put('head-checklist.png', 'Evidence for the checklist');
+        \App\Models\TargetMov::create(['office_target_id' => $target->id, 'office_id' => $office->id, 'user_id' => $head->id,
+            'accomplishment' => 'One checklist', 'path' => 'head-checklist.png', 'original_name' => 'head-checklist.png']);
+        $headReport = ['employee_id' => $head->id, 'prepared_by' => $head->id, 'title' => 'Head report', 'status' => Ipcr::STATUS_APPROVED];
+        $approved = Ipcr::create([...$headReport, 'office_target_id' => $target->id, 'status' => Ipcr::STATUS_SUBMITTED]);
+        $draft = Ipcr::create([...$headReport, 'status' => Ipcr::STATUS_DRAFT]);
+        $draftTarget = PerformanceTarget::factoryLike()->create(['targetable' => $draft, 'target' => 'Draft-only target']);
+        $ordinaryReport = Ipcr::create([...$headReport, 'employee_id' => $employee->id, 'prepared_by' => $employee->id]);
+        $ordinaryTarget = PerformanceTarget::factoryLike()->create(['targetable' => $ordinaryReport, 'target' => 'Ordinary staff target']);
+        $report = Ipcr::create($headReport);
+        $approvedTarget = PerformanceTarget::factoryLike()->create(['targetable' => $report, 'target' => 'Approved report target']);
+
+        $this->actingAs($director)->get(route('evaluations.create'))->assertOk()->assertDontSee($target->title);
+        $this->get(route('ipcrs.show', $approved))->assertOk()->assertDontSee('Save rating');
+        $this->patch(route('report-workflow.approve', ['ipcr', $approved]))->assertRedirect();
+        $this->assertTrue($approved->fresh()->isApproved());
+        $this->assertNull($approved->fresh()->average_rating);
+        $this->get(route('evaluations.create'))->assertOk()->assertSee('Rate Office Head')
+            ->assertSee($head->name)->assertSee($target->title)->assertSee($approvedTarget->target)
+            ->assertDontSee($employee->name)->assertDontSee($ordinaryTarget->target)->assertDontSee($draftTarget->target);
+        $scores = ['quality_rating' => 5, 'efficiency_rating' => 4, 'timeliness_rating' => 5];
+        $this->post(route('evaluations.store'), [...$scores, 'employee_id' => $employee->id, 'director_target' => 'performance:'.$ordinaryTarget->id])->assertForbidden();
+        $this->post(route('evaluations.store'), [...$scores, 'employee_id' => $head->id, 'director_target' => 'performance:'.$draftTarget->id])->assertForbidden();
+        $this->post(route('evaluations.store'), [...$scores, 'employee_id' => $employee->id, 'director_target' => 'assignment:'.$approved->id])->assertForbidden();
+        $this->post(route('evaluations.store'), [...$scores, 'employee_id' => $head->id, 'director_target' => 'assignment:'.$approved->id])->assertRedirect();
+        $this->assertDatabaseHas('evaluations', ['ipcr_id' => $approved->id, 'employee_id' => $head->id, 'rated_by' => $director->id]);
+        $this->get(route('evaluations.show', Evaluation::sole()))->assertOk()->assertSee($target->title);
+        $this->post(route('evaluations.store'), [...$scores, 'employee_id' => $head->id, 'director_target' => 'assignment:'.$approved->id])
+            ->assertSessionHasErrors('director_target');
+    }
 
     public function test_supervisors_can_rate_employees_with_remarks(): void
     {

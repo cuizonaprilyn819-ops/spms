@@ -56,8 +56,17 @@ class TargetMovReview
 
     public function canRate(User $reviewer, Ipcr $report): bool
     {
-        return $reviewer->id !== (int) $report->employee_id && $reviewer->id !== (int) $report->prepared_by
+        return ! $reviewer->hasRole('Campus Director')
+            && $reviewer->id !== (int) $report->employee_id && $reviewer->id !== (int) $report->prepared_by
             && $this->isResponsibleHead($reviewer, $report->employee?->office, (int) $report->employee_id);
+    }
+
+    public function canApproveHeadReport(User $director, Ipcr $report): bool
+    {
+        return $director->hasRole('Campus Director')
+            && $director->id !== (int) $report->employee_id && $director->id !== (int) $report->prepared_by
+            && $this->isResponsibleHead($director, $report->employee?->office, (int) $report->employee_id)
+            && User::officeHeads()->whereKey($report->employee_id)->exists();
     }
 
     public function isResponsibleHead(User $reviewer, ?Office $office, int $employeeId): bool

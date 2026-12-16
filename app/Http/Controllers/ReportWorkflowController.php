@@ -130,8 +130,9 @@ class ReportWorkflowController extends Controller
         $form = $this->report($type, $report);
         abort_if($request->user()->hasRole('Planning Officer'), 403, 'Planning Officers review reports after office-head approval.');
         $movReview = app(\App\Services\TargetMovReview::class);
+        $headApprovalOnly = $form instanceof Ipcr && $movReview->canApproveHeadReport($request->user(), $form);
         if ($form instanceof Ipcr && $movReview->required($form->officeTarget)) {
-            abort_unless($movReview->canRate($request->user(), $form), 403, 'Only the responsible office head can rate this IPCR.');
+            abort_unless($headApprovalOnly || $movReview->canRate($request->user(), $form), 403, 'Only the responsible office head can rate this IPCR.');
         } else {
             $this->authorizeReviewer($request, $form);
         }
@@ -144,7 +145,8 @@ class ReportWorkflowController extends Controller
         abort_unless(in_array($form->status, [$form::STATUS_SUBMITTED, $form::STATUS_RESUBMITTED], true), 422);
         $ratings = [];
         $pcrCycle = app(PcrCompliance::class)->cycle($form);
-        if ($form instanceof Ipcr && ($form->office_target_id || $pcrCycle?->pcr_submission_due_at)) {
+        if (! $headApprovalOnly && $form instanceof Ipcr && ($form->office_target_id || $pcrCycle?->pcr_submission_due_at)) {
+            abort_if($request->user()->hasRole('Campus Director'), 403, 'Rate office heads through Evaluations after approval.');
             abort_if((int) $form->employee_id === (int) $request->user()->id, 403, 'You cannot rate your own IPCR.');
             $ratings = $request->validate([
                 'quality_rating' => ['required', 'numeric', 'min:0', 'max:5'],

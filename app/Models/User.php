@@ -48,6 +48,15 @@ class User extends Authenticatable
             || $this->organizationalReportType() === $type;
     }
 
+    public function scopeOfficeHeads(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where(function ($heads) {
+            $heads->whereHas('office', fn ($office) => $office->whereColumn('offices.head_id', 'users.id'))
+                ->orWhere(fn ($legacy) => $legacy->whereHas('office', fn ($office) => $office->whereNull('head_id')->where('organization_scope', 'legacy'))
+                    ->role(['Supervisor', 'Division Head', 'Unit Head', 'HR Head']));
+        });
+    }
+
     public function usesMyReports(): bool
     {
         return $this->hasRole('Employee') && ! $this->hasAnyRole(['Administrator', 'HR', 'HR Head', 'HRM Office II', 'Campus Director', 'Planning Officer', 'Supervisor', 'Unit Head', 'Division Head']);

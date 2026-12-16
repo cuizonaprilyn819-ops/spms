@@ -16,7 +16,7 @@ class HrHeadRatingController extends Controller
         $role = $this->role($request);
         $personnel = $this->personnel($role);
 
-        $evaluations = Evaluation::with(['employee.office', 'employee.roles', 'performanceTarget', 'ratedBy'])
+        $evaluations = Evaluation::with(['employee.office', 'employee.roles', 'performanceTarget', 'ipcr.officeTarget', 'ratedBy'])
             ->whereHas('employee', $personnel)
             ->latest()
             ->paginate(10, ['*'], 'evaluations_page')
@@ -47,7 +47,7 @@ class HrHeadRatingController extends Controller
         $role = $this->role($request);
         $personnel = $this->personnel($role);
 
-        $evaluations = Evaluation::with(['employee.office', 'performanceTarget', 'ratedBy'])
+        $evaluations = Evaluation::with(['employee.office', 'performanceTarget', 'ipcr.officeTarget', 'ratedBy'])
             ->whereHas('employee', $personnel)->latest()->get();
         $ipcrRatings = Ipcr::with(['employee.office', 'approvedBy'])
             ->where('status', Ipcr::STATUS_APPROVED)

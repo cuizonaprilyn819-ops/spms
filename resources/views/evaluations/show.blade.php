@@ -30,8 +30,8 @@
                     </div>
                     <div class="sm:col-span-2">
                         <dt class="text-xs font-bold uppercase text-gray-500">Target</dt>
-                        <dd class="mt-1 text-sm font-semibold text-spms-ink">{{ $evaluation->performanceTarget->target }}</dd>
-                        <dd class="mt-1 text-sm text-gray-600">{{ $evaluation->performanceTarget->success_indicator }}</dd>
+                        <dd class="mt-1 text-sm font-semibold text-spms-ink">{{ $evaluation->target_title }}</dd>
+                        <dd class="mt-1 text-sm text-gray-600">{{ $evaluation->target_indicator }}</dd>
                     </div>
                     <div>
                         <dt class="text-xs font-bold uppercase text-gray-500">Quality (Q)</dt>
@@ -53,7 +53,7 @@
                     <div>
                         <dt class="text-xs font-bold uppercase text-gray-500">Weighted Rating</dt>
                         <dd class="mt-1 text-3xl font-bold text-spms-green">{{ number_format((float) $evaluation->computed_rating, 2) }}</dd>
-                        <dd class="mt-1 text-xs text-gray-500">Weight: {{ number_format((float) $evaluation->performanceTarget->weight, 2) }}%</dd>
+                        <dd class="mt-1 text-xs text-gray-500">Weight: {{ number_format((float) $evaluation->target_weight, 2) }}%</dd>
                     </div>
                     <div class="sm:col-span-2">
                         <dt class="text-xs font-bold uppercase text-gray-500">Remarks</dt>

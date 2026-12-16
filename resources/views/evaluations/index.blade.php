@@ -42,8 +42,8 @@
                                         <p class="mt-1 text-xs text-gray-500">{{ $evaluation->employee?->office?->name ?? 'No office assigned' }}</p>
                                     </td>
                                     <td class="px-6 py-4">
-                                        <p class="font-semibold text-spms-ink">{{ $evaluation->performanceTarget->target }}</p>
-                                        <p class="mt-1 text-xs text-gray-500">Weight: {{ number_format((float) $evaluation->performanceTarget->weight, 2) }}%</p>
+                                        <p class="font-semibold text-spms-ink">{{ $evaluation->target_title }}</p>
+                                        <p class="mt-1 text-xs text-gray-500">Weight: {{ number_format((float) $evaluation->target_weight, 2) }}%</p>
                                     </td>
                                     <td class="px-6 py-4 text-sm leading-6 text-gray-600">{{ $evaluation->remarks ?: 'No remarks provided.' }}</td>
                                     <td class="px-6 py-4 text-sm font-semibold text-spms-ink">

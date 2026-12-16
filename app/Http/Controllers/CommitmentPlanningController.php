@@ -503,6 +503,9 @@ class CommitmentPlanningController extends Controller
         abort_unless($plan, 404);
         $employeeId = $plan->employee_id ?: $plan->office->head_id;
         abort_unless($plan->reviewer_id === $r->user()->id && $employeeId !== $r->user()->id, 403);
+        if ($r->user()->hasRole('Campus Director')) {
+            abort_unless(\App\Models\User::officeHeads()->whereKey($employeeId)->exists(), 403);
+        }
         abort_unless($plan->state === 'approved' && $plan->cycle->isOpen() && $target->plan_revision === $plan->revision && ! $target->needs_reconciliation, 422);
         $summary = $this->planning->summary($target);
         abort_if($summary['outputs']->whereNull('validated_at')->isNotEmpty() || ($summary['outputs']->isEmpty() && max((float) $r->input('quality_rating'), (float) $r->input('efficiency_rating'), (float) $r->input('timeliness_rating')) > 0), 422, 'Validate supporting output before recording a positive rating.');

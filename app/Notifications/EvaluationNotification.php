@@ -30,7 +30,7 @@ class EvaluationNotification extends Notification
         return [
             'kind' => 'evaluation_notification',
             'title' => 'Evaluation Posted',
-            'message' => 'You received an average rating of '.number_format((float) $this->evaluation->rating, 2).' ('.$this->evaluation->adjectival_rating.') for "'.$this->evaluation->performanceTarget->target.'".',
+            'message' => 'You received an average rating of '.number_format((float) $this->evaluation->rating, 2).' ('.$this->evaluation->adjectival_rating.') for "'.$this->evaluation->target_title.'".',
             'evaluation_id' => $this->evaluation->id,
             'url' => route('evaluations.show', $this->evaluation),
         ];

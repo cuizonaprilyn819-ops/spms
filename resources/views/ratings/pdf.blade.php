@@ -25,7 +25,7 @@
                 <tr>
                     <td>{{ $evaluation->employee?->name }}</td>
                     <td>{{ $evaluation->employee?->office?->name ?? 'No office' }}</td>
-                    <td>{{ $evaluation->performanceTarget?->target ?? 'Target unavailable' }}</td>
+                    <td>{{ $evaluation->target_title }}</td>
                     <td>{{ number_format((float) ($evaluation->quality_rating ?? $evaluation->rating), 2) }}</td>
                     <td>{{ number_format((float) ($evaluation->efficiency_rating ?? $evaluation->rating), 2) }}</td>
                     <td>{{ number_format((float) ($evaluation->timeliness_rating ?? $evaluation->rating), 2) }}</td>

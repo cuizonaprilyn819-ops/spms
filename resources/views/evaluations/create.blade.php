@@ -1,18 +1,21 @@
 <x-app-layout>
     <x-slot name="header">
-        <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ __('Rate Employee') }}</h2>
+        <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ isset($directorTargets) ? 'Rate Office Head' : __('Rate Employee') }}</h2>
     </x-slot>
 
     <div class="py-8">
         <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
             <div class="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
-                <form method="POST" action="{{ route('evaluations.store') }}" class="space-y-6" x-data="{ quality: '{{ old('quality_rating', '') }}', efficiency: '{{ old('efficiency_rating', '') }}', timeliness: '{{ old('timeliness_rating', '') }}', weight: '', average() { const q = parseFloat(this.quality || 0); const e = parseFloat(this.efficiency || 0); const t = parseFloat(this.timeliness || 0); return ((q + e + t) / 3).toFixed(2); }, computed() { const targetWeight = parseFloat(this.weight || 0); return (parseFloat(this.average()) * (targetWeight / 100)).toFixed(2); } }">
+                @if(isset($directorTargets) && $directorTargets->isEmpty())
+                    <p class="text-sm text-gray-600">No approved targets are available to rate for office heads in your campus.</p>
+                @else
+                <form method="POST" action="{{ route('evaluations.store') }}" class="space-y-6" x-data="{ employee: @js((string) old('employee_id')), quality: @js(old('quality_rating', '')), efficiency: @js(old('efficiency_rating', '')), timeliness: @js(old('timeliness_rating', '')), weight: '', average() { const q = parseFloat(this.quality || 0); const e = parseFloat(this.efficiency || 0); const t = parseFloat(this.timeliness || 0); return ((q + e + t) / 3).toFixed(2); }, computed() { const targetWeight = parseFloat(this.weight || 0); return (parseFloat(this.average()) * (targetWeight / 100)).toFixed(2); } }" x-init="weight = $refs.target.selectedOptions[0]?.dataset.weight || ''">
                     @csrf
 
                     <div>
-                        <x-input-label for="employee_id" :value="__('Employee')" />
-                        <select id="employee_id" name="employee_id" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" required>
-                            <option value="">Select employee</option>
+                        <x-input-label for="employee_id" :value="isset($directorTargets) ? 'Office Head' : __('Employee')" />
+                        <select id="employee_id" name="employee_id" x-model="employee" x-on:change="$refs.target.value = ''; weight = ''" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" required>
+                            <option value="">{{ isset($directorTargets) ? 'Select office head' : 'Select employee' }}</option>
                             @foreach ($employees as $employee)
                                 <option value="{{ $employee->id }}" @selected(old('employee_id') == $employee->id)>
                                     {{ $employee->name }}{{ $employee->office ? ' - '.$employee->office->name : '' }}
@@ -23,16 +26,23 @@
                     </div>
 
                     <div>
-                        <x-input-label for="performance_target_id" :value="__('Performance Target')" />
-                        <select id="performance_target_id" name="performance_target_id" x-on:change="weight = $event.target.selectedOptions[0]?.dataset.weight || ''" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" required>
+                        @php($targetField = isset($directorTargets) ? 'director_target' : 'performance_target_id')
+                        <x-input-label :for="$targetField" :value="isset($directorTargets) ? 'Approved Target' : __('Performance Target')" />
+                        <select id="{{ $targetField }}" name="{{ $targetField }}" x-ref="target" x-on:change="weight = $event.target.selectedOptions[0]?.dataset.weight || ''" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" required>
                             <option value="" data-weight="">Select target</option>
+                            @if(isset($directorTargets))
+                                @foreach($directorTargets as $target)
+                                    <option value="{{ $target['key'] }}" data-weight="{{ $target['weight'] }}" x-show="employee === '{{ $target['employee'] }}'" :disabled="employee !== '{{ $target['employee'] }}'" @selected(old($targetField) === $target['key'])>{{ $target['title'] }} - {{ number_format((float) $target['weight'], 2) }}%</option>
+                                @endforeach
+                            @else
                             @foreach ($targets as $target)
                                 <option value="{{ $target->id }}" data-weight="{{ $target->weight }}" @selected(old('performance_target_id') == $target->id)>
                                     {{ $target->target }} - {{ number_format((float) $target->weight, 2) }}%
                                 </option>
                             @endforeach
+                            @endif
                         </select>
-                        <x-input-error :messages="$errors->get('performance_target_id')" class="mt-2" />
+                        <x-input-error :messages="$errors->get($targetField)" class="mt-2" />
                     </div>
 
                     <div class="grid gap-6 sm:grid-cols-3">
@@ -80,6 +90,7 @@
                         <x-primary-button>Save Evaluation</x-primary-button>
                     </div>
                 </form>
+                @endif
             </div>
         </div>
     </div>

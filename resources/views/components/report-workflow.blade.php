@@ -6,8 +6,12 @@
     $canReview = $reviewable && ! Auth::user()->hasRole('Planning Officer') && Auth::user()->hasAnyRole(['Administrator', 'HR Head', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']) && (int) $report->prepared_by !== (int) Auth::id() && (int) $report->employee_id !== (int) Auth::id();
     $movReview = app(\App\Services\TargetMovReview::class);
     $requiresMovReview = $report instanceof \App\Models\Ipcr && $movReview->required($report->officeTarget);
+    $headApprovalOnly = $reviewable && $report instanceof \App\Models\Ipcr && $movReview->canApproveHeadReport(Auth::user(), $report);
+    if ($report instanceof \App\Models\Ipcr && Auth::user()->hasRole('Campus Director') && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at)) {
+        $canReview = $headApprovalOnly;
+    }
     $responsibleHead = $requiresMovReview && !$report->isApproved() && ! Auth::user()->hasRole('Planning Officer') && $movReview->canRate(Auth::user(), $report);
-    $ratingMov = $responsibleHead ? $movReview->submittedFile($report, requireCompletion: true) : null;
+    $ratingMov = $responsibleHead || ($requiresMovReview && $headApprovalOnly) ? $movReview->submittedFile($report, requireCompletion: true) : null;
     $readyToRate = $ratingMov !== null;
 @endphp
 @if(($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))
@@ -72,7 +76,7 @@
     @endif
     @if($requiresMovReview ? ($reviewable && $readyToRate) : $canReview)
         <form @if($requiresMovReview) id="ipcr-rating" @endif method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')
-            @if($type === 'ipcr' && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at))
+            @if(!$headApprovalOnly && $type === 'ipcr' && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at))
                 <fieldset class="space-y-4"
                     @if($requiresMovReview) x-data="{
                         busy: false, feedback: '', rationale: '',
@@ -135,7 +139,7 @@
                     </div>
                 </fieldset>
             @endif
-            <div class="flex justify-end border-t border-gray-100 pt-4"><button class="inline-flex items-center justify-center rounded-md bg-spms-green px-5 py-2.5 text-sm font-semibold text-white">{{ $requiresMovReview ? 'Save rating' : 'Approve' }}</button></div>
+            <div class="flex justify-end border-t border-gray-100 pt-4"><button class="inline-flex items-center justify-center rounded-md bg-spms-green px-5 py-2.5 text-sm font-semibold text-white">{{ $requiresMovReview && !$headApprovalOnly ? 'Save rating' : 'Approve' }}</button></div>
         </form>
     @endif
     <x-pcr-compliance :report="$report" :type="$type" />

@@ -52,7 +52,7 @@
                                         <p class="font-semibold text-spms-ink">{{ $evaluation->employee?->name }}</p>
                                         <p class="text-xs text-gray-500">{{ $evaluation->employee?->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head']) ? ($evaluation->employee?->roles->first(fn ($role) => in_array($role->name, ['Supervisor', 'Division Head', 'Unit Head']))?->name ?? 'Office head') : 'Employee' }} · {{ $evaluation->employee?->office?->name ?? 'No office' }}</p>
                                     </td>
-                                    <td class="px-6 py-4 text-gray-700">{{ $evaluation->performanceTarget?->target ?? 'Target unavailable' }}</td>
+                                    <td class="px-6 py-4 text-gray-700">{{ $evaluation->target_title }}</td>
                                     <td class="whitespace-nowrap px-6 py-4 text-gray-700">{{ number_format((float) ($evaluation->quality_rating ?? $evaluation->rating), 2) }} / {{ number_format((float) ($evaluation->efficiency_rating ?? $evaluation->rating), 2) }} / {{ number_format((float) ($evaluation->timeliness_rating ?? $evaluation->rating), 2) }}</td>
                                     <td class="px-6 py-4 font-bold text-spms-navy">{{ number_format((float) $evaluation->rating, 2) }}<span class="block text-xs font-medium text-gray-500">{{ $evaluation->adjectival_rating }}</span></td>
                                     <td class="px-6 py-4 font-semibold text-spms-green">{{ number_format((float) $evaluation->computed_rating, 2) }}</td>

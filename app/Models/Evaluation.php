@@ -10,6 +10,7 @@ class Evaluation extends Model
     protected $fillable = [
         'employee_id',
         'performance_target_id',
+        'ipcr_id',
         'quality_rating',
         'efficiency_rating',
         'timeliness_rating',
@@ -44,6 +45,26 @@ class Evaluation extends Model
     public function ratedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'rated_by');
+    }
+
+    public function ipcr(): BelongsTo
+    {
+        return $this->belongsTo(Ipcr::class);
+    }
+
+    public function getTargetTitleAttribute(): string
+    {
+        return $this->performanceTarget?->target ?? $this->ipcr?->officeTarget?->title ?? $this->ipcr?->title ?? 'Target unavailable';
+    }
+
+    public function getTargetWeightAttribute(): float
+    {
+        return (float) ($this->performanceTarget?->weight ?? $this->ipcr?->officeTarget?->weight ?? 0);
+    }
+
+    public function getTargetIndicatorAttribute(): ?string
+    {
+        return $this->performanceTarget?->success_indicator ?? $this->ipcr?->success_indicators;
     }
 
     public static function computeRating(float $rating, float $weight): float
