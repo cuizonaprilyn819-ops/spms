@@ -79,6 +79,19 @@ class OfficeManagementTest extends TestCase
         ]);
     }
 
+    public function test_office_management_lists_only_offices_in_the_configured_campus(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $admin = User::factory()->create()->assignRole('Administrator');
+        $otherOffice = Office::factory()->create(['campus' => config('hinunangan.campus_id') + 1, 'name' => 'Other Campus Office']);
+        Office::factory()->activeForCampus()->create(['name' => 'Hinunangan Office']);
+        Office::factory()->create(['name' => 'Unassigned Campus Office']);
+
+        $this->actingAs($admin)->get(route('offices.index'))->assertOk()
+            ->assertSee('Hinunangan Office')->assertDontSee('Other Campus Office')->assertDontSee('Unassigned Campus Office');
+        $this->assertModelExists($otherOffice);
+    }
+
     public function test_non_admin_and_non_hr_users_cannot_manage_offices(): void
     {
         $this->seed(RoleSeeder::class);

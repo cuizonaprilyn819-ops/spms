@@ -21,7 +21,7 @@ class HrmOfficeAccessTest extends TestCase
 
         $hrm = User::factory()->create();
         $hrm->assignRole('HRM Office II');
-        Office::factory()->create(['name' => 'HRM Office']);
+        Office::factory()->activeForCampus()->create(['name' => 'HRM Office']);
         User::factory()->create(['name' => 'Visible Employee']);
         $ipcr = Ipcr::factoryLike()->create();
         $upcr = $ipcr->upcr;

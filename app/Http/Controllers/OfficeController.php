@@ -16,11 +16,13 @@ class OfficeController extends Controller
 {
     public function index(): View
     {
-        $offices = Office::withCount('employees')
+        $campus = config('hinunangan.campus_id');
+        $offices = Office::where('campus', $campus)
+            ->withCount('employees')
             ->latest()
             ->paginate(10);
 
-        return view('offices.index', compact('offices'));
+        return view('offices.index', compact('offices', 'campus'));
     }
 
     public function create(): View

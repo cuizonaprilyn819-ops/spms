@@ -9,9 +9,9 @@
                 <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ __('Office Management') }}</h2>
                 <p class="mt-1 text-sm text-gray-500">
                     @if ($canManageOffices)
-                        Add, edit, and remove offices used for employee assignment.
+                        Manage Campus {{ $campus }} offices used for employee assignment.
                     @else
-                        View offices used for employee assignment.
+                        View Campus {{ $campus }} offices used for employee assignment.
                     @endif
                 </p>
             </div>
