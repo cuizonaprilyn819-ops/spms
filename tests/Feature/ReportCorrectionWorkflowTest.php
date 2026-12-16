@@ -20,12 +20,17 @@ class ReportCorrectionWorkflowTest extends TestCase
         $employee->assignRole('Employee');
         $supervisor = User::factory()->create(['office_id' => $office->id]);
         $supervisor->assignRole('Supervisor');
+        $planner = User::factory()->create()->assignRole('Planning Officer');
         $ipcr = Ipcr::factoryLike()->create(['employee' => $employee, 'prepared_by_user' => $employee]);
         $this->addSupportedReportMov($ipcr);
 
         $this->actingAs($employee)->get(route('ipcrs.show', $ipcr))->assertOk()->assertSee('Submit for review');
         $this->actingAs($employee)->patch(route('report-workflow.submit', ['ipcr', $ipcr]))->assertRedirect();
         $this->assertSame(Ipcr::STATUS_SUBMITTED, $ipcr->fresh()->status);
+        $this->actingAs($planner)->get(route('reports.index'))->assertOk()
+            ->assertDontSee('Office-head-approved reports for review');
+        $this->patch(route('report-workflow.approve', ['ipcr', $ipcr]))->assertForbidden();
+        $this->patch(route('report-workflow.return', ['ipcr', $ipcr]), ['remarks' => 'Review before approval'])->assertForbidden();
         $this->actingAs($supervisor)->get(route('ipcrs.show', $ipcr))->assertOk()
             ->assertSee('<details id="return-corrections-ipcr-'.$ipcr->id.'"', false)
             ->assertSee('Required corrections')->assertDontSee('x-show="returning"', false);
@@ -50,6 +55,8 @@ class ReportCorrectionWorkflowTest extends TestCase
         $this->assertSame(Ipcr::STATUS_APPROVED, $ipcr->fresh()->status);
         $this->assertCount(4, $ipcr->fresh()->statusHistories);
         $this->get(route('reports.index'))->assertOk()->assertSee('Corrected IPCR');
+        $this->actingAs($planner)->get(route('reports.index'))->assertOk()
+            ->assertSeeInOrder(['Office-head-approved reports for review', 'Corrected IPCR']);
     }
 
     public function test_supervisor_cannot_review_another_offices_report(): void

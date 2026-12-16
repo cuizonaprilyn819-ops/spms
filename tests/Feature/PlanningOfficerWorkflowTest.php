@@ -120,14 +120,17 @@ class PlanningOfficerWorkflowTest extends TestCase
         $this->seed(RoleSeeder::class);
         $officer = User::factory()->create();
         $officer->assignRole('Planning Officer');
-        $person = User::factory()->create();
+        $office = Office::factory()->create();
+        $head = User::factory()->create(['office_id' => $office->id])->assignRole('Supervisor');
+        $office->update(['head_id' => $head->id]);
+        $person = User::factory()->create(['office_id' => $office->id]);
         $person->assignRole('Employee');
         $target = OfficeTarget::create(['title' => 'Reports', 'target_value' => 2, 'unit_of_measure' => 'reports', 'weight' => 10, 'deadline' => '2026-12-31', 'priority' => 'medium', 'success_indicator' => 'Two reports', 'created_by' => $officer->id]);
         $target->assignedEmployees()->attach($person->id, ['assigned_by' => $officer->id, 'allocated_target_value' => 1, 'completed_value' => 0]);
         $report = \App\Models\Ipcr::factoryLike()->create(['employee' => $person, 'prepared_by_user' => $person, 'status' => 'submitted']);
         $report->update(['office_target_id' => $target->id]);
-        $this->actingAs($officer)->get(route('reports.index'))->assertOk()->assertSee('Reports awaiting Planning Officer review');
-        $this->patch(route('report-workflow.approve', ['ipcr', $report]), ['quality_rating' => 5, 'efficiency_rating' => 5, 'timeliness_rating' => 5])->assertSessionHasNoErrors();
+        $this->actingAs($officer)->get(route('reports.index'))->assertOk()->assertDontSee('Office-head-approved reports for review');
+        $this->actingAs($head)->patch(route('report-workflow.approve', ['ipcr', $report]), ['quality_rating' => 5, 'efficiency_rating' => 5, 'timeliness_rating' => 5])->assertSessionHasNoErrors();
         $this->assertEquals(0, $report->fresh()->average_rating);
     }
 }

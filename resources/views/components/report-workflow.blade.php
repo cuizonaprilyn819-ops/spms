@@ -3,10 +3,10 @@
     $reportContext = app(\App\Services\ReportTargetContext::class)->display($report);
     $pcrCycle = app(\App\Services\PcrCompliance::class)->cycle($report);
     $reviewable = in_array($report->status, [$report::STATUS_SUBMITTED, $report::STATUS_RESUBMITTED], true);
-    $canReview = $reviewable && Auth::user()->hasAnyRole(['Administrator', 'Planning Officer', 'HR Head', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']) && (int) $report->prepared_by !== (int) Auth::id() && (int) $report->employee_id !== (int) Auth::id();
+    $canReview = $reviewable && ! Auth::user()->hasRole('Planning Officer') && Auth::user()->hasAnyRole(['Administrator', 'HR Head', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']) && (int) $report->prepared_by !== (int) Auth::id() && (int) $report->employee_id !== (int) Auth::id();
     $movReview = app(\App\Services\TargetMovReview::class);
     $requiresMovReview = $report instanceof \App\Models\Ipcr && $movReview->required($report->officeTarget);
-    $responsibleHead = $requiresMovReview && !$report->isApproved() && $movReview->canRate(Auth::user(), $report);
+    $responsibleHead = $requiresMovReview && !$report->isApproved() && ! Auth::user()->hasRole('Planning Officer') && $movReview->canRate(Auth::user(), $report);
     $approvedMov = $responsibleHead && $movReview->approvedEvidence($report, Auth::id());
 @endphp
 @if(($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))

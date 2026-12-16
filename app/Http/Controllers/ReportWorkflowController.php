@@ -128,6 +128,7 @@ class ReportWorkflowController extends Controller
     public function approve(Request $request, string $type, int $report): RedirectResponse
     {
         $form = $this->report($type, $report);
+        abort_if($request->user()->hasRole('Planning Officer'), 403, 'Planning Officers review reports after office-head approval.');
         $movReview = app(\App\Services\TargetMovReview::class);
         if ($form instanceof Ipcr && $movReview->required($form->officeTarget)) {
             abort_unless($movReview->canRate($request->user(), $form), 403, 'Only the responsible office head can rate this IPCR.');
@@ -170,7 +171,7 @@ class ReportWorkflowController extends Controller
     public function suggestRatings(Request $request, Ipcr $report, TargetMovReview $review, IpcrRatingAi $ai): JsonResponse
     {
         $user = $request->user();
-        abort_unless($review->required($report->officeTarget) && $review->canRate($user, $report), 403);
+        abort_unless(! $user->hasRole('Planning Officer') && $review->required($report->officeTarget) && $review->canRate($user, $report), 403);
         abort_unless(in_array($report->status, [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED], true), 422);
         $file = $review->approvedFile($report, $user->id);
         abort_unless($file, 422, 'The Planning Officer must approve the latest MOV first.');
@@ -232,15 +233,17 @@ class ReportWorkflowController extends Controller
     private function authorizeReviewer(Request $request, Model $form): void
     {
         $user = $request->user();
+        abort_if($user->hasRole('Planning Officer'), 403, 'Planning Officers review reports after office-head approval.');
         abort_if((int) $form->prepared_by === $user->id || (int) $form->employee_id === $user->id, 403, 'You cannot review your own report.');
         if ($plan = $form->commitmentPlan) {
             abort_unless(app(PlanningOrganization::class)->canView($user, $plan), 403);
-            abort_unless(($user->hasRole('Planning Officer') || $plan->reviewer_id === $user->id) && $plan->prepared_by !== $user->id && $plan->employee_id !== $user->id, 403);
+            $officeHead = app(\App\Services\TargetMovReview::class)->isResponsibleHead($user, $plan->office, (int) $plan->prepared_by);
+            abort_unless(($officeHead || $plan->reviewer_id === $user->id) && $plan->prepared_by !== $user->id && $plan->employee_id !== $user->id, 403);
             abort_unless($plan->state === 'approved' && ! $plan->targets()->where('needs_reconciliation', true)->exists(), 422, 'Commitments need approval or reconciliation.');
 
             return;
         }
-        abort_unless($user->hasAnyRole(['Administrator', 'Planning Officer', 'HR Head', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']), 403);
+        abort_unless($user->hasAnyRole(['Administrator', 'HR Head', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']), 403);
         if ($user->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head'])) {
             $office = Office::find($this->officeId($form));
             $reviewOfficeId = $office && (int) $office->head_id === (int) $form->prepared_by ? $office->parent_office_id : $office?->id;
@@ -263,9 +266,10 @@ class ReportWorkflowController extends Controller
             $query->where(fn ($q) => $q->whereHas('roles', fn ($r) => $r->whereIn('name', ['Supervisor', 'Division Head', 'Unit Head']))->where('office_id', $officeId));
             $query->orWhere(fn ($q) => $q->whereHas('roles', fn ($r) => $r->where('name', 'Campus Director'))
                 ->where(fn ($offices) => $offices->whereIn('office_id', $reportingOfficeIds)->orWhereIn('id', $reportingHeadIds)));
-            $query->orWhereHas('roles', fn ($r) => $r->whereIn('name', ['HR Head', 'Planning Officer']));
+            $query->orWhereHas('roles', fn ($r) => $r->where('name', 'HR Head'));
             if ($assignedReviewerId) $query->orWhere('users.id', $assignedReviewerId);
-        })->get()->filter(fn ($person) => ! $form->commitmentPlan || app(PlanningOrganization::class)->canView($person, $form->commitmentPlan));
+        })->get()->filter(fn ($person) => ! $person->hasRole('Planning Officer')
+            && (! $form->commitmentPlan || app(PlanningOrganization::class)->canView($person, $form->commitmentPlan)));
     }
 
     private function officeId(Model $form): ?int
