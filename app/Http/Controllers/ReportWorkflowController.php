@@ -164,6 +164,15 @@ class ReportWorkflowController extends Controller
         if ($form instanceof Ipcr && (int) $form->employee_id !== (int) $form->prepared_by) {
             $form->employee?->notify(new ReportWorkflowNotification('IPCR', $form, 'approved'));
         }
+        if ($form instanceof Ipcr && $form->office_target_id && $movReview->canRate($request->user(), $form)) {
+            $campus = $form->employee?->office?->campus;
+            if ($campus !== null) {
+                User::role('Campus Director')
+                    ->whereNotIn('id', array_filter([$request->user()->id, $form->employee_id, $form->prepared_by]))
+                    ->whereHas('office', fn ($office) => $office->where('campus', $campus))
+                    ->get()->each->notify(new ReportWorkflowNotification('IPCR', $form, 'approved'));
+            }
+        }
         if ($form instanceof Ipcr && $movReview->required($form->officeTarget) && ($file = $movReview->submittedFile($form))) {
             User::role('Planning Officer')->whereKeyNot($file->user_id)->get()
                 ->filter(fn ($officer) => $file->employee?->office && $movReview->canReviewOffice($officer, $file->employee->office))

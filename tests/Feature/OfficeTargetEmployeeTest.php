@@ -18,6 +18,9 @@ class OfficeTargetEmployeeTest extends TestCase
         $office->update(['head_id' => $head->id]);
         $employee = User::factory()->create(['office_id' => $office->id])->assignRole('Employee');
         $planner = User::factory()->create()->assignRole('Planning Officer');
+        $director = User::factory()->create(['office_id' => $office->id])->assignRole('Campus Director');
+        $otherCampus = Office::factory()->create(['campus' => $office->campus + 1]);
+        $otherDirector = User::factory()->create(['office_id' => $otherCampus->id])->assignRole('Campus Director');
         $period = \App\Models\EvaluationCycle::create(['year' => 2026, 'semester' => '2nd Semester', 'status' => 'open']);
         $target = OfficeTarget::create(['title' => 'Maintenance', 'success_indicator' => 'One checklist',
             'target_value' => 1, 'unit_of_measure' => 'activity', 'weight' => 20, 'priority' => 'medium',
@@ -51,6 +54,10 @@ class OfficeTargetEmployeeTest extends TestCase
         $report->update(['status' => 'draft']);
         $this->actingAs($employee)->patch(route('report-workflow.submit', ['ipcr', $report]))
             ->assertSessionHasNoErrors()->assertRedirect();
+        $approvedNotices = fn (User $user) => $user->notifications()->get()->filter(
+            fn ($notice) => ($notice->data['title'] ?? null) === 'IPCR report approved',
+        );
+        $this->assertCount(0, $approvedNotices($director));
         $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
             ->assertSee('Rate it')->assertSee($ratingLink);
         $this->get(route('ipcrs.show', $report))->assertOk()->assertSee('Save rating')
@@ -81,6 +88,10 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->assertEquals(3, $report->fresh()->timeliness_rating);
         $this->assertSame($rating['rating_remarks'], $report->fresh()->rating_remarks);
         $this->assertEquals($head->id, $report->fresh()->approved_by);
+        $this->assertSame(route('ipcrs.show', $report, false), $approvedNotices($director)->sole()->data['url']);
+        $this->assertCount(0, $approvedNotices($otherDirector));
+        $this->actingAs($director)->get(route('notifications.index'))->assertOk()->assertSee('IPCR report approved');
+        $this->get(route('ipcrs.show', $report))->assertOk();
 
         $this->assertSame(1, $planner->notifications()->where('type', \App\Notifications\TargetMovReviewNotification::class)->count());
         $this->actingAs($planner)->get(route('office-targets.show', $target))->assertOk()
