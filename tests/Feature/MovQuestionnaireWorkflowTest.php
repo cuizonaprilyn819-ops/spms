@@ -192,6 +192,34 @@ class MovQuestionnaireWorkflowTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_files_first_batch_recovers_from_incomplete_findings_without_a_manual_retry(): void
+    {
+        [, $target] = $this->fixture();
+        Http::fakeSequence()
+            ->push($this->response(['summary' => 'Partial findings']))
+            ->push($this->response([
+                ...$this->findings(true), 'mov_title' => 'Four-session MOV',
+                'mov_description' => 'Supporting records for the assigned target.', 'followup_questions' => [],
+            ]));
+
+        $this->post(route('movs.store'), [
+            'mov_flow' => 'files-first', 'target_ref' => 'office:'.$target->id,
+            'files' => array_map(fn ($number) => $this->movImage('session-'.$number.'.png'), range(1, 4)),
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $files = TargetMov::with('analysis')->get();
+        $this->assertCount(4, $files);
+        foreach ($files as $file) {
+            $this->assertSame('completed', $file->analysis->status);
+            $this->assertSame($files->modelKeys(), $file->analysis->findings['batch_evidence_ids']);
+        }
+        Http::assertSentCount(2);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertTrue($request['text']['format']['strict']);
+            $this->assertCount(4, array_filter($request['input'][0]['content'], fn ($item) => $item['type'] === 'input_image'));
+        }
+    }
+
     public function test_questions_answers_and_multiple_files_are_analyzed_together_and_summarized_separately(): void
     {
         [$user, $target] = $this->fixture();
