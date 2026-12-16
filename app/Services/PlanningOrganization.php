@@ -142,6 +142,10 @@ class PlanningOrganization
         if ($this->hasGrant($user, $plan->office) || in_array($user->id, [$plan->prepared_by, $plan->reviewer_id, $plan->employee_id], true)) {
             return true;
         }
+        if ($user->hasRole('Campus Director') && $plan->state === 'approved'
+            && $this->approvedCampusPlans(CommitmentPlan::whereKey($plan->id), $user)->exists()) {
+            return true;
+        }
 
         return Office::whereIn('id', $this->ancestors($plan->office))->where('head_id', $user->id)->exists();
     }
@@ -201,9 +205,26 @@ class PlanningOrganization
 
         $officeIds = $this->officePermissions($user)['plan'];
 
-        return $query->where(fn ($plans) => $plans
-            ->where('prepared_by', $user->id)->orWhere('reviewer_id', $user->id)
-            ->orWhere('employee_id', $user->id)->orWhereIn('office_id', $officeIds));
+        return $query->where(function ($plans) use ($user, $officeIds) {
+            $plans->where('prepared_by', $user->id)->orWhere('reviewer_id', $user->id)
+                ->orWhere('employee_id', $user->id)->orWhereIn('office_id', $officeIds);
+            if ($user->hasRole('Campus Director')) {
+                $plans->orWhere(fn ($approved) => $this->approvedCampusPlans($approved, $user));
+            }
+        });
+    }
+
+    private function approvedCampusPlans(Builder $plans, User $director): Builder
+    {
+        $office = $director->office;
+
+        return $plans->where('state', 'approved')->whereHas('office', function ($offices) use ($office) {
+            if ($office?->campus_id !== null) {
+                $offices->where('campus_id', $office->campus_id);
+            } else {
+                $offices->where('organization_scope', 'legacy')->whereNotNull('campus')->where('campus', $office?->campus);
+            }
+        });
     }
 
     public function visiblePlanIds(User $user): array

@@ -109,6 +109,23 @@ class CampusPlanningFlowTest extends TestCase
         $plan->refresh();
     }
 
+    public function test_director_can_view_approved_peer_plans_in_the_same_campus(): void
+    {
+        $peer = $this->office('office', $this->university, $this->campus->campusRecord);
+        $peerPlan = $this->engine->createPlan($peer->head, $this->cycle, $peer, 'opcr', null);
+        $foreignPlan = $this->engine->createPlan($this->otherCampus->head, $this->cycle, $this->otherCampus, 'opcr', null);
+        $director = $this->campus->head;
+        $organization = app(PlanningOrganization::class);
+
+        $this->assertFalse($organization->canView($director, $peerPlan));
+        $peerPlan->update(['state' => 'approved']);
+        $foreignPlan->update(['state' => 'approved']);
+        $this->assertTrue($organization->canView($director, $peerPlan));
+        $this->assertFalse($organization->canPrepare($director, $peerPlan));
+        $this->assertFalse($organization->canView($director, $foreignPlan));
+        $this->assertSame([$peerPlan->id], $organization->visiblePlans($director)->pluck('id')->all());
+    }
+
     public function test_campus_root_runs_the_full_downward_chain_without_a_university_opcr(): void
     {
         $root = $this->root();

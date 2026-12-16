@@ -7,7 +7,7 @@
         <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
             <div class="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
                 @if(isset($directorTargets) && $directorTargets->isEmpty())
-                    <p class="text-sm text-gray-600">No approved targets are available to rate for office heads in your campus.</p>
+                    <p class="text-sm text-gray-600">No approved targets are available to rate for heads of your direct child offices.</p>
                 @else
                 <form method="POST" action="{{ route('evaluations.store') }}" class="space-y-6" x-data="{ employee: @js((string) old('employee_id')), quality: @js(old('quality_rating', '')), efficiency: @js(old('efficiency_rating', '')), timeliness: @js(old('timeliness_rating', '')), weight: '', average() { const q = parseFloat(this.quality || 0); const e = parseFloat(this.efficiency || 0); const t = parseFloat(this.timeliness || 0); return ((q + e + t) / 3).toFixed(2); }, computed() { const targetWeight = parseFloat(this.weight || 0); return (parseFloat(this.average()) * (targetWeight / 100)).toFixed(2); } }" x-init="weight = $refs.target.selectedOptions[0]?.dataset.weight || ''">
                     @csrf

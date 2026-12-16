@@ -65,7 +65,7 @@ class TargetMovReview
     {
         return $director->hasRole('Campus Director')
             && $director->id !== (int) $report->employee_id && $director->id !== (int) $report->prepared_by
-            && $this->isResponsibleHead($director, $report->employee?->office, (int) $report->employee_id)
+            && app(TargetHierarchy::class)->isParentOfficeHead($director, $report->employee?->office)
             && User::officeHeads()->whereKey($report->employee_id)->exists();
     }
 

@@ -32,4 +32,15 @@ class TargetProposal extends Model
     {
         return $this->belongsTo(Office::class, 'review_office_id');
     }
+
+    public function canReviewOfficeTarget(User $user): bool
+    {
+        if ((int) $this->submitted_by === $user->id || ($this->proposal['kind'] ?? null) !== 'office_target') {
+            return false;
+        }
+
+        return $this->office?->parent_office_id
+            ? app(\App\Services\TargetHierarchy::class)->isParentOfficeHead($user, $this->office)
+            : ! $user->hasRole('Campus Director') && $user->hasAnyRole(['Planning Officer', 'Administrator']);
+    }
 }

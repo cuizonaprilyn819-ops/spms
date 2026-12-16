@@ -10,6 +10,15 @@ use App\Models\User;
 
 class TargetHierarchy
 {
+    public function isParentOfficeHead(User $user, ?Office $office): bool
+    {
+        $parent = $office?->parentOffice;
+
+        return $parent && (int) $parent->id === (int) $user->office_id && ($parent->head_id
+            ? (int) $parent->head_id === $user->id
+            : $user->hasAnyRole(['Campus Director', 'Supervisor', 'Division Head', 'Unit Head', 'HR Head']));
+    }
+
     /** A head sees their own office and its descendants, without duplicating allocations. */
     public function managedOfficeIds(User $user): array
     {

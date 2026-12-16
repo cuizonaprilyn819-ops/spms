@@ -12,8 +12,22 @@ class OfficeTargetProposalController extends Controller
 {
     public function index(Request $request)
     {
-        return view('office-target-proposals.index', ['proposals' => TargetProposal::with('office')->where('proposal->kind', 'office_target')
-            ->when(! $request->user()->hasAnyRole(['Planning Officer', 'Administrator']), fn ($q) => $q->where('submitted_by', $request->user()->id))->latest()->paginate(15)]);
+        $user = $request->user();
+        $query = TargetProposal::with('office.parentOffice')->where('proposal->kind', 'office_target');
+        if ($user->hasRole('Campus Director') || ! $user->hasAnyRole(['Planning Officer', 'Administrator'])) {
+            $query->where(function ($proposals) use ($user) {
+                $proposals->where('submitted_by', $user->id)
+                    ->orWhereHas('office.parentOffice', fn ($parent) => $parent->whereKey($user->office_id)
+                        ->where(fn ($head) => $head->where('head_id', $user->id)
+                            ->when($user->hasAnyRole(['Campus Director', 'Supervisor', 'Division Head', 'Unit Head', 'HR Head']), fn ($q) => $q->orWhereNull('head_id'))));
+                if ($user->hasRole('Campus Director') && $user->office?->campus !== null) {
+                    $proposals->orWhere(fn ($approved) => $approved->where('state', 'accepted')
+                        ->whereHas('office', fn ($offices) => $offices->where('campus', $user->office->campus)));
+                }
+            });
+        }
+
+        return view('office-target-proposals.index', ['proposals' => $query->latest()->paginate(15)]);
     }
 
     public function create(Request $request)
@@ -50,24 +64,27 @@ class OfficeTargetProposalController extends Controller
             if (! empty($data['proposal_id'])) {
                 $proposal = TargetProposal::whereKey($data['proposal_id'])->lockForUpdate()->firstOrFail();
                 abort_unless($proposal->submitted_by === $request->user()->id && $proposal->office_id === $office->id && $proposal->state === 'returned' && ($proposal->proposal['kind'] ?? '') === 'office_target', 403);
-                $proposal->update(['evaluation_cycle_id' => $cycle->id, 'proposal' => $payload, 'state' => 'pending', 'review_notes' => null]);
+                $proposal->update(['evaluation_cycle_id' => $cycle->id, 'review_office_id' => $office->parent_office_id ?: $office->id, 'proposal' => $payload, 'state' => 'pending', 'review_notes' => null]);
             } else {
                 $proposal = TargetProposal::create(['evaluation_cycle_id' => $cycle->id, 'office_id' => $office->id, 'review_office_id' => $office->parent_office_id ?: $office->id, 'submitted_by' => $request->user()->id, 'proposal' => $payload]);
             }
-            WorkflowAudit::record($proposal, 'Office head submitted target for Planning Officer validation', null, $proposal->toArray());
+            WorkflowAudit::record($proposal, 'Office head submitted target for approval', null, $proposal->toArray());
             return $proposal;
         });
-        User::role(['Planning Officer', 'Administrator'])->whereKeyNot($request->user()->id)->each(fn ($person) => $person->notify(new TargetProposalNotification($proposal->id, 'An office head added a target for validation.', route('office-target-proposals.index', [], false))));
-        return redirect()->route('office-target-proposals.index')->with('status', 'Target submitted for Planning Officer validation. It is not assigned or active yet.');
+        $parent = $proposal->office?->parentOffice;
+        $reviewers = $parent ? User::where('office_id', $parent->id) : User::role(['Planning Officer', 'Administrator']);
+        $reviewers->whereKeyNot($request->user()->id)->get()->filter(fn ($person) => $proposal->canReviewOfficeTarget($person))
+            ->each(fn ($person) => $person->notify(new TargetProposalNotification($proposal->id, 'An office head submitted a target for approval.', route('office-target-proposals.index', [], false))));
+        return redirect()->route('office-target-proposals.index')->with('status', 'Target submitted for approval.');
     }
 
     public function review(Request $request, TargetProposal $proposal)
     {
-        abort_unless($request->user()->hasAnyRole(['Planning Officer', 'Administrator']), 403);
+        abort_unless($proposal->canReviewOfficeTarget($request->user()), 403);
         $data = $request->validate(['decision' => ['required', Rule::in(['approve', 'return', 'reject'])], 'review_notes' => ['required', 'string', 'max:5000']]);
         DB::transaction(function () use ($proposal, $request, $data) {
             $proposal = TargetProposal::whereKey($proposal->id)->lockForUpdate()->firstOrFail();
-            abort_unless(($proposal->proposal['kind'] ?? '') === 'office_target' && $proposal->submitted_by !== $request->user()->id, 403);
+            abort_unless($proposal->canReviewOfficeTarget($request->user()), 403);
             if ($proposal->state === 'accepted' && $data['decision'] === 'approve') return;
             abort_unless($proposal->state === 'pending', 422, 'This proposal has already been reviewed.');
             $cycle = EvaluationCycle::whereKey($proposal->evaluation_cycle_id)->lockForUpdate()->firstOrFail();

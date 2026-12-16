@@ -42,6 +42,10 @@ class EvaluationManagementTest extends TestCase
         $ordinaryTarget = PerformanceTarget::factoryLike()->create(['targetable' => $ordinaryReport, 'target' => 'Ordinary staff target']);
         $report = Ipcr::create($headReport);
         $approvedTarget = PerformanceTarget::factoryLike()->create(['targetable' => $report, 'target' => 'Approved report target']);
+        $unit = Office::factory()->activeForCampus()->create(['parent_office_id' => $office->id]);
+        $unitHead = User::factory()->create(['office_id' => $unit->id])->assignRole('Unit Head');
+        $unitReport = Ipcr::create([...$headReport, 'employee_id' => $unitHead->id, 'prepared_by' => $unitHead->id]);
+        $unitTarget = PerformanceTarget::factoryLike()->create(['targetable' => $unitReport, 'target' => 'Approved indirect office target']);
 
         $this->actingAs($director)->get(route('evaluations.create'))->assertOk()->assertDontSee($target->title);
         $this->get(route('ipcrs.show', $approved))->assertOk()->assertDontSee('Save rating');
@@ -50,10 +54,11 @@ class EvaluationManagementTest extends TestCase
         $this->assertNull($approved->fresh()->average_rating);
         $this->get(route('evaluations.create'))->assertOk()->assertSee('Rate Office Head')
             ->assertSee($head->name)->assertSee($target->title)->assertSee($approvedTarget->target)
-            ->assertDontSee($employee->name)->assertDontSee($ordinaryTarget->target)->assertDontSee($draftTarget->target);
+            ->assertDontSee($employee->name)->assertDontSee($ordinaryTarget->target)->assertDontSee($draftTarget->target)->assertDontSee($unitTarget->target);
         $scores = ['quality_rating' => 5, 'efficiency_rating' => 4, 'timeliness_rating' => 5];
         $this->post(route('evaluations.store'), [...$scores, 'employee_id' => $employee->id, 'director_target' => 'performance:'.$ordinaryTarget->id])->assertForbidden();
         $this->post(route('evaluations.store'), [...$scores, 'employee_id' => $head->id, 'director_target' => 'performance:'.$draftTarget->id])->assertForbidden();
+        $this->post(route('evaluations.store'), [...$scores, 'employee_id' => $unitHead->id, 'director_target' => 'performance:'.$unitTarget->id])->assertForbidden();
         $this->post(route('evaluations.store'), [...$scores, 'employee_id' => $employee->id, 'director_target' => 'assignment:'.$approved->id])->assertForbidden();
         $this->post(route('evaluations.store'), [...$scores, 'employee_id' => $head->id, 'director_target' => 'assignment:'.$approved->id])->assertRedirect();
         $this->assertDatabaseHas('evaluations', ['ipcr_id' => $approved->id, 'employee_id' => $head->id, 'rated_by' => $director->id]);

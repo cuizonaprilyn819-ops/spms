@@ -101,7 +101,9 @@ class EvaluationController extends Controller
     {
         $office = $director->office;
 
-        return User::officeHeads()->whereKeyNot($director->id)->whereHas('office', function ($offices) use ($office) {
+        return User::officeHeads()->whereKeyNot($director->id)->whereHas('office', function ($offices) use ($office, $director) {
+            $offices->whereHas('parentOffice', fn ($parent) => $parent->whereKey($office?->id)
+                ->where(fn ($head) => $head->where('head_id', $director->id)->orWhereNull('head_id')));
             if ($office?->campus_id !== null) {
                 $offices->where('campus_id', $office->campus_id);
             } else {

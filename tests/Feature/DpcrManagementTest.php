@@ -66,9 +66,11 @@ class DpcrManagementTest extends TestCase
     {
         $this->seed(RoleSeeder::class);
 
-        $approver = User::factory()->create();
+        $parent = Office::factory()->activeForCampus()->create();
+        $child = Office::factory()->activeForCampus()->create(['parent_office_id' => $parent->id]);
+        $approver = User::factory()->create(['office_id' => $parent->id]);
         $approver->assignRole('Campus Director');
-        $dpcr = Dpcr::factoryLike()->create(['status' => Dpcr::STATUS_SUBMITTED]);
+        $dpcr = Dpcr::factoryLike()->create(['status' => Dpcr::STATUS_SUBMITTED, 'employee' => User::factory()->create(['office_id' => $child->id])]);
 
         $response = $this
             ->actingAs($approver)

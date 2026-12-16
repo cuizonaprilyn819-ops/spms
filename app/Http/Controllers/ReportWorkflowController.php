@@ -250,6 +250,10 @@ class ReportWorkflowController extends Controller
     {
         $user = $request->user();
         abort_if($user->hasRole('Planning Officer'), 403, 'Planning Officers review reports after office-head approval.');
+        if ($user->hasRole('Campus Director')) {
+            $office = $form->commitmentPlan?->office ?? Office::find($this->officeId($form));
+            abort_unless(app(\App\Services\TargetHierarchy::class)->isParentOfficeHead($user, $office), 403);
+        }
         abort_if((int) $form->prepared_by === $user->id || (int) $form->employee_id === $user->id, 403, 'You cannot review your own report.');
         if ($plan = $form->commitmentPlan) {
             abort_unless(app(PlanningOrganization::class)->canView($user, $plan), 403);
@@ -264,9 +268,6 @@ class ReportWorkflowController extends Controller
             $office = Office::find($this->officeId($form));
             $reviewOfficeId = $office && (int) $office->head_id === (int) $form->prepared_by ? $office->parent_office_id : $office?->id;
             abort_unless($user->office_id && (int) $user->office_id === (int) $reviewOfficeId, 403);
-        }
-        if ($user->hasRole('Campus Director') && $user->office?->campus) {
-            abort_unless($form->preparedBy?->office?->campus === $user->office->campus, 403);
         }
     }
 
@@ -285,6 +286,7 @@ class ReportWorkflowController extends Controller
             $query->orWhereHas('roles', fn ($r) => $r->where('name', 'HR Head'));
             if ($assignedReviewerId) $query->orWhere('users.id', $assignedReviewerId);
         })->get()->filter(fn ($person) => ! $person->hasRole('Planning Officer')
+            && (! $person->hasRole('Campus Director') || app(\App\Services\TargetHierarchy::class)->isParentOfficeHead($person, $form->commitmentPlan?->office ?? $office))
             && (! $form->commitmentPlan || app(PlanningOrganization::class)->canView($person, $form->commitmentPlan)));
     }
 

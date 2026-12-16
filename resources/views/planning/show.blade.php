@@ -3,8 +3,10 @@
 <div class="planning-page mx-auto max-w-7xl space-y-6 p-6">
 @include('planning.messages')
 @php
+    $canReviewOffice = !auth()->user()->hasRole('Campus Director') || app(\App\Services\TargetHierarchy::class)->isParentOfficeHead(auth()->user(), $plan->office);
     $canRateTargets = auth()->id() === $plan->reviewer_id && $plan->state === 'approved'
-        && (!auth()->user()->hasRole('Campus Director') || \App\Models\User::officeHeads()->whereKey($plan->employee_id ?: $plan->office->head_id)->exists());
+        && $canReviewOffice && (!auth()->user()->hasRole('Campus Director') || \App\Models\User::officeHeads()->whereKey($plan->employee_id ?: $plan->office->head_id)->exists());
+    $canApproveCommitment = auth()->id() === $plan->reviewer_id && $plan->state === 'submitted' && $canReviewOffice;
 @endphp
 <x-plan-lineage :plan="$plan" />
 @if($plan->state !== 'approved')<x-pcr-compliance :report="$plan->report" :type="$plan->level" />@endif
@@ -23,13 +25,13 @@
 @endif
 @if($plan->state==='endorsed')
 <p class="spms-alert mt-4 rounded bg-blue-50 p-3" data-tone="info">Reviewed and awaiting parent approval. This revision is not yet confirmed; previous approved shares remain reserved.</p>
-@if(auth()->id()===$plan->reviewer_id)
+@if(auth()->id()===$plan->reviewer_id && $canReviewOffice)
 <form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'return']) }}">@csrf<label>Correction needed<textarea name="reason" required></textarea></label><button class="is-secondary">Return the reviewed draft</button></form>
 @endif
 @endif
 @if($plan->agreed_at)<p class="mt-3">Employee agreement recorded {{ $plan->agreed_at->format('M d, Y H:i') }}.</p>
 @endif
-@if(auth()->id()===$plan->reviewer_id && $plan->state==='submitted')<form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.transition',[$plan,'approve']) }}">
+@if($canApproveCommitment)<form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.transition',[$plan,'approve']) }}">
 @csrf
 @if($plan->level==='opcr')<h3>External review and approval</h3><label>PMT reviewer<input name="pmt_reviewer" required></label><label>University approver<input name="university_approver" required></label><label>Approval date<input type="date" name="approved_on" required max="{{ today()->toDateString() }}"></label><label>Approval evidence (PDF or image)<input type="file" name="evidence" accept=".pdf,.jpg,.jpeg,.png" required></label>
 @endif<button>Approve commitments</button></form>

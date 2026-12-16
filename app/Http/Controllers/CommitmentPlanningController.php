@@ -351,6 +351,9 @@ class CommitmentPlanningController extends Controller
             $this->planning->amend($plan, $r->user(), $d['reason']);
         } elseif ($action === 'return') {
             abort_unless($r->user()->id === $plan->reviewer_id && in_array($plan->state, ['submitted', 'endorsed'], true), 403);
+            if ($r->user()->hasRole('Campus Director')) {
+                abort_unless(app(\App\Services\TargetHierarchy::class)->isParentOfficeHead($r->user(), $plan->office), 403);
+            }
             $d = $r->validate(['reason' => ['required', 'string', 'max:5000']]);
             $plan->update(['state' => 'draft', 'agreed_at' => null]);
             $this->planning->event($plan, $r->user(), 'Returned for correction', $d);
@@ -504,7 +507,8 @@ class CommitmentPlanningController extends Controller
         $employeeId = $plan->employee_id ?: $plan->office->head_id;
         abort_unless($plan->reviewer_id === $r->user()->id && $employeeId !== $r->user()->id, 403);
         if ($r->user()->hasRole('Campus Director')) {
-            abort_unless(\App\Models\User::officeHeads()->whereKey($employeeId)->exists(), 403);
+            abort_unless(app(\App\Services\TargetHierarchy::class)->isParentOfficeHead($r->user(), $plan->office)
+                && \App\Models\User::officeHeads()->whereKey($employeeId)->exists(), 403);
         }
         abort_unless($plan->state === 'approved' && $plan->cycle->isOpen() && $target->plan_revision === $plan->revision && ! $target->needs_reconciliation, 422);
         $summary = $this->planning->summary($target);

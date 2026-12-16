@@ -317,6 +317,9 @@ class CommitmentPlanning
                 CommitmentPlan::whereKey($plan->parent_id)->lockForUpdate()->firstOrFail();
             }
             $plan = CommitmentPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            if ($actor->hasRole('Campus Director')) {
+                abort_unless(app(TargetHierarchy::class)->isParentOfficeHead($actor, $plan->office), 403);
+            }
             if (! $plan->cycle->isOpen() || ! $plan->cycle->planning_enabled || ! in_array($plan->state, ['submitted', 'endorsed'], true)) {
                 $this->fail('Only submitted commitments in an open planning period can be approved.');
             }

@@ -2,6 +2,7 @@
     <x-slot name="header">
         <h2 class="text-xl font-bold text-spms-ink">Office Targets</h2>
         <p class="mt-1 text-sm text-gray-600">Goals and progress for targets assigned to your campus.</p>
+        <a href="{{ route('office-target-proposals.index') }}" class="mt-2 inline-block text-sm font-semibold text-spms-navy underline">Office target approvals</a>
     </x-slot>
 
     <div class="mx-auto max-w-7xl space-y-7 px-4 py-8 sm:px-6">
