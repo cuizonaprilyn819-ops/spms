@@ -115,7 +115,7 @@ class ReportWorkflowController extends Controller
     {
         $form = $this->report($type, $report);
         abort_if($form instanceof Ipcr && app(\App\Services\TargetMovReview::class)->required($form->officeTarget),
-            422, 'The Planning Officer returns the MOV from the assigned target.');
+            422, 'Use the assigned IPCR rating workflow.');
         $this->authorizeReviewer($request, $form);
         abort_unless(in_array($form->status, [$form::STATUS_SUBMITTED, $form::STATUS_RESUBMITTED], true), 422);
         $data = $request->validate(['remarks' => ['required', 'string', 'max:5000']]);
@@ -164,6 +164,11 @@ class ReportWorkflowController extends Controller
         if ($form instanceof Ipcr && (int) $form->employee_id !== (int) $form->prepared_by) {
             $form->employee?->notify(new ReportWorkflowNotification('IPCR', $form, 'approved'));
         }
+        if ($form instanceof Ipcr && $movReview->required($form->officeTarget) && ($file = $movReview->submittedFile($form))) {
+            User::role('Planning Officer')->whereKeyNot($file->user_id)->get()
+                ->filter(fn ($officer) => $file->employee?->office && $movReview->canReviewOffice($officer, $file->employee->office))
+                ->each->notify(new \App\Notifications\TargetMovReviewNotification($file));
+        }
 
         return back()->with('status', strtoupper($type).' approved successfully.');
     }
@@ -173,8 +178,8 @@ class ReportWorkflowController extends Controller
         $user = $request->user();
         abort_unless(! $user->hasRole('Planning Officer') && $review->required($report->officeTarget) && $review->canRate($user, $report), 403);
         abort_unless(in_array($report->status, [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED], true), 422);
-        $file = $review->approvedFile($report, $user->id);
-        abort_unless($file, 422, 'The Planning Officer must review the latest MOV first.');
+        $file = $review->submittedFile($report, requireCompletion: true);
+        abort_unless($file, 422, 'Upload MOV and mark the target complete before requesting ratings.');
 
         $assignment = $report->officeTarget->assignedEmployees()->whereKey($report->employee_id)->first()?->pivot;
         $completed = (float) ($assignment?->completed_value ?? ($assignment?->completed_at ? $assignment->allocated_target_value : 0));
@@ -190,8 +195,8 @@ class ReportWorkflowController extends Controller
 
         $current = $report->fresh();
         abort_unless($current && $report->updated_at->eq($current->updated_at)
-            && $review->canRate($user, $current) && $review->approvedFile($current, $user->id)?->id === $file->id, 409,
-            'The report or reviewed MOV changed. Reload the report before requesting ratings.');
+            && $review->canRate($user, $current) && $review->submittedFile($current, requireCompletion: true)?->id === $file->id, 409,
+            'The report or submitted MOV changed. Reload the report before requesting ratings.');
 
         return response()->json($suggestion)->header('Cache-Control', 'no-store, private');
     }
@@ -218,7 +223,7 @@ class ReportWorkflowController extends Controller
                 abort_unless(in_array($current->status, ['submitted', 'resubmitted']), 422);
             }
             if ($movReview->required($reviewTarget)) {
-                abort_unless($movReview->approvedEvidence($current, $actor), 422, 'The Planning Officer must review the latest MOV before the office head rates this IPCR.');
+                abort_unless($movReview->hasSubmittedEvidence($current, requireCompletion: true), 422, 'Upload MOV and mark the target complete before the office head approves this IPCR.');
             }
             $from = $current->status;
             $form->setRawAttributes($current->getAttributes(), true);

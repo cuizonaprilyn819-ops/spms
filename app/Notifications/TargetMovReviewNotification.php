@@ -7,7 +7,7 @@ use Illuminate\Notifications\Notification;
 
 class TargetMovReviewNotification extends Notification
 {
-    public function __construct(private TargetMov $file, private string $decision, private ?string $remarks = null) {}
+    public function __construct(private TargetMov $file) {}
 
     public function via(object $notifiable): array
     {
@@ -16,15 +16,9 @@ class TargetMovReviewNotification extends Notification
 
     public function toArray(object $notifiable): array
     {
-        [$title, $message] = match ($this->decision) {
-            'approved' => ['MOV reviewed', 'The Planning Officer reviewed the evidence. The office head can rate the submitted IPCR.'],
-            'returned' => ['MOV returned for revision', 'The Planning Officer requested corrections. '.$this->remarks],
-            default => ['MOV awaiting approval', 'Review the latest evidence and approve it or return it with a reason.'],
-        };
-
         return [
-            'title' => $title,
-            'message' => $this->file->target->title.'. '.$message,
+            'title' => 'IPCR ready for Planning Officer review',
+            'message' => $this->file->target->title.'. The office head approved the report. Review the evidence and select Done review.',
             'target_id' => $this->file->office_target_id,
             'url' => route('office-targets.show', $this->file->office_target_id, false).'#target-movs',
         ];

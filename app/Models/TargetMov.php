@@ -11,7 +11,7 @@ class TargetMov extends Model
     public function planningReview(): MorphOne
     {
         return $this->morphOne(WorkflowAudit::class, 'subject')->ofMany(['id' => 'max'],
-            fn ($query) => $query->whereIn('action', [TargetMovReview::APPROVED, TargetMovReview::RETURNED]));
+            fn ($query) => $query->whereIn('action', [TargetMovReview::APPROVED, TargetMovReview::RETURNED, TargetMovReview::REVIEWED]));
     }
 
     protected $fillable = ['office_target_id', 'user_id', 'office_id', 'accomplishment', 'path', 'original_name', 'submission_context'];

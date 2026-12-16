@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Storage;
 class TargetMovReview
 {
     public const APPROVED = 'Planning Officer approved MOV';
+    public const REVIEWED = 'Planning Officer completed MOV review';
     public const RETURNED = 'Planning Officer returned MOV';
     public const UPLOAD_LOCKED = 'The rating is finalized. MOV uploads are closed for this assignment.';
 
@@ -46,6 +47,13 @@ class TargetMovReview
             && ! $this->isResponsibleHead($reviewer, $office, (int) $file->user_id);
     }
 
+    public function approvedReport(TargetMov $file): ?Ipcr
+    {
+        return Ipcr::where('office_target_id', $file->office_target_id)
+            ->where('employee_id', $file->user_id)->where('status', Ipcr::STATUS_APPROVED)
+            ->whereNotNull('approved_by')->whereNotNull('approved_at')->first();
+    }
+
     public function canRate(User $reviewer, Ipcr $report): bool
     {
         return $reviewer->id !== (int) $report->employee_id && $reviewer->id !== (int) $report->prepared_by
@@ -72,37 +80,22 @@ class TargetMovReview
         return $batch ? $files->where('submission_context->batch_id', $batch)->orderBy('id')->first() : $newest;
     }
 
-    public function approvedEvidence(Ipcr $report, ?int $raterId = null): bool
+    public function hasSubmittedEvidence(Ipcr $report, bool $requireCompletion = false): bool
     {
-        return $this->approvedFile($report, $raterId) !== null;
+        return $this->submittedFile($report, $requireCompletion) !== null;
     }
 
-    public function approvedFile(Ipcr $report, ?int $raterId = null): ?TargetMov
+    public function submittedFile(Ipcr $report, bool $requireCompletion = false): ?TargetMov
     {
         $officeId = $report->employee?->office_id;
         $file = $officeId ? $this->latest($report->office_target_id, $report->employee_id, $officeId) : null;
 
-        return $file && $this->approvalMatches($file, $raterId) ? $file : null;
-    }
-
-    public function approvalMatches(TargetMov $file, ?int $raterId = null): bool
-    {
-        if ($file->planningReview?->action !== self::APPROVED
-            || ($raterId !== null && (int) $file->planningReview->actor_id === $raterId)
-            || ! $this->filesAvailable($file)) {
-            return false;
+        if ($requireCompletion && ! $report->officeTarget?->assignedEmployees()
+            ->whereKey($report->employee_id)->wherePivotNotNull('completed_at')->exists()) {
+            return null;
         }
 
-        try {
-            return ($file->planningReview->after['target_snapshot'] ?? null) == $this->snapshot($file);
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException) {
-            return false;
-        }
-    }
-
-    public function snapshot(TargetMov $file): array
-    {
-        return app(MovQuestions::class)->snapshot($file->employee, 'office:'.$file->office_target_id);
+        return $file && $this->filesAvailable($file) ? $file : null;
     }
 
     public function filesAvailable(TargetMov $file): bool

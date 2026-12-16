@@ -9,7 +9,6 @@ use App\Models\User;
 use App\Models\WorkflowAudit;
 use App\Notifications\TargetCompletedNotification;
 use App\Notifications\TargetMovSubmittedNotification;
-use App\Notifications\TargetMovReviewNotification;
 use App\Services\CommitmentPlanning;
 use App\Services\TargetMovReview;
 use Illuminate\Http\Request;
@@ -33,7 +32,7 @@ class TargetMovController extends Controller
             abort_unless(TargetMov::where('office_target_id', $officeTarget->id)->where('user_id', $user->id)->exists(), 422, 'Submit MOV before marking this target complete.');
             DB::table('office_target_employee')->where('id', $assignment->id)->update(['completed_at' => now(), 'completed_value' => $assignment->completed_value ?? $assignment->allocated_target_value, 'updated_at' => now()]);
             $recipients = User::where('office_id', $user->office_id)->whereHas('roles', fn ($q) => $q->whereIn('name', ['Supervisor', 'Division Head', 'Unit Head', 'HR Head']))->get();
-            if ($officeTarget->createdBy?->hasAnyRole(['Campus Director', 'Planning Officer'])) {
+            if ($officeTarget->createdBy?->hasRole('Campus Director')) {
                 $recipients->push($officeTarget->createdBy);
             }
             $recipients->unique('id')->each(fn ($recipient) => $recipient->notify(new TargetCompletedNotification($officeTarget, $user->name)));
@@ -90,7 +89,7 @@ class TargetMovController extends Controller
                 $uploaded = TargetMov::whereIn('path', $paths)->get()->all();
                 $recipients = app(\App\Services\TargetHierarchy::class)->reportingHeads([$user->office_id]);
                 $recipients->push($user);
-                if ($officeTarget->createdBy?->hasAnyRole(['Campus Director', 'Planning Officer'])) {
+                if ($officeTarget->createdBy?->hasRole('Campus Director')) {
                     $recipients->push($officeTarget->createdBy);
                 }
                 $movIds = array_map(fn ($file) => $file->id, $uploaded);
@@ -99,12 +98,6 @@ class TargetMovController extends Controller
         } catch (\Throwable $exception) {
             Storage::disk('local')->delete($paths);
             throw $exception;
-        }
-
-        if (app(TargetMovReview::class)->required($officeTarget)) {
-            User::role('Planning Officer')->whereKeyNot($user->id)->get()
-                ->filter(fn (User $officer) => app(TargetMovReview::class)->canReviewOffice($officer, $user->office))
-                ->each->notify(new TargetMovReviewNotification($uploaded[0]->setRelation('target', $officeTarget), 'pending'));
         }
 
         foreach ($context ? [$uploaded[0]] : $uploaded as $evidence) {
@@ -116,12 +109,7 @@ class TargetMovController extends Controller
 
     public function review(Request $request, TargetMov $targetMov, TargetMovReview $review)
     {
-        $data = $request->validate([
-            'decision' => ['required', 'in:approved,returned'],
-            'mov_review_reason' => ['required_if:decision,returned', 'nullable', 'string', 'max:5000'],
-        ]);
-
-        $file = DB::transaction(function () use ($request, $targetMov, $review, $data) {
+        DB::transaction(function () use ($request, $targetMov, $review) {
             $target = OfficeTarget::whereKey($targetMov->office_target_id)->lockForUpdate()->firstOrFail();
             $office = $target->offices()->whereKey($targetMov->office_id)->first();
             abort_unless($office && $review->canDecide($request->user(), $targetMov, $office), 403);
@@ -129,32 +117,14 @@ class TargetMovController extends Controller
             abort_unless($target->assignedEmployees()->whereKey($targetMov->user_id)->where('users.office_id', $office->id)->wherePivotNotNull('accepted_at')->exists(), 422, 'This employee assignment is no longer active.');
             $latest = $review->latest($target->id, $targetMov->user_id, $office->id);
             abort_unless($latest?->is($targetMov), 422, 'Review the latest submission.');
-            abort_if($latest->planningReview, 422, 'This submission already has a review decision.');
-            abort_if($data['decision'] === 'approved' && ! $review->filesAvailable($latest), 422, 'Every file in the submission must be available before marking the submission as reviewed.');
-
-            WorkflowAudit::record($latest, $data['decision'] === 'approved' ? TargetMovReview::APPROVED : TargetMovReview::RETURNED, null, [
-                'reason' => $data['mov_review_reason'] ?? null,
-                'target_snapshot' => $data['decision'] === 'approved' ? $review->snapshot($latest) : null,
-            ]);
-
-            return $latest->setRelation('target', $target);
+            $report = $review->approvedReport($latest);
+            abort_unless($report, 422, 'Wait for the office head to approve the report.');
+            if ($latest->planningReview?->action !== TargetMovReview::REVIEWED) {
+                WorkflowAudit::record($latest, TargetMovReview::REVIEWED, null, ['ipcr_id' => $report->id]);
+            }
         });
 
-        $recipients = collect([$file->employee]);
-        if ($data['decision'] === 'approved') {
-            $office = Office::findOrFail($file->office_id);
-            if ((int) $office->head_id === (int) $file->user_id) {
-                $office = $office->parentOffice;
-            }
-            if ($office) {
-                $recipients = $recipients->concat($office->head ? [$office->head] : $office->targetHeads);
-            }
-        }
-        $recipients->filter()->unique('id')->each->notify(
-            new TargetMovReviewNotification($file, $data['decision'], $data['mov_review_reason'] ?? null),
-        );
-
-        return back()->with('mov_status', $data['decision'] === 'approved' ? 'MOV reviewed. The office head can now rate the submitted IPCR.' : 'MOV returned to the employee.');
+        return back()->with('mov_status', 'Planning Officer review completed.');
     }
 
     public function download(Request $request, TargetMov $targetMov)

@@ -7,7 +7,7 @@
     $movReview = app(\App\Services\TargetMovReview::class);
     $requiresMovReview = $report instanceof \App\Models\Ipcr && $movReview->required($report->officeTarget);
     $responsibleHead = $requiresMovReview && !$report->isApproved() && ! Auth::user()->hasRole('Planning Officer') && $movReview->canRate(Auth::user(), $report);
-    $approvedMov = $responsibleHead && $movReview->approvedEvidence($report, Auth::id());
+    $readyToRate = $responsibleHead && $movReview->hasSubmittedEvidence($report, requireCompletion: true);
 @endphp
 @if(($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))
 <section class="mb-4 space-y-3 rounded-lg border bg-white p-4 text-sm">
@@ -60,10 +60,10 @@
         </form>
     </details>
     @endif
-    @if($responsibleHead && !$approvedMov)
-        <p class="mt-4 text-sm text-amber-800">Waiting for the Planning Officer to review the latest MOV before you can rate it.</p>
+    @if($responsibleHead && !$readyToRate)
+        <p class="mt-4 text-sm text-amber-800">Waiting for the employee to upload MOV and mark the target complete.</p>
     @endif
-    @if($requiresMovReview ? ($reviewable && $approvedMov) : $canReview)
+    @if($requiresMovReview ? ($reviewable && $readyToRate) : $canReview)
         <form @if($requiresMovReview) id="ipcr-rating" @endif method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')
             @if($type === 'ipcr' && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at))
                 <fieldset class="space-y-4"
@@ -107,7 +107,7 @@
                     <legend class="text-base font-bold text-spms-ink">Reviewer ratings <span class="text-sm font-normal text-gray-500">(0–5)</span></legend>
                     @if($requiresMovReview)
                         <button type="button" data-url="{{ route('report-workflow.suggest-ratings', $report) }}" @click="suggest($el)" :disabled="busy" class="rounded-md border border-gray-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Suggest ratings with AI</button>
-                        <p class="text-sm text-gray-600">AI uses the target criteria and findings from the reviewed MOV. Review and edit the suggested scores and remarks before saving.</p>
+                        <p class="text-sm text-gray-600">AI uses the target criteria and findings from the submitted MOV. Review and edit the suggested scores and remarks before saving.</p>
                         <div aria-live="polite" class="space-y-1 text-sm text-gray-700"><p x-text="feedback"></p><p x-text="rationale"></p></div>
                     @endif
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">

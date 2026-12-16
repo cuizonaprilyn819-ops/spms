@@ -124,10 +124,6 @@ class PcrRemindersAndSubmissionTest extends TestCase
         $this->assertDatabaseCount('ipcrs', 0);
         $ipcr = Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $staff->id, 'prepared_by' => $staff->id, 'title' => 'Existing draft', 'status' => 'draft']);
         $this->addSupportedReportMov($ipcr);
-        $officer = User::factory()->create()->assignRole('Planning Officer');
-        $mov = \App\Models\TargetMov::where('office_target_id', $target->id)->sole();
-        $this->actingAs($officer)->patch(route('target-movs.review', $mov), ['decision' => 'approved'])
-            ->assertSessionHasNoErrors()->assertRedirect();
         $this->actingAs($staff)->patch(route('report-workflow.submit', ['ipcr', $ipcr]))->assertSessionHasNoErrors()->assertRedirect();
         $this->assertTrue($ipcr->submissionRecord()->sole()->isLate());
     }

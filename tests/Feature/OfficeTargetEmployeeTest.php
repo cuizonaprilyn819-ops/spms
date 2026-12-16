@@ -8,7 +8,7 @@ use Tests\TestCase;
 class OfficeTargetEmployeeTest extends TestCase
 {
     use RefreshDatabase;
-    public function test_planning_officer_returns_or_approves_mov_before_the_office_head_can_rate(): void
+    public function test_planning_officer_reviews_mov_after_office_head_approval(): void
     {
         $this->seed(\Database\Seeders\RoleSeeder::class);
         $storage = \Illuminate\Support\Facades\Storage::fake('local');
@@ -26,7 +26,7 @@ class OfficeTargetEmployeeTest extends TestCase
         $target->assignedEmployees()->attach($employee->id, ['assigned_by' => $head->id, 'accepted_at' => now(), 'allocated_target_value' => 1, 'completed_value' => 1]);
         $old = \App\Models\TargetMov::create(['office_target_id' => $target->id, 'user_id' => $employee->id, 'office_id' => $office->id,
             'accomplishment' => 'Initial checklist', 'path' => 'initial.pdf', 'original_name' => 'initial.pdf']);
-        $storage->put('initial.pdf', 'Example file');
+        $storage->put('initial.pdf', "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF");
         $report = \App\Models\Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $employee->id, 'prepared_by' => $employee->id,
             'title' => 'Maintenance IPCR', 'status' => 'submitted']);
         $rating = ['quality_rating' => 5, 'efficiency_rating' => 4, 'timeliness_rating' => 3, 'rating_remarks' => 'Checklist verified. Completion date reviewed by the office head.'];
@@ -35,52 +35,28 @@ class OfficeTargetEmployeeTest extends TestCase
         $reviewUrl = route('target-movs.review', $old);
 
         $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
-            ->assertSee('Waiting for the Planning Officer to review the latest MOV before you can rate it.')
-            ->assertDontSee('Evidence review')->assertDontSee('Mark as reviewed');
-        $this->get(route('ipcrs.show', $report))->assertOk()
-            ->assertSee('Waiting for the Planning Officer')->assertDontSee('Save rating');
+            ->assertSee('Waiting for the employee')->assertDontSee('Planning Officer review');
         $this->patch($ratingUrl, $rating)->assertUnprocessable();
         $this->postJson($suggestUrl)->assertUnprocessable();
-        $this->patch($reviewUrl, ['decision' => 'approved'])->assertForbidden();
-        $this->actingAs($planner)->get(route('office-targets.show', $target))->assertOk()->assertSee('Mark as reviewed');
-        $this->patch($reviewUrl, ['decision' => 'returned'])->assertSessionHasErrors('mov_review_reason');
-        $this->patch($reviewUrl, ['decision' => 'returned', 'mov_review_reason' => 'Include the system identifier.'])->assertSessionHasNoErrors()->assertRedirect();
-        $this->get(route('office-targets.show', $target))->assertOk()
-            ->assertSee('Include the system identifier.')->assertDontSee('Upload revised MOV');
-        $this->actingAs($employee)->get(route('office-targets.show', $target))->assertOk()
-            ->assertSeeInOrder(['Upload revised MOV', 'Include the system identifier.']);
-        config(['spms.ai.enabled' => true]);
-        $this->get(route('office-targets.show', $target))->assertOk()
-            ->assertSeeInOrder(['Upload revised MOV', 'Include the system identifier.'])
-            ->assertSee(route('movs.create', ['office_target_id' => $target->id]), false);
-        config(['spms.ai.enabled' => false]);
-        $this->assertNotEmpty(app(\App\Services\ReportEvidence::class)->issues($report));
-        $this->actingAs($head)->patch($ratingUrl, $rating)->assertUnprocessable();
-
-        $revised = \App\Models\TargetMov::create(['office_target_id' => $target->id, 'user_id' => $employee->id, 'office_id' => $office->id,
-            'accomplishment' => 'Revised checklist', 'path' => 'revised.pdf', 'original_name' => 'revised.pdf']);
-        $storage->put('revised.pdf', "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF");
-        $this->actingAs($planner)->patch($reviewUrl, ['decision' => 'approved'])->assertUnprocessable();
-        $this->patch(route('target-movs.review', $revised), ['decision' => 'approved'])->assertSessionHasNoErrors()->assertRedirect();
-        $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($report));
+        $this->patch($reviewUrl)->assertForbidden();
+        $this->actingAs($planner)->get(route('office-targets.show', $target))->assertOk()
+            ->assertDontSee('Planning Officer review')->assertDontSee('Done review');
+        $this->patch($reviewUrl)->assertUnprocessable();
         $this->patch($ratingUrl, $rating)->assertForbidden();
-        $this->postJson($suggestUrl)->assertForbidden();
         $this->actingAs($otherHead)->patch($ratingUrl, $rating)->assertForbidden();
+        $this->actingAs($employee)->patch(route('target-movs.complete', $target))->assertRedirect();
+        $this->assertFalse($planner->notifications()->where('type', \App\Notifications\TargetMovReviewNotification::class)->exists());
+
         $ratingLink = route('ipcrs.show', $report).'#ipcr-rating';
-        $this->get(route('office-targets.show', $target))->assertOk()->assertDontSee($ratingLink);
         $report->update(['status' => 'draft']);
-        $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
-            ->assertSee('The Planning Officer reviewed the MOV for this target.')
-            ->assertSee('Rate it')->assertSee('Waiting for the employee to submit the IPCR.')
-            ->assertDontSee($ratingLink);
         $this->actingAs($employee)->patch(route('report-workflow.submit', ['ipcr', $report]))
             ->assertSessionHasNoErrors()->assertRedirect();
         $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
             ->assertSee('Rate it')->assertSee($ratingLink);
         $this->get(route('ipcrs.show', $report))->assertOk()->assertSee('Save rating')
             ->assertSee('Suggest ratings with AI')->assertSee('id="ipcr-rating"', false);
-        $this->postJson($suggestUrl)->assertUnprocessable()->assertJsonPath('message', 'AI ratings need readable findings from the reviewed MOV. You can enter ratings manually.');
-        $revised->analysis()->create(['status' => 'completed', 'findings' => [
+        $this->postJson($suggestUrl)->assertUnprocessable()->assertJsonPath('message', 'AI ratings need readable findings from the submitted MOV. You can enter ratings manually.');
+        $old->analysis()->create(['status' => 'completed', 'findings' => [
             'supported' => true, 'source_excerpts' => ['Page 1: maintenance checklist completed.'],
         ]]);
         config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test']);
@@ -106,11 +82,19 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->assertSame($rating['rating_remarks'], $report->fresh()->rating_remarks);
         $this->assertEquals($head->id, $report->fresh()->approved_by);
 
+        $this->assertSame(1, $planner->notifications()->where('type', \App\Notifications\TargetMovReviewNotification::class)->count());
+        $this->actingAs($planner)->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('The office head approved the IPCR.')->assertSee('Done review');
+        $this->patch($reviewUrl)->assertRedirect();
+        $this->patch($reviewUrl)->assertRedirect();
+        $this->assertSame(\App\Services\TargetMovReview::REVIEWED, $old->fresh()->planningReview->action);
+        $this->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('Planning Officer review completed.')->assertDontSee('Done review');
         $targetPage = route('office-targets.show', $target);
         $this->actingAs($employee)->get($targetPage)->assertOk()
             ->assertSee('MOV uploads are closed for this assignment.')
-            ->assertSee('revised.pdf')->assertDontSee('Upload MOV files');
-        $this->get(route('target-movs.preview', $revised))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+            ->assertSee('initial.pdf')->assertDontSee('Upload MOV files');
+        $this->get(route('target-movs.preview', $old))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->get(route('movs.create', ['office_target_id' => $target->id]))
             ->assertRedirect($targetPage.'#target-movs');
         $this->get(route('movs.create'))->assertOk()->assertDontSee('value="office:'.$target->id.'"', false);
@@ -122,7 +106,7 @@ class OfficeTargetEmployeeTest extends TestCase
             'target_ref' => 'office:'.$target->id, 'mov_flow' => 'files-first',
             'files' => [\Illuminate\Http\UploadedFile::fake()->create('another.png', 10, 'image/png')],
         ])->assertUnprocessable();
-        $this->assertDatabaseCount('target_movs', 2);
+        $this->assertDatabaseCount('target_movs', 1);
     }
 
     public function test_only_assigned_office_supervisor_can_assign_employees(): void
