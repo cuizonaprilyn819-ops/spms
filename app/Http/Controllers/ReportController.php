@@ -152,8 +152,8 @@ class ReportController extends Controller
 
     private function pdfDocument(string $type, array $data): \Barryvdh\DomPDF\PDF
     {
-        if ($type === 'upcr') {
-            return Pdf::loadView('reports.exports.upcr', $data)->setPaper('legal', 'landscape');
+        if (in_array($type, ['upcr', 'dpcr'], true)) {
+            return Pdf::loadView('reports.exports.organizational', $data)->setPaper('legal', 'landscape');
         }
         if ($type !== 'ipcr') {
             return Pdf::loadView('reports.exports.pdf', $data)->setPaper('a4', 'landscape');
@@ -415,12 +415,13 @@ class ReportController extends Controller
         }
 
         $schoolFormat = $schoolPdf && $type === 'ipcr' ? app(\App\Services\IpcrPdfFormat::class)->data($record, $targetLines, $rows) : [];
-        if ($schoolPdf && $type === 'upcr') {
-            $schoolFormat = app(\App\Services\UpcrSchoolFormat::class)->data($record, $targetLines, $rows);
+        if ($schoolPdf && in_array($type, ['upcr', 'dpcr'], true)) {
+            $schoolFormat = app(\App\Services\OrganizationalSchoolFormat::class)->data($record, $targetLines, $rows);
         }
 
         return [
-            'heading' => $this->formHeading($type),
+            'heading' => $schoolPdf && $type === 'dpcr'
+                ? 'DEVELOPMENT PERFORMANCE COMMITMENT AND REVIEW (DPCR)' : $this->formHeading($type),
             'school_format' => $schoolFormat,
             'strategic_program' => app(\App\Services\ReportTargetContext::class)->display($record)['strategic_program'] ?? null,
             'program_outcome' => app(\App\Services\ReportTargetContext::class)->display($record)['program_outcome'] ?? null,

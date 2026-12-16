@@ -6,30 +6,38 @@ use DOMDocument;
 use DOMElement;
 use DOMXPath;
 
-/** Renders the supplied UPCR Word form with a variable number of target rows. */
-class UpcrWordLayout
+/** Renders the school Word forms with a variable number of target rows. */
+class OrganizationalWordLayout
 {
     private const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
-    public function body(array $forms): string
+    public function body(string $type, array $forms): string
     {
+        $division = $type === 'dpcr';
         if (! $forms) {
-            return '<w:p><w:r><w:t>UNIT PERFORMANCE COMMITMENT AND REVIEW (UPCR)</w:t></w:r></w:p>';
+            return '<w:p><w:r><w:t>'.($division
+                ? 'DEVELOPMENT PERFORMANCE COMMITMENT AND REVIEW (DPCR)'
+                : 'UNIT PERFORMANCE COMMITMENT AND REVIEW (UPCR)').'</w:t></w:r></w:p>';
         }
 
         $body = [];
         foreach ($forms as $form) {
             $document = new DOMDocument;
-            if (! $document->load(resource_path('report-templates/upcr.xml'), LIBXML_NONET | LIBXML_NOBLANKS)) {
-                throw new \RuntimeException('The UPCR Word form could not be loaded.');
+            $template = $division ? 'dpcr.xml' : 'upcr.xml';
+            if (! $document->load(resource_path('report-templates/'.$template), LIBXML_NONET | LIBXML_NOBLANKS)) {
+                throw new \RuntimeException('The school Word form could not be loaded.');
             }
             $xpath = new DOMXPath($document);
             $xpath->registerNamespace('w', self::WORD);
             $root = $document->documentElement;
-            [, $commitment, $signature, $opening, $matrix, $spacer, $pageBreak, $closing, , $support] =
-                iterator_to_array($xpath->query('./*', $root));
-            $xpath->query('./w:pPr/w:spacing', $spacer)->item(0)->setAttributeNS(self::WORD, 'w:after', '100');
-            $root->insertBefore($spacer->cloneNode(true), $matrix);
+            $elements = iterator_to_array($xpath->query('./*', $root));
+            if ($division) {
+                [, $commitment, $signature, $opening, $matrix, $closing, , $pageBreak, $support] = $elements;
+            } else {
+                [, $commitment, $signature, $opening, $matrix, $spacer, $pageBreak, $closing, , $support] = $elements;
+                $xpath->query('./w:pPr/w:spacing', $spacer)->item(0)->setAttributeNS(self::WORD, 'w:after', '100');
+                $root->insertBefore($spacer->cloneNode(true), $matrix);
+            }
             $school = $form['school_format'];
             $parentPosition = implode(', ', array_filter([$school['approver_position'], $school['parent_office']]));
 
@@ -75,7 +83,12 @@ class UpcrWordLayout
 
             $closingRows = $xpath->query('./w:tr', $closing);
             foreach (['overall', 'average', 'adjectival'] as $index => $key) {
-                $this->fillRow($xpath, $closingRows->item($index), [$key === 'adjectival' ? 9 : 8 => $school[$key]]);
+                $column = ($key === 'adjectival' ? 9 : 8) + (int) $division;
+                $row = $closingRows->item($index);
+                $this->fillRow($xpath, $row, [$column => $school[$key]]);
+                if ($division && $key !== 'adjectival') {
+                    $this->formatScore($xpath, $xpath->query('./w:tc', $row)->item($column));
+                }
             }
             $this->replace($xpath, $closing, [
                 '(NAME OF THE USER)' => mb_strtoupper($school['employee']),
@@ -103,26 +116,31 @@ class UpcrWordLayout
     {
         $row = $prototype->cloneNode(true);
         $this->fillRow($xpath, $row, $values);
-        if (count($values) === 10) {
-            foreach (array_slice(iterator_to_array($xpath->query('./w:tc', $row)), 5, 4) as $cell) {
-                $document = $row->ownerDocument;
-                $properties = $xpath->query('./w:tcPr', $cell)->item(0);
-                $properties->appendChild($document->createElementNS(self::WORD, 'w:noWrap'));
-                $margins = $document->createElementNS(self::WORD, 'w:tcMar');
-                foreach (['left', 'right'] as $edge) {
-                    $margin = $document->createElementNS(self::WORD, 'w:'.$edge);
-                    $margin->setAttributeNS(self::WORD, 'w:w', '30');
-                    $margin->setAttributeNS(self::WORD, 'w:type', 'dxa');
-                    $margins->appendChild($margin);
-                }
-                $properties->appendChild($margins);
-                $run = $xpath->query('./w:p/w:r', $cell)->item(0);
-                $format = $xpath->query('./w:rPr', $run)->item(0) ?? $run->insertBefore($document->createElementNS(self::WORD, 'w:rPr'), $run->firstChild);
-                $size = $xpath->query('./w:sz', $format)->item(0) ?? $format->appendChild($document->createElementNS(self::WORD, 'w:sz'));
-                $size->setAttributeNS(self::WORD, 'w:val', '18');
+        if (count($values) >= 10) {
+            foreach (array_slice(iterator_to_array($xpath->query('./w:tc', $row)), count($values) - 5, 4) as $cell) {
+                $this->formatScore($xpath, $cell);
             }
         }
         $table->appendChild($row);
+    }
+
+    private function formatScore(DOMXPath $xpath, DOMElement $cell): void
+    {
+        $document = $cell->ownerDocument;
+        $properties = $xpath->query('./w:tcPr', $cell)->item(0);
+        $properties->appendChild($document->createElementNS(self::WORD, 'w:noWrap'));
+        $margins = $document->createElementNS(self::WORD, 'w:tcMar');
+        foreach (['left', 'right'] as $edge) {
+            $margin = $document->createElementNS(self::WORD, 'w:'.$edge);
+            $margin->setAttributeNS(self::WORD, 'w:w', '30');
+            $margin->setAttributeNS(self::WORD, 'w:type', 'dxa');
+            $margins->appendChild($margin);
+        }
+        $properties->appendChild($margins);
+        $run = $xpath->query('./w:p/w:r', $cell)->item(0);
+        $format = $xpath->query('./w:rPr', $run)->item(0) ?? $run->insertBefore($document->createElementNS(self::WORD, 'w:rPr'), $run->firstChild);
+        $size = $xpath->query('./w:sz', $format)->item(0) ?? $format->appendChild($document->createElementNS(self::WORD, 'w:sz'));
+        $size->setAttributeNS(self::WORD, 'w:val', '18');
     }
 
     private function fillRow(DOMXPath $xpath, DOMElement $row, array $values): void

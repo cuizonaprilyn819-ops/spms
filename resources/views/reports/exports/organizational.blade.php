@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>Unit Performance Commitment and Review (UPCR)</title>
+    <title>{{ $type === 'dpcr' ? 'Development Performance Commitment and Review (DPCR)' : 'Unit Performance Commitment and Review (UPCR)' }}</title>
     <style>
         @page { size: legal landscape; margin: 36pt; }
         body { margin: 0; font-family: Arial, 'DejaVu Sans', sans-serif; font-size: 9pt; line-height: 1.2; }
@@ -22,17 +22,31 @@
         .page { page-break-before: always; }
         .legend { margin-left: 36pt; font-style: italic; }
         .support { font-size: 14pt; }
+        body.dpcr { font-family: Helvetica, sans-serif; font-size: 10pt; line-height: 1; }
+        .dpcr h1 { margin: 0 0 12pt; }
+        .dpcr .commitment { margin: 0 10pt 29pt 36pt; }
+        .dpcr .commitment strong { font-style: italic; text-decoration: underline; }
+        .dpcr .commitment .period { font-weight: normal; font-style: normal; text-decoration: none; }
+        .dpcr .signature { margin: 0 0 15pt 73%; }
+        .dpcr .approval { margin-bottom: 0; }
+        .dpcr .approval-name:first-child { text-align: center; }
+        .dpcr th, .dpcr td { padding: 1pt 4pt; }
+        .dpcr .score { padding-left: 1pt; padding-right: 1pt; white-space: nowrap; }
+        .dpcr .target { font-size: 9.5pt; }
+        .dpcr .target td:nth-child(3) { font-style: italic; }
     </style>
 </head>
-<body>
+<body @class(['dpcr' => $type === 'dpcr'])>
+@php($division = $type === 'dpcr')
+@php($columnCount = $division ? 11 : 10)
 @forelse ($forms as $form)
     @php($school = $form['school_format'])
     <section @class(['page' => ! $loop->first])>
         <h1>{{ $form['heading'] }}</h1>
-        <p class="commitment">I, <strong>{{ $school['employee'] }}</strong>, <strong>{{ $school['position'] }}</strong> of <strong>{{ $school['office'] }}</strong>, commit to deliver to be rated and agree on the attainment of the following targets in accordance with the indicated measures for the period of <strong>{{ $form['evaluation_period'] }}</strong>.</p>
+        <p class="commitment">I, <strong>{{ $school['employee'] }}</strong>, <strong>{{ $school['position'] }}</strong> of <strong>{{ $school['office'] }}</strong>, commit to deliver to be rated and agree on the attainment of the following targets in accordance with the indicated measures for the period of <strong class="period">{{ $form['evaluation_period'] }}</strong>.</p>
         <p class="signature"><strong>{{ mb_strtoupper($school['employee']) }}</strong><br>{{ $school['position'] }}<br>Date: ___________</p>
         <table class="approval">
-            <colgroup><col style="width:70%"><col style="width:30%"></colgroup>
+            <colgroup><col style="width:{{ $division ? 50.5 : 70 }}%"><col style="width:{{ $division ? 49.5 : 30 }}%"></colgroup>
             <tr><td>Approved by:</td><td>Date:</td></tr>
             <tr><td class="approval-name"><strong>{{ mb_strtoupper($school['approver']) }}</strong><br>{{ implode(', ', array_filter([$school['approver_position'], $school['parent_office']])) }}</td><td class="approval-name">{{ $school['approval_date'] }}</td></tr>
             <tr><td><strong>RATING SCALE</strong></td><td>@foreach ($form['rating_scale'] as $rating){{ $rating }}<br>@endforeach</td></tr>
@@ -40,28 +54,33 @@
         <table>
             <thead>
                 <tr>
-                    <th rowspan="2" style="width:20.2%">MFO/PAP</th>
-                    <th rowspan="2" style="width:21.5%">Success Indicator<br>(Target + Measure)</th>
-                    <th rowspan="2" style="width:5.7%">Alloted Budget</th>
+                    @if ($division)
+                        <th rowspan="2" style="width:17%">Objectives</th>
+                        <th rowspan="2" style="width:16%">Program/Project/Activity<br>(PPA)</th>
+                    @else
+                        <th rowspan="2" style="width:20.2%">MFO/PAP</th>
+                    @endif
+                    <th rowspan="2" style="width:{{ $division ? 17.5 : 21.5 }}%">Success Indicator<br>(Target + Measure)</th>
+                    <th rowspan="2" style="width:{{ $division ? 8 : 5.7 }}%">Alloted Budget</th>
                     <th rowspan="2" style="width:7.8%">Division/ Individuals Accountable</th>
-                    <th rowspan="2" style="width:16.7%">Actual Accomplishments</th>
-                    <th colspan="4" style="width:15.2%">Rating</th><th rowspan="2" style="width:12.9%">Remarks</th>
+                    <th rowspan="2" style="width:{{ $division ? 11 : 16.7 }}%">{{ $division ? 'Accomplishments' : 'Actual Accomplishments' }}</th>
+                    <th colspan="4" style="width:{{ $division ? 12.5 : 15.2 }}%">Rating</th><th rowspan="2" style="width:{{ $division ? 10.2 : 12.9 }}%">Remarks</th>
                 </tr>
-                <tr><th style="width:3.7%">Q1</th><th style="width:3.7%">E2</th><th style="width:4.1%">T3</th><th style="width:3.7%">A4</th></tr>
+                <tr><th style="width:{{ $division ? 3 : 3.7 }}%">Q1</th><th style="width:{{ $division ? 3 : 3.7 }}%">E2</th><th style="width:{{ $division ? 3.5 : 4.1 }}%">T3</th><th style="width:{{ $division ? 3 : 3.7 }}%">A4</th></tr>
             </thead>
             <tbody>
                 @foreach ($school['groups'] as $group)
                     @if ($group['heading'] !== '')
-                        <tr class="heading"><td colspan="10">{{ $group['heading'] }}</td></tr>
+                        <tr class="heading"><td colspan="{{ $columnCount }}">{{ $group['heading'] }}</td></tr>
                     @endif
                     @foreach ($group['titles'] as $title)
                         @if ($title['heading'] !== '')
-                            <tr class="heading"><td colspan="10">{{ $title['heading'] }}</td></tr>
+                            <tr class="heading"><td colspan="{{ $columnCount }}">{{ $title['heading'] }}</td></tr>
                         @endif
                         @foreach ($title['rows'] as $row)
                             <tr class="target">
                                 @foreach ($row as $column => $value)
-                                    <td @class(['score' => $column >= 5 && $column <= 8])>@foreach (explode("\n", $value) as $line)@unless($loop->first)<br>@endunless{{ $line }}@endforeach</td>
+                                    <td @class(['score' => $column >= $columnCount - 5 && $column < $columnCount - 1])>@foreach (explode("\n", $value) as $line)@unless($loop->first)<br>@endunless{{ $line }}@endforeach</td>
                                 @endforeach
                             </tr>
                         @endforeach
@@ -72,8 +91,20 @@
         <div class="closing">
             <table>
                 @foreach (['Total Overall Rating' => 'overall', 'Final Average Rating' => 'average', 'Adjectival Rating' => 'adjectival'] as $label => $key)
-                    <tr><td colspan="2"><strong>{{ $label }}</strong></td><td colspan="3"></td><td colspan="3" class="score">{{ $school[$key] }}</td></tr>
+                    @if ($division)
+                        <tr>
+                            @foreach ([15.5, 13.5, 14.5, 7.5, 9.5, 11.5, 4, 4, 3.5, 3.5, 13] as $column => $width)
+                                <td style="width:{{ $width }}%" @class(['score' => $column > 0])>{{ $column === 0 ? $label : ($column === ($key === 'adjectival' ? 10 : 9) ? $school[$key] : '') }}</td>
+                            @endforeach
+                        </tr>
+                    @else
+                        <tr><td colspan="2"><strong>{{ $label }}</strong></td><td colspan="3"></td><td colspan="3" class="score">{{ $school[$key] }}</td></tr>
+                    @endif
                 @endforeach
+            @if ($division)
+                </table>
+                <table>
+            @endif
                 <tr><td colspan="2">Assessed by:</td><td colspan="3">Reviewed by:</td><td colspan="3">Approved by:</td></tr>
                 <tr>
                     <td style="height:65pt;vertical-align:bottom"><strong>{{ mb_strtoupper($school['employee']) }}</strong><br>{{ $school['position'] }}</td><td>Date:</td>
@@ -91,7 +122,7 @@
         </div>
     </section>
 @empty
-    <h1>UNIT PERFORMANCE COMMITMENT AND REVIEW (UPCR)</h1>
+    <h1>{{ $division ? 'DEVELOPMENT PERFORMANCE COMMITMENT AND REVIEW (DPCR)' : 'UNIT PERFORMANCE COMMITMENT AND REVIEW (UPCR)' }}</h1>
 @endforelse
 </body>
 </html>

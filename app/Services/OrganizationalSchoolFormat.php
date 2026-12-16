@@ -2,24 +2,27 @@
 
 namespace App\Services;
 
+use App\Models\Dpcr;
 use App\Models\Evaluation;
 use App\Models\TargetDocumentDraft;
 use App\Models\TargetMov;
 use App\Models\Upcr;
 use Illuminate\Support\Collection;
 
-class UpcrSchoolFormat
+class OrganizationalSchoolFormat
 {
-    public function data(Upcr $report, Collection $targets, array $rows): array
+    public function data(Upcr|Dpcr $report, Collection $targets, array $rows): array
     {
         $employee = $report->employee;
+        $division = $report instanceof Dpcr;
         $office = $report->commitmentPlan?->office ?? $employee?->office;
         $parent = $office?->parentOffice;
-        $cycle = $report->commitmentPlan?->cycle ?? $report->dpcr?->opcr?->evaluationCycle;
-        $parentHead = $report->approvedBy ?? $parent?->head;
+        $opcr = $division ? $report->opcr : $report->dpcr?->opcr;
+        $cycle = $report->commitmentPlan?->cycle ?? $opcr?->evaluationCycle;
+        $parentHead = $report->approvedBy ?? $parent?->head ?? ($division ? $opcr?->office?->head : null);
         $position = $employee?->positionTitle?->title ?? '';
         $parentPosition = $parentHead?->positionTitle?->title ?? '';
-        $linked = $report->commitmentPlan ? collect() : $report->officeTargets()
+        $linked = $division || $report->commitmentPlan ? collect() : $report->officeTargets()
             ->whereNull('performance_target_id')->with('assignedEmployees.positionTitle')->orderBy('office_targets.id')->get();
 
         $rootIds = $targets->map(fn ($target) => $target->root_target_id ?? $target->id);
@@ -35,8 +38,13 @@ class UpcrSchoolFormat
             $source = $planningSources->get($target->root_target_id ?? $target->id)?->proposal ?? [];
             $hierarchy = $source['goal_hierarchy'] ?? $target->scope_metadata['goal_hierarchy'] ?? [];
             $row = $rows[$index];
-            $row[0] = $hierarchy['objective'] ?? $source['program'] ?? $target->target ?? '';
-            $row[3] = $position;
+            $row[0] = $hierarchy['objective'] ?? ($division ? null : ($source['program'] ?? null)) ?? $target->target ?? '';
+            if ($division) {
+                $row[1] = $source['program'] ?? $target->scope_metadata['program'] ?? '';
+                $row[4] = $position;
+            } else {
+                $row[3] = $position;
+            }
             $lines->push($this->line($hierarchy, $row));
             $evaluations->push($target->evaluations->sortByDesc('created_at')->first());
             $evidence = $evidence->concat($target->movs()->orderBy('id')->get()->pluck('original_name'));
@@ -61,7 +69,9 @@ class UpcrSchoolFormat
         }
 
         if ($lines->isEmpty()) {
-            $lines->push($this->line([], ['', $report->success_indicators ?? '', '', '', '', '', '', '', '', '']));
+            $row = array_fill(0, $division ? 11 : 10, '');
+            $row[$division ? 2 : 1] = $report->success_indicators ?? '';
+            $lines->push($this->line([], $row));
         }
 
         $rated = $evaluations->isNotEmpty() && ! $evaluations->contains(null) && $linked->isEmpty();

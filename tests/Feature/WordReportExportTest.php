@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Ipcr, Office, OfficeTarget, PerformanceTarget, ReportGeneration, TargetDocument, Upcr, User};
+use App\Models\{Dpcr, Ipcr, Office, OfficeTarget, PerformanceTarget, ReportGeneration, TargetDocument, Upcr, User};
 use App\Services\WordReport;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -161,5 +161,41 @@ class WordReportExportTest extends TestCase
         $this->get(route('reports.finished.word', ['upcr', $report->id]))->assertOk();
         $this->get(route('reports.finished.pdf', ['upcr', $report->id]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->get(route('reports.finished.word', ['upcr', $outside->id]))->assertNotFound();
+    }
+
+    public function test_dpcr_word_and_pdf_use_the_school_form(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $admin = User::factory()->create()->assignRole('Administrator');
+        $report = Dpcr::factoryLike()->create(['status' => Dpcr::STATUS_APPROVED]);
+        $target = PerformanceTarget::factoryLike()->create([
+            'targetable' => $report,
+            'target' => 'Division objective',
+            'success_indicator' => 'Complete one checklist',
+        ]);
+        $target->update([
+            'scope_metadata' => [
+                'program' => 'Systems maintenance',
+                'goal_hierarchy' => ['category' => 'Core Functions', 'category_weight' => 60, 'goal_title' => 'Reliability', 'goal_weight' => 20],
+            ],
+        ]);
+
+        $this->actingAs($admin);
+        $response = $this->get(route('reports.finished.word', ['dpcr', $report->id]))->assertOk()->assertHeader('Content-Type', WordReport::MIME);
+        $xml = $this->documentXml($response->getContent());
+        $dom = new \DOMDocument;
+        $dom->loadXML($xml);
+        $text = $dom->documentElement->textContent;
+        foreach (['DEVELOPMENT PERFORMANCE COMMITMENT AND REVIEW (DPCR)', 'Program/Project/Activity', 'Core Functions (60%)', 'Reliability (20%)',
+            'Division objective', 'Systems maintenance', 'Complete one checklist', 'Total Overall Rating', 'Supporting Documents'] as $value) {
+            $this->assertStringContainsString($value, $text);
+        }
+        $this->assertStringNotContainsString('(Target under this Objective)', $text);
+        $this->assertStringContainsString('w:w="20160" w:h="12240" w:orient="landscape"', $xml);
+
+        foreach ([route('reports.pdf', 'dpcr'), route('reports.finished.pdf', ['dpcr', $report->id])] as $url) {
+            $pdf = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+            $this->assertStringContainsString('/MediaBox [0.000 0.000 1008.000 612.000]', $pdf->getContent());
+        }
     }
 }
