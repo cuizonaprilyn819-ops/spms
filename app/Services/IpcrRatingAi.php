@@ -12,6 +12,9 @@ class IpcrRatingAi
     public function suggest(TargetMov $file, float $completed): array
     {
         $analysis = $file->analysis;
+        if (($analysis?->findings['reported_quantity_supported'] ?? null) === false) {
+            throw new RuntimeException('The MOV does not verify the full reported quantity. Review the evidence before rating.');
+        }
         if (! $analysis?->isReady() || empty($analysis->findings['source_excerpts']) || ! ($analysis->findings['supported'] ?? false)) {
             throw new RuntimeException('AI ratings need readable findings from the submitted MOV. You can enter ratings manually.');
         }

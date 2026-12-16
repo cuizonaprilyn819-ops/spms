@@ -69,11 +69,15 @@ class TargetMovController extends Controller
                 OfficeTarget::whereKey($officeTarget->id)->lockForUpdate()->firstOrFail();
                 abort_if($review->uploadsLocked($officeTarget->id, $user->id), 422, TargetMovReview::UPLOAD_LOCKED);
                 $assignment = DB::table('office_target_employee')->where('office_target_id', $officeTarget->id)->where('user_id', $user->id)->lockForUpdate()->firstOrFail();
+                $filesFirst = ($context['flow'] ?? null) === 'files-first';
+                if ($filesFirst && $assignment->allocated_target_value !== null && ! isset($data['completed_value'])) {
+                    throw ValidationException::withMessages(['completed_value' => 'Enter your total accomplished quantity so far.']);
+                }
                 if (isset($data['completed_value'])) {
                     if ($assignment->allocated_target_value === null) {
                         throw ValidationException::withMessages(['completed_value' => 'Ask your head to set an allocation before reporting completion.']);
                     }
-                    if ($assignment->completed_at) {
+                    if ($assignment->completed_at && ! $filesFirst) {
                         throw ValidationException::withMessages(['completed_value' => 'This assignment is already marked complete.']);
                     }
                     DB::table('office_target_employee')->where('id', $assignment->id)->update(['completed_value' => $data['completed_value'], 'updated_at' => now()]);

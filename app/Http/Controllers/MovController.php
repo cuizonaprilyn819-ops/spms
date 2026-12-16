@@ -66,7 +66,8 @@ class MovController extends Controller
             'targets' => $this->uploadableReportTargets()->with('targetable')->latest()->get(),
             'officeTargets' => \App\Models\OfficeTarget::whereNull('performance_target_id')->whereHas('assignedEmployees', fn ($q) => $q->whereKey($user->id)->whereNotNull('office_target_employee.accepted_at'))
                 ->whereNotIn('id', $review->finalizedTargetsFor($user->id))
-                ->whereHas('offices', fn ($q) => $q->whereKey($user->office_id ?? 0))->with('evaluationCycle')->latest()->get(),
+                ->whereHas('offices', fn ($q) => $q->whereKey($user->office_id ?? 0))
+                ->with(['evaluationCycle', 'assignedEmployees' => fn ($q) => $q->whereKey($user->id)])->latest()->get(),
         ]);
     }
 

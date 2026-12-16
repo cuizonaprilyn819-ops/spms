@@ -7,7 +7,8 @@
     $movReview = app(\App\Services\TargetMovReview::class);
     $requiresMovReview = $report instanceof \App\Models\Ipcr && $movReview->required($report->officeTarget);
     $responsibleHead = $requiresMovReview && !$report->isApproved() && ! Auth::user()->hasRole('Planning Officer') && $movReview->canRate(Auth::user(), $report);
-    $readyToRate = $responsibleHead && $movReview->hasSubmittedEvidence($report, requireCompletion: true);
+    $ratingMov = $responsibleHead ? $movReview->submittedFile($report, requireCompletion: true) : null;
+    $readyToRate = $ratingMov !== null;
 @endphp
 @if(($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))
 <section class="mb-4 space-y-3 rounded-lg border bg-white p-4 text-sm">
@@ -62,6 +63,12 @@
     @endif
     @if($responsibleHead && !$readyToRate)
         <p class="mt-4 text-sm text-amber-800">Waiting for the employee to upload MOV and mark the target complete.</p>
+    @endif
+    @if(isset($ratingMov->submission_context['reported_completed_value']) && ($ratingMov->analysis?->findings['reported_quantity_supported'] ?? null) === false)
+        <p class="mt-4 text-sm text-amber-800">
+            The MOV does not yet verify the full reported quantity.
+            <a class="font-semibold underline" href="{{ route('office-targets.show', $report->office_target_id) }}#target-movs">Review the submitted MOV</a> before rating.
+        </p>
     @endif
     @if($requiresMovReview ? ($reviewable && $readyToRate) : $canReview)
         <form @if($requiresMovReview) id="ipcr-rating" @endif method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')

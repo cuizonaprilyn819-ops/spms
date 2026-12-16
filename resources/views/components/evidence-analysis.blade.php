@@ -14,6 +14,15 @@
         <div class="mt-3 rounded-lg border p-4 {{ $sufficient ? 'border-green-200 bg-green-50' : 'border-amber-200 bg-amber-50' }}">
             <p class="font-semibold {{ $sufficient ? 'text-green-800' : 'text-amber-800' }}">{{ $sufficient ? 'Evidence meets the target' : ($pendingQuestions ? 'A few details are needed' : 'More evidence is needed') }}</p>
             <p class="mt-2 text-sm leading-relaxed text-gray-700">{{ \Illuminate\Support\Str::limit($analysis->summary, 240) }}</p>
+            @if(array_key_exists('reported_quantity_supported', $analysis->findings ?? []))
+                <p class="mt-2 text-sm">
+                    Reported total: <strong>{{ $evidence->submission_context['reported_completed_value'] }}</strong>
+                    · Quantity supported by MOV: <strong>{{ $analysis->findings['verified_completed_value'] ?? 'Not established' }}</strong>
+                </p>
+                @unless($analysis->findings['reported_quantity_supported'])
+                    <p class="mt-1 text-sm font-semibold text-amber-800">The MOV does not yet verify the full reported quantity.</p>
+                @endunless
+            @endif
             <p class="mt-3 text-sm font-semibold">{{ $sufficient ? 'Next: review your report summary. Your supervisor makes the final decision.' : ($pendingQuestions ? 'Next: answer the questions below.' : 'Next: provide clearer or additional supporting files. Retrying the same file may give the same result.') }}</p>
             @if($owner && ! $sufficient && ! $pendingQuestions && $type !== 'planning-output')
                 <a data-action-plain href="{{ route('movs.create', $type === 'mov' ? ['performance_target_id' => $evidence->performance_target_id] : ['office_target_id' => $evidence->office_target_id]) }}" class="mt-3 inline-flex rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-semibold text-amber-800">Upload revised MOV</a>

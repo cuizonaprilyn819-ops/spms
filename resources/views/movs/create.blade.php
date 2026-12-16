@@ -18,13 +18,22 @@
                         <p class="text-sm text-gray-600">AI reads your files first, prepares the title and description, and asks only about details needed for the report that are missing or unclear. You can leave this page while analysis runs.</p>
                     @endif
 
-                    <div>
+                    <div x-data="{
+                        allocation: '', unit: '',
+                        update(target, preserve = false) {
+                            const choice = target.selectedOptions[0];
+                            this.allocation = choice?.dataset.allocation ?? '';
+                            this.unit = choice?.dataset.unit ?? '';
+                            if (!preserve && this.$refs.completed) this.$refs.completed.value = choice?.dataset.completed ?? '';
+                        }
+                    }" x-init="update($refs.target, @js(old('completed_value') !== null))">
                         <x-input-label for="target_ref" :value="__('Select target for this MOV')" />
-                        <select @disabled($questionnaire !== null) id="target_ref" name="target_ref" required class="mt-1 block w-full rounded-lg border-gray-300">
+                        <select x-ref="target" @change="update($event.target)" @disabled($questionnaire !== null) id="target_ref" name="target_ref" required class="mt-1 block w-full rounded-lg border-gray-300">
                             <option value="">Select your target…</option>
                             <optgroup label="My accepted assigned targets">
                             @foreach($officeTargets as $target)
-                                <option value="office:{{ $target->id }}" @selected(old('target_ref', $questionnaire['target_ref'] ?? (request('office_target_id') ? 'office:'.request('office_target_id') : '')) === 'office:'.$target->id)>{{ $target->title }} — {{ $target->evaluationCycle?->label }}</option>
+                                @php($assignment = $target->assignedEmployees->first()?->pivot)
+                                <option value="office:{{ $target->id }}" data-allocation="{{ $assignment?->allocated_target_value }}" data-unit="{{ $target->unit_of_measure }}" data-completed="{{ $assignment?->completed_value }}" @selected(old('target_ref', $questionnaire['target_ref'] ?? (request('office_target_id') ? 'office:'.request('office_target_id') : '')) === 'office:'.$target->id)>{{ $target->title }} — {{ $target->evaluationCycle?->label }}</option>
                             @endforeach
                             </optgroup>
                             <optgroup label="Targets in my reports">
@@ -37,6 +46,17 @@
                         @if($officeTargets->isEmpty() && $targets->isEmpty())<p class="mt-2 text-sm text-amber-800">No uploadable targets yet. Accept your assigned target or add a target to your report first.</p>@endif
                         <x-input-error :messages="$errors->get('target_ref')" class="mt-2" />
                         <x-input-error :messages="$errors->get('performance_target_id')" class="mt-2" />
+                        @unless($questionnaire)
+                            <div x-show="allocation !== ''" class="mt-4 rounded-lg border border-gray-200 p-4">
+                                <p class="mb-2 text-sm">Assigned quantity: <strong x-text="allocation + ' ' + unit"></strong></p>
+                                <x-input-label for="completed_value" value="Total accomplished so far" />
+                                <input x-ref="completed" id="completed_value" name="completed_value" type="number"
+                                    min="0" max="9999999999.99" step="0.01" :required="allocation !== ''" :disabled="allocation === ''"
+                                    value="{{ old('completed_value') }}" aria-describedby="completed-value-help" class="mt-1 block w-full rounded-lg border-gray-300">
+                                <p id="completed-value-help" class="mt-2 text-xs text-gray-600">Enter the cumulative total, even if it exceeds your allocation. Include MOV that supports the entire total.</p>
+                                <x-input-error :messages="$errors->get('completed_value')" class="mt-2" />
+                            </div>
+                        @endunless
                     </div>
 
                     @if($questionnaire)

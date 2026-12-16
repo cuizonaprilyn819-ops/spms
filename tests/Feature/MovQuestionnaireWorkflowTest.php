@@ -109,19 +109,19 @@ class MovQuestionnaireWorkflowTest extends TestCase
     {
         [$user, $target] = $this->fixture();
         $question = ['id' => 'q1', 'label' => 'Which campus is shown in the undated record?', 'type' => 'text', 'required' => true];
-        $pending = [...$this->findings(true), 'mov_title' => 'Article evidence', 'mov_description' => 'Two article records; campus needs clarification.', 'followup_questions' => [$question]];
+        $pending = [...$this->findings(true), 'mov_title' => 'Article evidence', 'mov_description' => 'Two article records; campus needs clarification.', 'followup_questions' => [$question], 'verified_completed_value' => 2];
         Http::fakeSequence()->push($this->response($pending))->push($this->response([
-            ...$this->findings(false), 'mov_title' => 'Article evidence', 'mov_description' => 'Records reviewed with campus clarification.', 'followup_questions' => [],
+            ...$this->findings(false), 'mov_title' => 'Article evidence', 'mov_description' => 'Records reviewed with campus clarification.', 'followup_questions' => [], 'verified_completed_value' => 1,
         ]));
         $this->get(route('movs.create', ['office_target_id' => $target->id]))->assertOk()
             ->assertSee('Upload MOV and analyze files')->assertSee('name="files[]"', false)->assertDontSee('name="questionnaire_token"', false);
         Http::assertNothingSent();
-        $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'target_ref' => 'office:'.$target->id,
+        $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'completed_value' => 2, 'target_ref' => 'office:'.$target->id,
             'files' => [$this->movImage('articles.png'), $this->movImage('support.png')]])->assertSessionHasNoErrors()->assertRedirect();
         $file = TargetMov::with('analysis')->firstOrFail();
         $this->assertFalse($file->analysis->findings['satisfies_target']);
         $this->assertNull($file->analysis->statement);
-        $this->assertNull($target->assignedEmployees()->first()->pivot->completed_value);
+        $this->assertEquals(2, $target->assignedEmployees()->first()->pivot->completed_value);
         $this->get(route('office-targets.show', $target))->assertOk()->assertSee($question['label']);
         $report = Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $user->id, 'prepared_by' => $user->id, 'title' => 'Test', 'status' => 'draft']);
         $this->assertNotEmpty(app(ReportEvidence::class)->issues($report));
@@ -140,17 +140,37 @@ class MovQuestionnaireWorkflowTest extends TestCase
         Http::assertSent(fn ($r) => str_contains(json_encode($r['input']), 'Campus 6') && str_contains(json_encode($r['input']), 'input_image'));
     }
 
-    public function test_complete_files_need_no_questions_or_user_typed_metadata(): void
+    public function test_files_first_accepts_overachievement_and_checks_the_full_reported_quantity(): void
     {
-        [, $target] = $this->fixture();
-        Http::fakeSequence()->push($this->response([...$this->findings(true), 'mov_title' => 'Published article records', 'mov_description' => 'Two dated university articles.', 'followup_questions' => []]));
+        [$user, $target] = $this->fixture();
+        $target->assignedEmployees()->updateExistingPivot($user->id, ['allocated_target_value' => 5]);
+        $this->get(route('movs.create', ['office_target_id' => $target->id]))->assertOk()
+            ->assertSee('Assigned quantity')->assertSee('Total accomplished so far');
+        $findings = [...$this->findings(true), 'mov_title' => 'Published article records',
+            'mov_description' => 'Dated university articles.', 'followup_questions' => []];
+        Http::fakeSequence()->push($this->response([...$findings, 'verified_completed_value' => 10]))
+            ->push($this->response([...$findings, 'verified_completed_value' => 5]));
         $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'target_ref' => 'office:'.$target->id,
+            'files' => [$this->movImage('missing-quantity.png')]])->assertSessionHasErrors('completed_value');
+        $this->assertDatabaseCount('target_movs', 0);
+        $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'completed_value' => 10, 'target_ref' => 'office:'.$target->id,
             'files' => [$this->movImage('articles.png')]])->assertSessionHasNoErrors()->assertRedirect();
         $file = TargetMov::with('analysis')->firstOrFail();
+        $this->assertEquals(10, $target->assignedEmployees()->first()->pivot->completed_value);
+        $this->assertEquals(10, $file->submission_context['reported_completed_value']);
+        $this->assertTrue($file->analysis->findings['reported_quantity_supported']);
         $this->assertTrue($file->analysis->findings['satisfies_target']);
         $this->assertNotNull($file->analysis->statement);
         $this->get(route('office-targets.show', $target))->assertOk()->assertSee('Published article records')->assertDontSee('Save answers and recheck MOV');
-        Http::assertSentCount(1);
+        $this->post(route('target-movs.complete', $target), ['_method' => 'PATCH'])->assertRedirect();
+        $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'completed_value' => 10, 'target_ref' => 'office:'.$target->id,
+            'files' => [$this->movImage('revised.png')]])->assertSessionHasNoErrors()->assertRedirect();
+        $revised = TargetMov::with('analysis')->latest('id')->firstOrFail();
+        $this->assertFalse($revised->analysis->findings['reported_quantity_supported']);
+        $this->assertFalse($revised->analysis->findings['satisfies_target']);
+        $this->assertNull($revised->analysis->statement);
+        $this->get(route('office-targets.show', $target))->assertOk()->assertSee('The MOV does not yet verify the full reported quantity.');
+        Http::assertSentCount(2);
     }
 
     public function test_unsubstantiated_findings_are_visible_but_cannot_pass_the_target(): void
@@ -158,9 +178,9 @@ class MovQuestionnaireWorkflowTest extends TestCase
         [$user, $target] = $this->fixture();
         Http::fakeSequence()->push($this->response([...$this->findings(true),
             'statement' => null, 'source_excerpts' => [], 'limitations' => 'This document contains simulated test evidence.',
-            'mov_title' => 'Simulated maintenance evidence', 'mov_description' => 'A simulated test record.', 'followup_questions' => [],
+            'mov_title' => 'Simulated maintenance evidence', 'mov_description' => 'A simulated test record.', 'followup_questions' => [], 'verified_completed_value' => null,
         ]));
-        $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'target_ref' => 'office:'.$target->id,
+        $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'completed_value' => 2, 'target_ref' => 'office:'.$target->id,
             'files' => [$this->movImage('simulated.png')]])->assertSessionHasNoErrors();
         $file = TargetMov::with('analysis')->firstOrFail();
         $this->assertSame('completed', $file->analysis->status);
@@ -199,11 +219,11 @@ class MovQuestionnaireWorkflowTest extends TestCase
             ->push($this->response(['summary' => 'Partial findings']))
             ->push($this->response([
                 ...$this->findings(true), 'mov_title' => 'Four-session MOV',
-                'mov_description' => 'Supporting records for the assigned target.', 'followup_questions' => [],
+                'mov_description' => 'Supporting records for the assigned target.', 'followup_questions' => [], 'verified_completed_value' => 2,
             ]));
 
         $this->post(route('movs.store'), [
-            'mov_flow' => 'files-first', 'target_ref' => 'office:'.$target->id,
+            'mov_flow' => 'files-first', 'completed_value' => 2, 'target_ref' => 'office:'.$target->id,
             'files' => array_map(fn ($number) => $this->movImage('session-'.$number.'.png'), range(1, 4)),
         ])->assertSessionHasNoErrors()->assertRedirect();
 
