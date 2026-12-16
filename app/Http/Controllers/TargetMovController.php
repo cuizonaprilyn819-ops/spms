@@ -130,7 +130,7 @@ class TargetMovController extends Controller
             $latest = $review->latest($target->id, $targetMov->user_id, $office->id);
             abort_unless($latest?->is($targetMov), 422, 'Review the latest submission.');
             abort_if($latest->planningReview, 422, 'This submission already has a review decision.');
-            abort_if($data['decision'] === 'approved' && ! $review->filesAvailable($latest), 422, 'Every file in the submission must be available before approval.');
+            abort_if($data['decision'] === 'approved' && ! $review->filesAvailable($latest), 422, 'Every file in the submission must be available before marking the submission as reviewed.');
 
             WorkflowAudit::record($latest, $data['decision'] === 'approved' ? TargetMovReview::APPROVED : TargetMovReview::RETURNED, null, [
                 'reason' => $data['mov_review_reason'] ?? null,
@@ -154,7 +154,7 @@ class TargetMovController extends Controller
             new TargetMovReviewNotification($file, $data['decision'], $data['mov_review_reason'] ?? null),
         );
 
-        return back()->with('mov_status', $data['decision'] === 'approved' ? 'MOV approved. The office head can now rate the submitted IPCR.' : 'MOV returned to the employee.');
+        return back()->with('mov_status', $data['decision'] === 'approved' ? 'MOV reviewed. The office head can now rate the submitted IPCR.' : 'MOV returned to the employee.');
     }
 
     public function download(Request $request, TargetMov $targetMov)

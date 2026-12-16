@@ -13,7 +13,7 @@ class IpcrRatingAi
     {
         $analysis = $file->analysis;
         if (! $analysis?->isReady() || empty($analysis->findings['source_excerpts']) || ! ($analysis->findings['supported'] ?? false)) {
-            throw new RuntimeException('AI ratings need readable findings from the approved MOV. You can enter ratings manually.');
+            throw new RuntimeException('AI ratings need readable findings from the reviewed MOV. You can enter ratings manually.');
         }
         if (! config('spms.ai.enabled') || ! config('spms.ai.api_key') || ! config('spms.ai.model')) {
             throw new RuntimeException('AI ratings are unavailable. You can enter ratings manually.');

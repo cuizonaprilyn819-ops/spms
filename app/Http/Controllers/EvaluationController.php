@@ -70,7 +70,7 @@ class EvaluationController extends Controller
         $target = PerformanceTarget::findOrFail($data['performance_target_id']);
         abort_if($target->commitment_plan_id, 422, 'Record commitment reviewer ratings in Commitment Planning.');
         abort_if($target->targetable instanceof \App\Models\Ipcr && app(\App\Services\TargetMovReview::class)->required($target->targetable->officeTarget),
-            422, 'Rate this assigned target through its IPCR after the Planning Officer approves the MOV.');
+            422, 'Rate this assigned target through its IPCR after the Planning Officer reviews the MOV.');
         $employee = User::with('office')->findOrFail($data['employee_id']);
         if ($request->user()->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head'])) {
             abort_unless((int) $employee->office_id === (int) $request->user()->office_id, 403);

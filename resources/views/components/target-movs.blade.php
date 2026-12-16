@@ -77,7 +77,7 @@
             @php($reviewOffice = $target->offices->find($mov->office_id))
             @if($headSubmissions->has($index) && !$headApproved->has($index))
                 <p class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-                    {{ $mov->employee->name }} · Waiting for the Planning Officer to approve the latest MOV before you can rate it.
+                    {{ $mov->employee->name }} · Waiting for the Planning Officer to review the latest MOV before you can rate it.
                 </p>
                 @continue
             @endif

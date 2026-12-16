@@ -35,14 +35,14 @@ class OfficeTargetEmployeeTest extends TestCase
         $reviewUrl = route('target-movs.review', $old);
 
         $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
-            ->assertSee('Waiting for the Planning Officer to approve the latest MOV before you can rate it.')
-            ->assertDontSee('Evidence review')->assertDontSee('Approve MOV');
+            ->assertSee('Waiting for the Planning Officer to review the latest MOV before you can rate it.')
+            ->assertDontSee('Evidence review')->assertDontSee('Mark as reviewed');
         $this->get(route('ipcrs.show', $report))->assertOk()
             ->assertSee('Waiting for the Planning Officer')->assertDontSee('Save rating');
         $this->patch($ratingUrl, $rating)->assertUnprocessable();
         $this->postJson($suggestUrl)->assertUnprocessable();
         $this->patch($reviewUrl, ['decision' => 'approved'])->assertForbidden();
-        $this->actingAs($planner)->get(route('office-targets.show', $target))->assertOk()->assertSee('Approve MOV');
+        $this->actingAs($planner)->get(route('office-targets.show', $target))->assertOk()->assertSee('Mark as reviewed');
         $this->patch($reviewUrl, ['decision' => 'returned'])->assertSessionHasErrors('mov_review_reason');
         $this->patch($reviewUrl, ['decision' => 'returned', 'mov_review_reason' => 'Include the system identifier.'])->assertSessionHasNoErrors()->assertRedirect();
         $this->get(route('office-targets.show', $target))->assertOk()
@@ -70,7 +70,7 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->get(route('office-targets.show', $target))->assertOk()->assertDontSee($ratingLink);
         $report->update(['status' => 'draft']);
         $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
-            ->assertSee('The Planning Officer approved the MOV for this target.')
+            ->assertSee('The Planning Officer reviewed the MOV for this target.')
             ->assertSee('Rate it')->assertSee('Waiting for the employee to submit the IPCR.')
             ->assertDontSee($ratingLink);
         $this->actingAs($employee)->patch(route('report-workflow.submit', ['ipcr', $report]))
@@ -79,7 +79,7 @@ class OfficeTargetEmployeeTest extends TestCase
             ->assertSee('Rate it')->assertSee($ratingLink);
         $this->get(route('ipcrs.show', $report))->assertOk()->assertSee('Save rating')
             ->assertSee('Suggest ratings with AI')->assertSee('id="ipcr-rating"', false);
-        $this->postJson($suggestUrl)->assertUnprocessable()->assertJsonPath('message', 'AI ratings need readable findings from the approved MOV. You can enter ratings manually.');
+        $this->postJson($suggestUrl)->assertUnprocessable()->assertJsonPath('message', 'AI ratings need readable findings from the reviewed MOV. You can enter ratings manually.');
         $revised->analysis()->create(['status' => 'completed', 'findings' => [
             'supported' => true, 'source_excerpts' => ['Page 1: maintenance checklist completed.'],
         ]]);

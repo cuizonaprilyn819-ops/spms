@@ -61,7 +61,7 @@
     </details>
     @endif
     @if($responsibleHead && !$approvedMov)
-        <p class="mt-4 text-sm text-amber-800">Waiting for the Planning Officer to approve the latest MOV before you can rate it.</p>
+        <p class="mt-4 text-sm text-amber-800">Waiting for the Planning Officer to review the latest MOV before you can rate it.</p>
     @endif
     @if($requiresMovReview ? ($reviewable && $approvedMov) : $canReview)
         <form @if($requiresMovReview) id="ipcr-rating" @endif method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')
@@ -107,7 +107,7 @@
                     <legend class="text-base font-bold text-spms-ink">Reviewer ratings <span class="text-sm font-normal text-gray-500">(0–5)</span></legend>
                     @if($requiresMovReview)
                         <button type="button" data-url="{{ route('report-workflow.suggest-ratings', $report) }}" @click="suggest($el)" :disabled="busy" class="rounded-md border border-gray-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Suggest ratings with AI</button>
-                        <p class="text-sm text-gray-600">AI uses the target criteria and findings from the approved MOV. Review and edit the suggested scores and remarks before saving.</p>
+                        <p class="text-sm text-gray-600">AI uses the target criteria and findings from the reviewed MOV. Review and edit the suggested scores and remarks before saving.</p>
                         <div aria-live="polite" class="space-y-1 text-sm text-gray-700"><p x-text="feedback"></p><p x-text="rationale"></p></div>
                     @endif
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">

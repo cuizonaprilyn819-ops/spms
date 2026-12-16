@@ -17,7 +17,7 @@ class TargetMovReviewNotification extends Notification
     public function toArray(object $notifiable): array
     {
         [$title, $message] = match ($this->decision) {
-            'approved' => ['MOV approved for rating', 'The Planning Officer approved the evidence. The office head can rate the submitted IPCR.'],
+            'approved' => ['MOV reviewed', 'The Planning Officer reviewed the evidence. The office head can rate the submitted IPCR.'],
             'returned' => ['MOV returned for revision', 'The Planning Officer requested corrections. '.$this->remarks],
             default => ['MOV awaiting approval', 'Review the latest evidence and approve it or return it with a reason.'],
         };
