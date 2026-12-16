@@ -93,18 +93,23 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->get(route('ipcrs.show', $report))->assertOk()->assertSee('Save rating')
             ->assertSee('Suggest ratings with AI')->assertSee('id="ipcr-rating"', false);
         $this->postJson($suggestUrl)->assertUnprocessable()->assertJsonPath('message', 'AI ratings need readable findings from the submitted MOV. You can enter ratings manually.');
+        $old->update(['submission_context' => ['reported_completed_value' => 2]]);
         $old->analysis()->create(['status' => 'completed', 'findings' => [
             'supported' => true, 'source_excerpts' => ['Page 1: maintenance checklist completed.'],
+            'reported_quantity_supported' => true, 'verified_completed_value' => 2,
         ]]);
+        $target->assignedEmployees()->updateExistingPivot($employee->id, ['completed_value' => 2]);
         config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test']);
         \Illuminate\Support\Facades\Http::fake(['api.openai.com/*' => \Illuminate\Support\Facades\Http::response([
             'status' => 'completed', 'output' => [['type' => 'message', 'content' => [[
                 'type' => 'output_text',
-                'text' => json_encode(['quality_rating' => 4, 'efficiency_rating' => 4, 'timeliness_rating' => null, 'rationale' => 'The checklist confirms the work. The date needs review.']),
+                'text' => json_encode(['quality_rating' => 4, 'efficiency_rating' => 5, 'timeliness_rating' => null, 'rationale' => 'The MOV verifies two activities against one assigned activity. The date needs review.']),
             ]]]],
         ])]);
-        $this->postJson($suggestUrl)->assertOk()->assertJsonPath('quality_rating', 4)->assertJsonPath('timeliness_rating', null);
+        $this->postJson($suggestUrl)->assertOk()->assertJsonPath('quality_rating', 4)->assertJsonPath('efficiency_rating', 5)->assertJsonPath('timeliness_rating', null);
         \Illuminate\Support\Facades\Http::assertSent(fn ($request) => str_starts_with($request['input'], "Return the suggested ratings as JSON.\n")
+            && str_contains($request['input'], '"mov_verified_completed_quantity":2')
+            && str_contains($request['instructions'], 'favor 5 for substantial overachievement')
             && $request['text']['format']['strict'] === true);
         $this->assertNull($report->fresh()->average_rating);
         config(['spms.target_assistance.enabled' => true]);
