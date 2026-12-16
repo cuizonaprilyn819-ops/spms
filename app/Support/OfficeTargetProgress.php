@@ -36,16 +36,21 @@ class OfficeTargetProgress
             if ($scopedHead) $people = $people->whereIn('office_id', $managed);
             $required = $personal ? $people->first()?->pivot->allocated_target_value
                 : ($scopedHead ? $target->offices->whereIn('id', $managed)->sum(fn ($office) => (float) $office->pivot->allocated_target_value) : $target->target_value);
-            $known = $required !== null && (float) $required > 0;
-            $done = $people->sum(fn ($person) => $person->pivot->allocated_target_value === null ? 0
-                : (float) ($person->pivot->completed_value ?? ($person->pivot->completed_at ? $person->pivot->allocated_target_value : 0)));
-            $percent = $known ? min(100, round(100 * $done / (float) $required, 1)) : null;
-
-            return ['id' => $target->id, 'title' => $target->title, 'unit' => $target->unit_of_measure,
-                'required' => $required, 'completed' => $done, 'percent' => $percent,
-                'deadline' => $target->deadline?->format('M d, Y'),
-                'overdue' => $target->deadline?->endOfDay()->isPast() && ($percent === null || $percent < 100),
-                'status' => ! $known ? 'Allocation needed' : ($percent >= 100 ? 'Reported complete' : ($done > 0 ? 'In progress' : 'Not started'))];
+            return $this->row($target, $people, $required);
         });
+    }
+
+    public function row(OfficeTarget $target, Collection $people, float|string|null $required): array
+    {
+        $known = $required !== null && (float) $required > 0;
+        $done = $people->sum(fn ($person) => $person->pivot->allocated_target_value === null ? 0
+            : (float) ($person->pivot->completed_value ?? ($person->pivot->completed_at ? $person->pivot->allocated_target_value : 0)));
+        $percent = $known ? min(100, round(100 * $done / (float) $required, 1)) : null;
+
+        return ['id' => $target->id, 'title' => $target->title, 'unit' => $target->unit_of_measure,
+            'required' => $required, 'completed' => $done, 'percent' => $percent,
+            'deadline' => $target->deadline?->format('M d, Y'),
+            'overdue' => $target->deadline?->endOfDay()->isPast() && ($percent === null || $percent < 100),
+            'status' => ! $known ? 'Allocation needed' : ($percent >= 100 ? 'Reported complete' : ($done > 0 ? 'In progress' : 'Not started'))];
     }
 }

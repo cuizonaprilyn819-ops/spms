@@ -8,6 +8,36 @@ use Tests\TestCase;
 class OfficeTargetEmployeeTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_campus_director_goals_include_only_campus_allocations_and_their_progress(): void
+    {
+        $this->seed(\Database\Seeders\RoleSeeder::class);
+        $campusOffice = Office::factory()->activeForCampus()->create();
+        $otherOffice = Office::factory()->create(['campus' => $campusOffice->campus + 1]);
+        $director = User::factory()->create(['office_id' => $campusOffice->id])->assignRole('Campus Director');
+        $staff = User::factory()->create(['office_id' => $campusOffice->id]);
+        $otherStaff = User::factory()->create(['office_id' => $otherOffice->id]);
+        $period = \App\Models\EvaluationCycle::create(['year' => 2026, 'semester' => '2nd Semester', 'status' => 'open']);
+        $base = ['title' => 'Assigned orientation sessions', 'target_value' => 12, 'unit_of_measure' => 'sessions',
+            'weight' => 10, 'priority' => 'medium', 'deadline' => '2026-12-31', 'created_by' => $director->id, 'evaluation_cycle_id' => $period->id,
+            'strategic_goal' => 'Student services', 'strategic_objective' => 'Improve student orientation', 'success_indicator' => 'Conduct orientation sessions'];
+        $target = OfficeTarget::create($base);
+        $target->offices()->attach([$campusOffice->id => ['allocated_target_value' => 4], $otherOffice->id => ['allocated_target_value' => 8]]);
+        $target->assignedEmployees()->attach([
+            $staff->id => ['assigned_by' => $director->id, 'allocated_target_value' => 4, 'completed_value' => 2],
+            $otherStaff->id => ['assigned_by' => $director->id, 'allocated_target_value' => 8, 'completed_value' => 8],
+        ]);
+        $foreign = OfficeTarget::create([...$base, 'title' => 'Other campus target', 'strategic_objective' => 'Other campus objective']);
+        $foreign->offices()->attach($otherOffice->id, ['allocated_target_value' => 12]);
+        OfficeTarget::create([...$base, 'title' => 'Unassigned draft target', 'strategic_objective' => 'Unassigned objective']);
+
+        $this->actingAs($director)->get(route('office-targets.index'))->assertOk()
+            ->assertSeeInOrder(['Student services', '50% progress', 'Improve student orientation', $target->title, '2.00 / 4.00 sessions'])
+            ->assertSee(route('office-targets.show', $target))
+            ->assertDontSee($otherOffice->name)->assertDontSee('Other campus objective')
+            ->assertDontSee('Other campus target')->assertDontSee('Unassigned objective')->assertDontSee('Unassigned draft target');
+    }
+
     public function test_planning_officer_reviews_mov_after_office_head_approval(): void
     {
         $this->seed(\Database\Seeders\RoleSeeder::class);

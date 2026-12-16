@@ -28,6 +28,13 @@ class OfficeTargetController extends Controller
 {
     public function index(Request $request): View
     {
+        if ($request->user()->hasRole('Campus Director')) {
+            $periods = app(\App\Services\CampusTargetGoals::class)
+                ->forDirector($request->user(), app(\App\Support\OfficeTargetProgress::class));
+
+            return view('office-targets.campus-goals', compact('periods'));
+        }
+
         $query = OfficeTarget::with(['evaluationCycle', 'offices', 'createdBy'])->latest();
         if (! $request->user()->hasAnyRole(['Administrator', 'Planning Officer', 'Campus Director'])) {
             $managed = app(TargetHierarchy::class)->managedOfficeIds($request->user());
