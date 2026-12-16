@@ -22,15 +22,20 @@ class UpcrManagementTest extends TestCase
         $office = Office::factory()->create();
         $user = User::factory()->create(['office_id' => $office->id]);
         $user->assignRole('Supervisor');
-        $employee = $user;
+        $office->update(['head_id' => $user->id]);
+        $staff = User::factory()->create(['office_id' => $office->id, 'name' => 'Staff contributor'])->assignRole('Employee');
         $opcr = Opcr::factoryLike()->create(['office' => $office, 'status' => Opcr::STATUS_APPROVED]);
         $dpcr = Dpcr::factoryLike()->create(['opcr' => $opcr, 'employee' => $user]);
+
+        $this->actingAs($user)->get(route('upcrs.create'))->assertOk()
+            ->assertSee('Responsible Office Head')->assertSee($user->name)
+            ->assertDontSee($staff->name)->assertDontSee('name="employee_id"', false);
 
         $response = $this
             ->actingAs($user)
             ->post(route('upcrs.store'), [
                 'dpcr_id' => $dpcr->id,
-                'employee_id' => $employee->id,
+                'employee_id' => $staff->id,
                 'title' => '2025 UPCR',
                 'success_indicators' => 'Unit outputs completed.',
                 'targets' => 'Complete assigned unit targets.',
@@ -42,7 +47,7 @@ class UpcrManagementTest extends TestCase
 
         $this->assertDatabaseHas('upcrs', [
             'dpcr_id' => $dpcr->id,
-            'employee_id' => $employee->id,
+            'employee_id' => $user->id,
             'prepared_by' => $user->id,
         ]);
     }
@@ -63,13 +68,14 @@ class UpcrManagementTest extends TestCase
         $response->assertSee($upcr->title);
     }
 
-    public function test_upcr_is_unique_per_employee_and_dpcr(): void
+    public function test_upcr_is_unique_per_configured_head_and_dpcr(): void
     {
         $this->seed(RoleSeeder::class);
 
         $office = Office::factory()->create();
         $user = User::factory()->create(['office_id' => $office->id]);
         $user->assignRole('Supervisor');
+        $office->update(['head_id' => $user->id]);
         $employee = $user;
         $opcr = Opcr::factoryLike()->create(['office' => $office, 'status' => Opcr::STATUS_APPROVED]);
         $dpcr = Dpcr::factoryLike()->create(['opcr' => $opcr, 'employee' => $user]);
@@ -89,7 +95,20 @@ class UpcrManagementTest extends TestCase
                 'title' => 'Duplicate UPCR',
             ]);
 
-        $response->assertSessionHasErrors('employee_id');
+        $response->assertSessionHasErrors('dpcr_id');
+    }
+
+    public function test_upcr_creation_requires_a_configured_office_head(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $office = Office::factory()->create();
+        $preparer = User::factory()->create(['office_id' => $office->id])->assignRole('Supervisor');
+        $opcr = Opcr::factoryLike()->create(['office' => $office, 'status' => Opcr::STATUS_APPROVED]);
+        $dpcr = Dpcr::factoryLike()->create(['opcr' => $opcr, 'employee' => $preparer]);
+
+        $this->actingAs($preparer)->get(route('upcrs.create'))->assertOk()->assertSee('Configure your unit’s office head');
+        $this->post(route('upcrs.store'), ['dpcr_id' => $dpcr->id, 'title' => 'UPCR'])->assertSessionHasErrors('office_head');
+        $this->assertDatabaseCount('upcrs', 0);
     }
 
     public function test_guests_cannot_manage_upcrs(): void

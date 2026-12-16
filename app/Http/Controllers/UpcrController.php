@@ -3,12 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Dpcr;
+use App\Models\Office;
 use App\Models\Upcr;
+use App\Models\User;
 use App\Services\CommitmentPlanning;
 use App\Services\PlanningOrganization;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class UpcrController extends Controller
@@ -35,15 +38,19 @@ class UpcrController extends Controller
 
     public function create(): View
     {
-        abort_unless(request()->user()->canPrepareOrganizationalReport('upcr'), 403);
+        $user = request()->user();
+        abort_unless($user->canPrepareOrganizationalReport('upcr'), 403);
+        $office = $user->office;
+        $path = app(PlanningOrganization::class)->ancestors($office);
 
         return view('upcrs.create', [
             'dpcrs' => Dpcr::with(['opcr.evaluationCycle', 'opcr.office', 'employee'])
-                ->whereHas('opcr', fn ($query) => $query->whereIn('office_id', app(\App\Services\PlanningOrganization::class)->ancestors(request()->user()->office)))
-                ->whereHas('employee', fn ($query) => $query->whereIn('office_id', app(\App\Services\PlanningOrganization::class)->ancestors(request()->user()->office)))
+                ->whereHas('opcr', fn ($query) => $query->whereIn('office_id', $path))
+                ->whereHas('employee', fn ($query) => $query->whereIn('office_id', $path))
                 ->orderByDesc('created_at')
                 ->get(),
-            'employees' => request()->user()->reportAssignees()->with('office')->orderBy('name')->get(),
+            'officeHead' => $this->officeHead($office),
+            'office' => $office,
         ]);
     }
 
@@ -52,7 +59,6 @@ class UpcrController extends Controller
         abort_unless($request->user()->canPrepareOrganizationalReport('upcr'), 403);
         $data = $request->validate([
             'dpcr_id' => ['required', 'integer', Rule::exists('dpcrs', 'id')],
-            'employee_id' => ['required', 'integer', Rule::exists('users', 'id')],
             'title' => ['required', 'string', 'max:255'],
             'success_indicators' => ['nullable', 'string', 'max:5000'],
             'targets' => ['nullable', 'string', 'max:5000'],
@@ -60,20 +66,21 @@ class UpcrController extends Controller
 
         $dpcr = Dpcr::with('opcr')->findOrFail($data['dpcr_id']);
         CommitmentPlanning::legacyOnly($dpcr->opcr->evaluationCycle);
-        abort_unless($request->user()->reportAssignees()->whereKey($data['employee_id'])->exists(), 403);
         $path = app(\App\Services\PlanningOrganization::class)->ancestors($request->user()->office);
         abort_unless(in_array((int) $dpcr->opcr->office_id, $path) && in_array((int) $dpcr->employee?->office_id, $path), 403);
+        $officeHead = $this->officeHead($request->user()->office);
+        if (! $officeHead) {
+            throw ValidationException::withMessages(['office_head' => 'Configure your unit’s office head before creating a UPCR.']);
+        }
 
-        $request->validate([
-            'employee_id' => [
-                Rule::unique('upcrs', 'employee_id')
-                    ->where('dpcr_id', $request->integer('dpcr_id')),
-            ],
-        ]);
+        if (Upcr::where('dpcr_id', $dpcr->id)->where('employee_id', $officeHead->id)->exists()) {
+            throw ValidationException::withMessages(['dpcr_id' => 'A UPCR already exists for this office head under the selected DPCR.']);
+        }
 
         $dpcr->opcr->evaluationCycle->ensurePcrCreationOpen();
         $upcr = Upcr::create([
             ...$data,
+            'employee_id' => $officeHead->id,
             'prepared_by' => $request->user()->id,
         ]);
 
@@ -82,6 +89,13 @@ class UpcrController extends Controller
         return redirect()
             ->route('upcrs.show', $upcr)
             ->with('status', 'UPCR created successfully.');
+    }
+
+    private function officeHead(Office $office): ?User
+    {
+        $head = $office->head;
+
+        return $head && (int) $head->office_id === $office->id ? $head : null;
     }
 
     public function show(Upcr $upcr): View|RedirectResponse

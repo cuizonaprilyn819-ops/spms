@@ -23,16 +23,13 @@
                     </div>
 
                     <div>
-                        <x-input-label for="employee_id" :value="__('Responsible Employee')" />
-                        <select id="employee_id" name="employee_id" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" required>
-                            <option value="">Select employee</option>
-                            @foreach ($employees as $employee)
-                                <option value="{{ $employee->id }}" @selected(old('employee_id') == $employee->id)>
-                                    {{ $employee->name }} - {{ $employee->office?->name ?? 'Unassigned Office' }}
-                                </option>
-                            @endforeach
-                        </select>
-                        <x-input-error :messages="$errors->get('employee_id')" class="mt-2" />
+                        <p class="text-sm font-medium text-gray-700">Responsible Office Head</p>
+                        @if($officeHead)
+                            <p class="mt-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-spms-ink">{{ $officeHead->name }} · {{ $office->name }}</p>
+                        @else
+                            <p class="mt-1 text-sm text-amber-800">Configure your unit’s office head before creating a UPCR.</p>
+                        @endif
+                        <x-input-error :messages="$errors->get('office_head')" class="mt-2" />
                     </div>
 
                     <div>
@@ -55,7 +52,7 @@
 
                     <div class="flex items-center justify-end gap-3">
                         <a href="{{ route('upcrs.index') }}" class="rounded-lg border border-gray-300 px-5 py-3 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Cancel</a>
-                        <x-primary-button>Create UPCR</x-primary-button>
+                        <x-primary-button :disabled="!$officeHead">Create UPCR</x-primary-button>
                     </div>
                 </form>
             </div>

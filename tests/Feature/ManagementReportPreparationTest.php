@@ -35,12 +35,13 @@ class ManagementReportPreparationTest extends TestCase
         foreach (['Supervisor', 'HR', 'HR Head', 'Planning Officer'] as $role) {
             $office = Office::factory()->create();
             $user = User::factory()->create(['office_id' => $office->id])->assignRole($role);
+            $office->update(['head_id' => $user->id]);
             $opcr = Opcr::factoryLike()->create(['office' => $office, 'evaluation_cycle' => $cycle, 'status' => Opcr::STATUS_APPROVED]);
             $this->actingAs($user)->get(route('dpcrs.create'))->assertOk();
             $this->post(route('dpcrs.store'), ['opcr_id' => $opcr->id, 'employee_id' => $user->id, 'title' => $role.' DPCR'])->assertSessionHasNoErrors()->assertRedirect();
             $dpcr = Dpcr::where('prepared_by', $user->id)->sole();
             $this->get(route('upcrs.create'))->assertOk();
-            $this->post(route('upcrs.store'), ['dpcr_id' => $dpcr->id, 'employee_id' => $user->id, 'title' => $role.' UPCR'])->assertSessionHasNoErrors()->assertRedirect();
+            $this->post(route('upcrs.store'), ['dpcr_id' => $dpcr->id, 'title' => $role.' UPCR'])->assertSessionHasNoErrors()->assertRedirect();
             $this->assertSame($user->id, Upcr::where('dpcr_id', $dpcr->id)->sole()->prepared_by);
             $other = Opcr::factoryLike()->create(['evaluation_cycle' => $cycle, 'status' => Opcr::STATUS_APPROVED]);
             $this->post(route('dpcrs.store'), ['opcr_id' => $other->id, 'employee_id' => $user->id, 'title' => 'Outside office'])->assertForbidden();
