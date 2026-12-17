@@ -51,7 +51,9 @@ class OfficeController extends Controller
 
     public function edit(Office $office): View
     {
-        return view('offices.edit', compact('office'));
+        $personnel = $office->employees()->orderBy('name')->get(['id', 'name', 'planning_duties']);
+
+        return view('offices.edit', compact('office', 'personnel'));
     }
 
     public function update(Request $request, Office $office): RedirectResponse

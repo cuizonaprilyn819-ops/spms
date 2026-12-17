@@ -110,7 +110,7 @@ class CommitmentPlanningController extends Controller
             'planOffices' => $planOffices,
             'setupOffices' => $managesPlanning ? $ownedOffices : collect(),
             'people' => $people,
-            'dutiesPeople' => $people->filter(fn ($person) => $user->hasRole('Administrator') || in_array($person->office_id, $ownedIds, true)),
+            'hasOwnedPersonnel' => $people->contains(fn ($person) => in_array($person->office_id, $ownedIds, true)),
             'myProposals' => $proposals->where('submitted_by', $user->id),
             'reviewProposals' => $proposals->where('submitted_by', '!=', $user->id),
         ]);

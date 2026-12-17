@@ -12,7 +12,7 @@
     $plansToReview = $plans->filter(fn ($plan) => $plan->reviewer_id === $user->id && $plan->state === 'submitted' && $plan->cycle->isOpen());
     $hasReviews = $plansToReview->isNotEmpty() || $reviewProposals->isNotEmpty();
     $activationCycles = $managesPlanning ? $cycles->where('planning_enabled', false)->where('status', 'open') : collect();
-    $hasSetup = $dutiesPeople->isNotEmpty() || $setupOffices->isNotEmpty() || $activationCycles->isNotEmpty() || $user->hasRole('Administrator');
+    $hasSetup = $setupOffices->isNotEmpty() || $activationCycles->isNotEmpty() || $user->hasRole('Administrator');
 @endphp
 <nav class="spms-section-nav" aria-label="Planning sections">
     @if($user->usesMyReports() || $assignedOfficeTargets->total())
@@ -24,7 +24,7 @@
     @if($canPropose)<a href="#proposals">Propose a target</a>@endif
     @if($hasReviews)<a href="#reviews">Targets to review</a>@endif
     @if($myProposals->isNotEmpty())<a href="#my-proposals">My proposals</a>@endif
-    @if($hasSetup)<a href="#office-setup">Duties &amp; office setup</a>@endif
+    @if($hasSetup)<a href="#office-setup">Office setup</a>@endif
 </nav>
 @if($managesPlanning)
     @include('planning.target-entry')
@@ -72,7 +72,7 @@
 @foreach($people as $person)<option value="{{ $person->id }}" @selected($planLevels->first()==='ipcr' && $person->id===auth()->id())>{{ $person->name }} — {{ $person->office?->name }}</option>
 @endforeach</select></label>
 @endif
-@if($managesPlanning || $dutiesPeople->isNotEmpty())
+@if($managesPlanning || $hasOwnedPersonnel)
     <label>Head’s actual-level IPCR explanation, when applicable<textarea name="head_exception_reason"></textarea></label>
 @endif
 <button>Create draft</button></form></details>
@@ -121,17 +121,11 @@
 @endforeach
 @if($hasSetup)
 <div id="office-setup" class="space-y-4 pt-3">
-<h2 class="text-lg font-semibold">Duties and reporting relationships</h2>
+<h2 class="text-lg font-semibold">Reporting structure and setup</h2>
 @role('Administrator')
+    <p><a class="spms-button spms-button-secondary inline-flex" href="{{ route('offices.index') }}">Manage offices and personnel duties</a></p>
     <p><a class="spms-button spms-button-secondary inline-flex" href="{{ route('planning.campuses') }}">Campuses and planning access</a></p>
 @endrole
-@if($dutiesPeople->isNotEmpty())
-<details class="planning-card"><summary>Personnel duties</summary>
-@foreach($dutiesPeople as $person)
-<form class="planning-form border-b pb-4" method="post" action="{{ route('planning.duties',$person) }}">
-@csrf<label>{{ $person->name }} — {{ $person->office?->name }}<textarea name="planning_duties" required>{{ $person->planning_duties }}</textarea></label><button>Save verified duties</button></form>
-@endforeach</details>
-@endif
 @if($setupOffices->isNotEmpty())
 <details class="planning-card"><summary>Reporting structure</summary><p class="text-sm text-gray-600">Verify Office → Division → Unit. A head belongs to their office; a reviewer is a separate person. Existing plan structures are preserved.</p>
 @foreach($setupOffices as $o)<details class="mt-4 border-t pt-3"><summary>{{ $o->name }}</summary><form class="planning-form" method="post" action="{{ route('planning.organization',$o) }}">

@@ -86,6 +86,23 @@ class OfficeManagementTest extends TestCase
         ])->assertSessionHasErrors('head_id');
     }
 
+    public function test_admin_can_manage_personnel_duties_from_their_office(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $admin = User::factory()->create()->assignRole('Administrator');
+        $office = Office::factory()->activeForCampus()->create();
+        $staff = User::factory()->create(['office_id' => $office->id, 'planning_duties' => 'Existing duty']);
+        $other = User::factory()->create(['planning_duties' => 'Different office duty']);
+        $page = route('offices.edit', $office);
+
+        $this->actingAs($admin)->get($page)->assertOk()
+            ->assertSee('Personnel duties')->assertSee('Existing duty')->assertDontSee($other->planning_duties);
+        $this->from($page)->post(route('planning.duties', $staff), ['planning_duties' => 'Updated verified duty'])
+            ->assertRedirect($page);
+        $this->assertSame('Updated verified duty', $staff->fresh()->planning_duties);
+        $this->get(route('planning.index'))->assertOk()->assertDontSee('Save verified duties');
+    }
+
     public function test_authenticated_users_can_delete_offices(): void
     {
         $this->seed(RoleSeeder::class);
