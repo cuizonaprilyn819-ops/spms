@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CommitmentPlan;
 use App\Models\Office;
+use App\Models\User;
 use App\Services\PlanningOrganization;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,7 +38,11 @@ class OfficeController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        Office::create([...$this->validatedData($request), 'campus' => config('hinunangan.campus_id')]);
+        $data = $this->validatedData($request);
+        if (isset($data['parent_office_id'])) {
+            $data['planning_reviewer_id'] = Office::findOrFail($data['parent_office_id'])->head_id;
+        }
+        Office::create([...$data, 'campus' => config('hinunangan.campus_id')]);
 
         return redirect()
             ->route('offices.index')
@@ -54,6 +59,7 @@ class OfficeController extends Controller
         $data = $this->validatedData($request, $office);
         DB::transaction(function () use ($office, $data) {
             Office::orderBy('id')->lockForUpdate()->get();
+            $office->refresh();
             if (array_key_exists('parent_office_id', $data) && (int) $office->parent_office_id !== (int) $data['parent_office_id']) {
                 $branch = Office::all()->filter(fn ($o) => in_array($office->id, app(PlanningOrganization::class)->ancestors($o), true))->modelKeys();
                 abort_if(CommitmentPlan::whereIn('office_id', $branch)->exists(), 422, 'This branch has commitment plans. Configure a new office rather than changing its historical reporting structure.');
@@ -65,7 +71,14 @@ class OfficeController extends Controller
                     throw ValidationException::withMessages(['parent_office_id' => 'An office cannot report to itself or a descendant.']);
                 }
             }
+            $parentId = array_key_exists('parent_office_id', $data) ? $data['parent_office_id'] : $office->parent_office_id;
+            if ($parentId || $office->parent_office_id) {
+                $data['planning_reviewer_id'] = $parentId ? Office::findOrFail($parentId)->head_id : null;
+            }
             $office->update($data);
+            if ($office->wasChanged('head_id')) {
+                Office::where('parent_office_id', $office->id)->update(['planning_reviewer_id' => $office->head_id]);
+            }
         });
 
         return redirect()
@@ -101,6 +114,12 @@ class OfficeController extends Controller
                 Rule::unique('offices', 'code')->ignore($office),
             ],
             'description' => ['nullable', 'string', 'max:1000'],
+            'head_id' => ['nullable', 'integer', function ($attribute, $value, $fail) use ($office) {
+                if (! $office || ! User::whereKey($value)->where('office_id', $office->id)
+                    ->role(['Campus Director', 'Division Head', 'Unit Head', 'Supervisor', 'HR Head'])->exists()) {
+                    $fail('Select a head who belongs to this office.');
+                }
+            }],
             'parent_office_id' => ['nullable', 'integer', Rule::exists('offices', 'id')->where('is_active', true)->when(! $office || $office->organization_scope === 'legacy', fn ($q) => $q->where('campus', $office?->campus ?? config('hinunangan.campus_id')))],
         ]);
     }

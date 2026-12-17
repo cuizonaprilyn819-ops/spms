@@ -119,7 +119,10 @@ class CommitmentPlanningController extends Controller
     public function organization(Request $r, Office $office)
     {
         abort_unless($this->planning->organization->hasGrant($r->user(), $office), 403);
-        $data = $r->validate(['parent_office_id' => ['nullable', 'integer', Rule::exists('offices', 'id')->where('is_active', true)], 'planning_level' => ['required', Rule::in(['office', 'division', 'unit'])], 'mandate' => ['required', 'string', 'max:10000'], 'head_id' => ['required', Rule::exists('users', 'id')], 'planning_reviewer_id' => ['required', Rule::exists('users', 'id')], 'verified' => ['accepted']]);
+        if ($office->parent_office_id) {
+            $r->mergeIfMissing(['parent_office_id' => $office->parent_office_id, 'head_id' => $office->head_id]);
+        }
+        $data = $r->validate(['parent_office_id' => ['nullable', 'integer', Rule::exists('offices', 'id')->where('is_active', true)], 'planning_level' => ['required', Rule::in(['office', 'division', 'unit'])], 'mandate' => ['required', 'string', 'max:10000'], 'head_id' => ['required', Rule::exists('users', 'id')], 'planning_reviewer_id' => ['required_without:parent_office_id', 'nullable', Rule::exists('users', 'id')], 'verified' => ['accepted']]);
         DB::transaction(function () use ($office, $data, $r) {
             // Serialize hierarchy changes so concurrent reparenting cannot create cycles.
             Office::orderBy('id')->lockForUpdate()->get();
@@ -127,9 +130,18 @@ class CommitmentPlanningController extends Controller
                 throw ValidationException::withMessages(['office_id' => 'This office has commitment plans. Keep the historical reporting structure; configure a new office for a changed structure.']);
             }
             unset($data['verified']);
+            if (! empty($data['parent_office_id'])) {
+                $data['planning_reviewer_id'] = Office::findOrFail($data['parent_office_id'])->head_id;
+                if (! $data['planning_reviewer_id']) {
+                    throw ValidationException::withMessages(['parent_office_id' => 'Set the responsible head of the parent office first.']);
+                }
+            }
             $office->update([...$data, 'hierarchy_verified_at' => now()]);
             $office->refresh();
             $this->planning->organization->verify($office);
+            if ($office->wasChanged('head_id')) {
+                Office::where('parent_office_id', $office->id)->update(['planning_reviewer_id' => $office->head_id]);
+            }
             $this->planning->event(null, $r->user(), 'Organization verified', ['office_id' => $office->id, ...$data]);
         });
 

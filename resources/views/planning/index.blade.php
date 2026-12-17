@@ -140,6 +140,7 @@
 @foreach(['office','division','unit'] as $l)<option
 @selected($o->planning_level===$l)>{{ $l }}</option>
 @endforeach</select></label>
+@if(!$o->parent_office_id)
 <label>Parent<select name="parent_office_id"><option value="">None (office level)</option>
 @foreach($offices->where('id','!=',$o->id) as $parent)<option value="{{ $parent->id }}"
 @selected($o->parent_office_id===$parent->id)>{{ $parent->name }}</option>
@@ -149,7 +150,11 @@
 @foreach($people as $person)<option value="{{ $person->id }}"
 @selected($o->$field===$person->id)>{{ $person->name }} — {{ $person->office?->name }}</option>
 @endforeach</select></label>
-@endforeach</div>
+@endforeach
+</div>
+@else
+<p class="text-sm text-gray-600">Update the parent office and responsible head in Office Management. The parent office’s head reviews commitments.</p>
+@endif
 <label>Verified mandate<textarea name="mandate" required>{{ $o->mandate }}</textarea></label><label><input name="verified" type="checkbox" value="1" required> I verified these reporting relationships and duties.</label><button>Verify structure</button></form></details>
 @endforeach</details>
 @endif

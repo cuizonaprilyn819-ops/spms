@@ -22,11 +22,29 @@
         <x-input-error :messages="$errors->get('description')" class="mt-2" />
     </div>
 
+    @if ($office)
+        <div>
+            <x-input-label for="head_id" value="Responsible head" />
+            <select id="head_id" name="head_id" class="mt-1 block w-full rounded-lg border-gray-300">
+                <option value="">Select an office head</option>
+                @foreach ($office->employees()->role(['Campus Director', 'Division Head', 'Unit Head', 'Supervisor', 'HR Head'])->orderBy('name')->get() as $head)
+                    <option value="{{ $head->id }}" @selected((int) old('head_id', $office->head_id) === $head->id)>{{ $head->name }}</option>
+                @endforeach
+            </select>
+            <x-input-error :messages="$errors->get('head_id')" class="mt-2" />
+        </div>
+    @endif
+
     <div><x-input-label for="parent_office_id" value="Parent office (approving supervisor)" />
         <select id="parent_office_id" name="parent_office_id" class="mt-1 block w-full rounded-lg border-gray-300"><option value="">No parent office</option>
         @foreach(\App\Models\Office::where('is_active', true)->where('campus', $office?->campus ?? config('hinunangan.campus_id'))->whereKeyNot($office?->id ?? 0)->orderBy('name')->get() as $parent)
             <option value="{{ $parent->id }}" @selected((int) old('parent_office_id', $office?->parent_office_id) === $parent->id)>{{ $parent->name }}</option>
         @endforeach</select><x-input-error :messages="$errors->get('parent_office_id')" class="mt-2" />
+    </div>
+
+    <div>
+        <p class="text-sm font-medium">Commitment reviewer</p>
+        <p class="text-sm text-slate-600">{{ $office?->parentOffice?->head?->name ?? 'Assigned automatically from the parent office’s responsible head.' }}</p>
     </div>
 
     <div class="flex items-center justify-end gap-3">

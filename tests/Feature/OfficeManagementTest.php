@@ -60,6 +60,32 @@ class OfficeManagementTest extends TestCase
         ]);
     }
 
+    public function test_office_heads_and_commitment_reviewers_follow_the_reporting_structure(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $admin = User::factory()->create()->assignRole('Administrator');
+        $parent = Office::factory()->activeForCampus()->create();
+        $unit = Office::factory()->activeForCampus()->create(['parent_office_id' => $parent->id]);
+        $director = User::factory()->create(['office_id' => $parent->id])->assignRole('Campus Director');
+        $head = User::factory()->create(['office_id' => $unit->id])->assignRole('Unit Head');
+
+        $this->actingAs($admin)->patch(route('offices.update', $parent), [
+            'name' => $parent->name, 'head_id' => $director->id,
+        ])->assertRedirect(route('offices.index'));
+        $this->patch(route('offices.update', $unit), [
+            'name' => $unit->name, 'head_id' => $head->id,
+        ])->assertRedirect(route('offices.index'));
+
+        $this->assertDatabaseHas('offices', [
+            'id' => $unit->id, 'head_id' => $head->id, 'planning_reviewer_id' => $director->id,
+        ]);
+        $this->get(route('offices.edit', $unit))->assertOk()
+            ->assertSee('Commitment reviewer')->assertSee($director->name);
+        $this->patch(route('offices.update', $parent), [
+            'name' => $parent->name, 'head_id' => $head->id,
+        ])->assertSessionHasErrors('head_id');
+    }
+
     public function test_authenticated_users_can_delete_offices(): void
     {
         $this->seed(RoleSeeder::class);
