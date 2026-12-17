@@ -59,7 +59,6 @@ class UpcrController extends Controller
         abort_unless($request->user()->canPrepareOrganizationalReport('upcr'), 403);
         $data = $request->validate([
             'dpcr_id' => ['required', 'integer', Rule::exists('dpcrs', 'id')],
-            'title' => ['required', 'string', 'max:255'],
             'success_indicators' => ['nullable', 'string', 'max:5000'],
             'targets' => ['nullable', 'string', 'max:5000'],
         ]);
@@ -80,6 +79,7 @@ class UpcrController extends Controller
         $dpcr->opcr->evaluationCycle->ensurePcrCreationOpen();
         $upcr = Upcr::create([
             ...$data,
+            'title' => Upcr::FORM_TITLE,
             'employee_id' => $officeHead->id,
             'prepared_by' => $request->user()->id,
         ]);

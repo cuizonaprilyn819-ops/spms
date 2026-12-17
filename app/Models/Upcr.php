@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Upcr extends Model
 {
+    public const FORM_TITLE = 'Unit Performance Commitment and Review (UPCR)';
+
     use HasReportWorkflow;
     protected $fillable = [
         'dpcr_id',

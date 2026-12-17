@@ -29,7 +29,8 @@ class UpcrManagementTest extends TestCase
 
         $this->actingAs($user)->get(route('upcrs.create'))->assertOk()
             ->assertSee('Responsible Office Head')->assertSee($user->name)
-            ->assertDontSee($staff->name)->assertDontSee('name="employee_id"', false);
+            ->assertSee(Upcr::FORM_TITLE)->assertDontSee($staff->name)
+            ->assertDontSee('name="employee_id"', false)->assertDontSee('name="title"', false);
 
         $response = $this
             ->actingAs($user)
@@ -49,7 +50,14 @@ class UpcrManagementTest extends TestCase
             'dpcr_id' => $dpcr->id,
             'employee_id' => $user->id,
             'prepared_by' => $user->id,
+            'title' => Upcr::FORM_TITLE,
         ]);
+
+        $this->get(route('report-workflow.edit', ['upcr', $upcr]))->assertOk()->assertDontSee('name="title"', false);
+        $this->put(route('report-workflow.update', ['upcr', $upcr]), ['title' => 'Renamed UPCR', 'success_indicators' => 'Updated unit indicator'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(Upcr::FORM_TITLE, $upcr->fresh()->title);
+        $this->assertSame('Updated unit indicator', $upcr->fresh()->success_indicators);
     }
 
     public function test_users_can_view_upcrs(): void

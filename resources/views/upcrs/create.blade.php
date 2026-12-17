@@ -1,6 +1,6 @@
 <x-app-layout>
     <x-slot name="header">
-        <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ __('Create UPCR') }}</h2>
+        <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ \App\Models\Upcr::FORM_TITLE }}</h2>
     </x-slot>
 
     <div class="py-8">
@@ -30,12 +30,6 @@
                             <p class="mt-1 text-sm text-amber-800">Configure your unit’s office head before creating a UPCR.</p>
                         @endif
                         <x-input-error :messages="$errors->get('office_head')" class="mt-2" />
-                    </div>
-
-                    <div>
-                        <x-input-label for="title" :value="__('UPCR Title')" />
-                        <x-text-input id="title" name="title" type="text" class="mt-1 block w-full" :value="old('title')" placeholder="Unit Performance Commitment and Review" required />
-                        <x-input-error :messages="$errors->get('title')" class="mt-2" />
                     </div>
 
                     <div>

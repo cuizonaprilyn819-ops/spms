@@ -10,7 +10,9 @@
 </div>
 <form method="POST" action="{{ route('report-workflow.update', [$type, $form]) }}" class="mx-auto max-w-3xl space-y-5 rounded-lg bg-white p-6 shadow-sm">
 @csrf @method('PUT')
+@unless($type === 'upcr')
 <div><x-input-label for="title" value="Title"/><x-text-input id="title" name="title" class="mt-1 block w-full" :value="old('title', $form->title)" required/><x-input-error :messages="$errors->get('title')" class="mt-2"/></div>
+@endunless
 <div><x-input-label for="strategic_program" value="Strategic Program"/><textarea id="strategic_program" name="strategic_program" rows="3" class="mt-1 block w-full rounded-md border-gray-300">{{ old('strategic_program', $targetContext['strategic_program'] ?? '') }}</textarea></div>
 <div><x-input-label for="program_outcome" value="Program Outcome"/><textarea id="program_outcome" name="program_outcome" rows="3" class="mt-1 block w-full rounded-md border-gray-300">{{ old('program_outcome', $targetContext['program_outcome'] ?? '') }}</textarea></div>
 <div><x-input-label for="success_indicators" value="Success Indicators"/><textarea id="success_indicators" name="success_indicators" rows="6" class="mt-1 block w-full rounded-md border-gray-300">{{ old('success_indicators', $form->success_indicators) }}</textarea></div>

@@ -42,7 +42,7 @@ class ReportWorkflowController extends Controller
         abort_if($form->commitmentPlan, 422, 'Edit commitments through Commitment Planning; approved revisions are preserved.');
         abort_unless($form->isEditableBy($request->user()->id), 403);
         $data = $request->validate([
-            'title' => ['required', 'string', 'max:255'],
+            'title' => [$form instanceof Upcr ? 'exclude' : 'required', 'string', 'max:255'],
             'strategic_program' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'program_outcome' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'success_indicators' => ['nullable', 'string', 'max:5000'],
