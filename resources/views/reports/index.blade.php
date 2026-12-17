@@ -1,6 +1,6 @@
 <x-app-layout>
     @if($reviewQueue->isNotEmpty())
-    <section class="mx-auto max-w-7xl space-y-3 px-4 py-6"><h2 class="text-lg font-bold">Office-head-approved reports for review</h2>
+    <section class="mx-auto max-w-7xl space-y-3 px-4 py-6"><h2 class="text-lg font-bold">Approved UPCRs and DPCRs for Planning Officer review</h2>
     @foreach($reviewQueue as $item)<a class="block rounded-lg border bg-white p-4" href="{{ route($item['type'].'s.show', $item['report']) }}">{{ strtoupper($item['type']) }}: {{ $item['report']->title }} — {{ $item['report']->preparedBy?->name }}</a>@endforeach
     </section>
     @endif

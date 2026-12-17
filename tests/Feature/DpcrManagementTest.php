@@ -71,6 +71,12 @@ class DpcrManagementTest extends TestCase
         $approver = User::factory()->create(['office_id' => $parent->id]);
         $approver->assignRole('Campus Director');
         $dpcr = Dpcr::factoryLike()->create(['status' => Dpcr::STATUS_SUBMITTED, 'employee' => User::factory()->create(['office_id' => $child->id])]);
+        $planner = User::factory()->create()->assignRole('Planning Officer');
+        $upcr = \App\Models\Upcr::factoryLike()->create(['dpcr' => $dpcr, 'employee' => $dpcr->employee, 'status' => 'submitted']);
+        \App\Models\Ipcr::create(['employee_id' => $dpcr->employee_id, 'prepared_by' => $dpcr->employee_id,
+            'title' => 'Personal IPCR', 'status' => 'approved', 'approved_by' => $approver->id, 'approved_at' => now()]);
+        $this->actingAs($planner)->get(route('reports.index'))->assertOk()
+            ->assertViewHas('reviewQueue', fn ($reports) => $reports->isEmpty());
 
         $response = $this
             ->actingAs($approver)
@@ -84,6 +90,13 @@ class DpcrManagementTest extends TestCase
         $this->assertSame(Dpcr::STATUS_APPROVED, $dpcr->status);
         $this->assertSame($approver->id, $dpcr->approved_by);
         $this->assertNotNull($dpcr->approved_at);
+        $this->patch(route('report-workflow.approve', ['upcr', $upcr]))->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->actingAs($planner)->get(route('reports.index'))->assertOk()
+            ->assertViewHas('reviewQueue', fn ($reports) => $reports->pluck('type')->sort()->values()->all() === ['dpcr', 'upcr']);
+        $this->assertEqualsCanonicalizing(['dpcr', 'upcr'], $planner->notifications()->get()
+            ->filter(fn ($notification) => str_contains($notification->data['title'], 'ready for Planning Officer review'))
+            ->pluck('data.report_type')->all());
     }
 
     public function test_supervisors_outside_the_office_cannot_approve_dpcrs(): void

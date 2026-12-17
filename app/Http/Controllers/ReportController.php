@@ -75,11 +75,17 @@ class ReportController extends Controller
                 ->through(fn ($record) => $this->archiveRow($selectedType, $record));
 
         return view('reports.index', [
-            'reviewQueue' => request()->user()->hasRole('Planning Officer') ? collect(self::MODELS)->flatMap(fn ($model, $type) => $this->finishedQuery($type)
+            'reviewQueue' => request()->user()->hasRole('Planning Officer') ? collect(['upcr', 'dpcr'])->flatMap(fn ($type) => $this->finishedQuery($type)
                 ->whereNotNull('approved_at')
-                ->whereHas('approvedBy', fn ($query) => $query->role(['Supervisor', 'Division Head', 'Unit Head', 'HR Head', 'Campus Director']))
+                ->where(function ($reports) {
+                    $officeIds = app(PlanningOrganization::class)->accessibleOfficeIds(request()->user());
+                    $inScope = fn ($office) => $office->whereIn('offices.id', $officeIds);
+                    $reports->whereHas('commitmentPlan.office', $inScope)
+                        ->orWhere(fn ($legacy) => $legacy->whereDoesntHave('commitmentPlan')->whereHas('employee.office', $inScope));
+                })
                 ->latest('approved_at')->limit(10)
-                ->with('preparedBy')->get()->map(fn ($report) => ['type' => $type, 'report' => $report])) : collect(),
+                ->with('preparedBy')->get()->map(fn ($report) => ['type' => $type, 'report' => $report]))
+                ->sortByDesc('report.approved_at')->values() : collect(),
             'reports' => $reports,
             'myReportTypes' => $myReportTypes,
             'myReports' => $myReports,

@@ -180,6 +180,14 @@ class ReportWorkflowController extends Controller
                 ->filter(fn ($officer) => $file->employee?->office && $movReview->canReviewOffice($officer, $file->employee->office))
                 ->each->notify(new \App\Notifications\TargetMovReviewNotification($file));
         }
+        if ($form instanceof Dpcr || $form instanceof Upcr) {
+            $office = $form->commitmentPlan?->office ?? $form->employee?->office;
+            if ($office) {
+                User::role('Planning Officer')->whereKeyNot($request->user()->id)->get()
+                    ->filter(fn ($planner) => app(PlanningOrganization::class)->hasGrant($planner, $office))
+                    ->each->notify(new ReportWorkflowNotification(strtoupper($type), $form, 'ready for Planning Officer review'));
+            }
+        }
 
         return back()->with('status', strtoupper($type).' approved successfully.');
     }
