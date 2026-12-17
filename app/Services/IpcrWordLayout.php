@@ -12,19 +12,6 @@ class IpcrWordLayout
         $body = '';
         foreach ($forms as $index => $form) {
             $school = $form['school_format'];
-            $strategic = array_pad($school['sections']['Strategic Objectives'], 3, []);
-            $core = array_pad($school['sections']['Core Functions'], 3, []);
-            $other = [];
-            foreach (['Support Functions', 'Unclassified Targets'] as $section) {
-                foreach ($school['sections'][$section] as $row) {
-                    $row[0] = strtoupper($section)."\n".($row[0] ?? '');
-                    $other[] = $row;
-                }
-            }
-            if (! $form['rows'] && $form['success_indicators']) {
-                $other[] = [$form['success_indicators']];
-            }
-
             $body .= $this->paragraph('INDIVIDUAL PERFORMANCE COMMITMENT AND REVIEW (IPCR)', 10, true, 'center', after: 12, newPage: $index > 0);
             $office = $school['office'] ? ', '.$school['office'] : '';
             $body .= $this->paragraph('I, '.$school['employee'].$office.', commit to deliver to be rated and agree on the attainment of the following targets in accordance with the indicated measures for the period of '.$form['evaluation_period'].'.', 9, left: 36, firstLine: 27, after: 32);
@@ -34,9 +21,7 @@ class IpcrWordLayout
 
             $body .= $this->opening($school, $form['rating_scale']);
             $body .= $this->paragraph('', 1, after: 24);
-            $body .= $this->firstTargetTable($school['weights'], $strategic, $core[0]);
-            $body .= $this->paragraph('', 1, newPage: true);
-            $body .= $this->closingTargetTable($school, array_slice($core, 1), array_pad($other, 2, []));
+            $body .= $this->targetTable($school);
             $body .= $this->signatures($school);
             $body .= $this->paragraph('Legend     1- Quality                2 – Efficiency          3 – Timeliness          4 - Average', italic: true, left: 36);
             $body .= $this->paragraph('MEANS OF VERIFICATION (MOV)', 11, true, after: 10, newPage: true);
@@ -73,7 +58,7 @@ class IpcrWordLayout
             ], 57));
     }
 
-    private function firstTargetTable(array $weights, array $strategic, array $firstCore): string
+    private function targetTable(array $school): string
     {
         $columns = self::COLUMNS;
         $rows = $this->row([
@@ -91,28 +76,14 @@ class IpcrWordLayout
             $this->cell($this->paragraph(''), $columns[7], merge: 'continue'),
         ], 13, true);
 
-        $weight = fn ($label) => isset($weights[$label]) ? number_format($weights[$label], 2).'%' : 'Total Percent of the divided weight %';
-        $rows .= $this->fullRow('Strategic Objectives ('.$weight('Strategic Objectives').')', 13, true)
-            .$this->fullRow('SO:', 14, true);
-        foreach ($strategic as $i => $row) {
-            $rows .= $this->targetRow($row, [44, 36, 41][$i] ?? 41, $i + 1);
-        }
-        $rows .= $this->fullRow('CORE FUNCTIONS ('.$weight('Core Functions').')', 17, true)
-            .$this->fullRow('CF', 17)
-            .$this->targetRow($firstCore, 42, 1);
-
-        return $this->table($columns, $rows);
-    }
-
-    private function closingTargetTable(array $school, array $core, array $other): string
-    {
-        $rows = '';
-        foreach ($core as $i => $row) {
-            $rows .= $this->targetRow($row, 40.5, $i + 2);
-        }
-        $rows .= $this->fullRow('', 18.5);
-        foreach ($other as $i => $row) {
-            $rows .= $this->targetRow($row, $i ? 45 : 36);
+        foreach ($school['sections'] as $section => $targets) {
+            if ($section !== '' && $targets !== []) {
+                $weight = isset($school['weights'][$section]) ? ' ('.number_format($school['weights'][$section], 2).'%)' : '';
+                $rows .= $this->fullRow($section.$weight, 15, true);
+            }
+            foreach ($targets as $index => $target) {
+                $rows .= $this->targetRow($target, 28, $index + 1);
+            }
         }
         $rows .= $this->textRow(['Total Overall Rating'], self::COLUMNS, 17, bold: true)
             .$this->textRow(['Final Average Rating', '', '', '', '', '', $school['average']], self::COLUMNS, 17)

@@ -82,6 +82,40 @@ class WordReportExportTest extends TestCase
         $this->assertSame(2, ReportGeneration::where('format', 'word')->count());
     }
 
+    public function test_ipcr_opens_with_real_target_rows_without_classification_placeholders(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $employee = User::factory()->create()->assignRole('Employee');
+        $report = Ipcr::factoryLike()->create(['employee' => $employee, 'status' => 'approved']);
+        PerformanceTarget::factoryLike()->create([
+            'targetable' => $report, 'target' => 'Maintain campus systems',
+            'success_indicator' => 'Complete one maintenance checklist',
+        ]);
+        $classified = PerformanceTarget::factoryLike()->create([
+            'targetable' => $report, 'target' => 'Document support requests',
+            'success_indicator' => 'Record resolved tickets',
+        ]);
+        $classified->update(['scope_metadata' => ['category' => 'Core Functions']]);
+
+        $this->actingAs($employee);
+        $response = $this->get(route('reports.finished.word', ['ipcr', $report]))->assertOk();
+        $dom = new \DOMDocument;
+        $dom->loadXML($this->documentXml($response->getContent()));
+        $xpath = new \DOMXPath($dom);
+        $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
+        $table = $xpath->query('//w:tbl[w:tr/w:tc/w:p/w:r/w:t = "Success Indicator"]')->item(0);
+        $rows = $xpath->query('./w:tr', $table);
+        $this->assertStringContainsString('Complete one maintenance checklist', $rows->item(2)->textContent);
+        $this->assertStringContainsString('Core Functions', $rows->item(3)->textContent);
+        $this->assertStringNotContainsString('UNCLASSIFIED TARGETS', $dom->textContent);
+
+        $this->get(route('reports.finished.pdf', ['ipcr', $report]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $snapshot = ReportGeneration::latest('id')->firstOrFail()->snapshot;
+        $html = view('reports.exports.ipcr', $snapshot)->render();
+        $this->assertMatchesRegularExpression('/<tr class="entry">\s*<td[^>]*>1\. Maintain campus systems/s', $html);
+        $this->assertStringNotContainsString('UNCLASSIFIED TARGETS', $html);
+    }
+
     public function test_supervisor_can_only_export_legacy_ipcrs_from_managed_offices(): void
     {
         $this->seed(RoleSeeder::class);

@@ -39,15 +39,6 @@
 @forelse ($forms as $form)
     @php
         $school = $form['school_format'];
-        $strategic = array_pad($school['sections']['Strategic Objectives'], 3, null);
-        $core = array_pad($school['sections']['Core Functions'], 3, null);
-        $other = [];
-        foreach (['Support Functions', 'Unclassified Targets'] as $section) {
-            foreach ($school['sections'][$section] as $row) {
-                $other[] = ['section' => $section, 'row' => $row];
-            }
-        }
-        $other = array_pad($other, 2, null);
         $columns = [319.5, 81.3, 175.3, 42, 36.4, 36, 36.1, 143.4];
     @endphp
     <div @class(['sheet' => !$loop->first])>
@@ -68,26 +59,13 @@
                 <tr><th class="center" style="height:13pt">(Target + Measure)</th><th class="center">Q1</th><th class="center">E2</th><th class="center">T3</th><th class="center">A4</th></tr>
             </thead>
             <tbody>
-                <tr><td colspan="8" style="height:13pt"><strong>Strategic Objectives ({{ isset($school['weights']['Strategic Objectives']) ? number_format($school['weights']['Strategic Objectives'], 2).'%' : 'Total Percent of the divided weight %' }})</strong></td></tr>
-                <tr><td colspan="8" style="height:13.5pt"><strong>SO:</strong></td></tr>
-                @foreach($strategic as $index => $row)
-                    @include('reports.exports.ipcr-row', ['number' => $index + 1, 'section' => null, 'height' => [43.5, 35.5, 40][$index] ?? 40])
-                @endforeach
-                <tr><td colspan="8" style="height:16.5pt"><strong>CORE FUNCTIONS ({{ isset($school['weights']['Core Functions']) ? number_format($school['weights']['Core Functions'], 2).'%' : 'Total Percent of the divided weight %' }})</strong></td></tr>
-                <tr><td colspan="8" style="height:16.5pt">CF</td></tr>
-                @include('reports.exports.ipcr-row', ['row' => $core[0], 'number' => 1, 'section' => null, 'height' => 41.5])
-            </tbody>
-        </table>
-    </div>
-    <div class="sheet">
-        <table>
-            <tbody>
-                @foreach(array_slice($core, 1) as $index => $row)
-                    @include('reports.exports.ipcr-row', ['number' => $index + 2, 'section' => null, 'height' => 40])
-                @endforeach
-                <tr><td colspan="8" style="height:18pt">&nbsp;</td></tr>
-                @foreach($other as $entry)
-                    @include('reports.exports.ipcr-row', ['row' => $entry['row'] ?? null, 'number' => null, 'section' => $entry['section'] ?? null, 'height' => $loop->first ? 35.5 : 44.5])
+                @foreach($school['sections'] as $section => $targets)
+                    @if($section !== '' && $targets)
+                        <tr><td colspan="8" style="height:15pt"><strong>{{ $section }}@if(isset($school['weights'][$section])) ({{ number_format($school['weights'][$section], 2) }}%)@endif</strong></td></tr>
+                    @endif
+                    @foreach($targets as $row)
+                        @include('reports.exports.ipcr-row', ['number' => $loop->iteration, 'height' => 28])
+                    @endforeach
                 @endforeach
                 @foreach(['Total Overall Rating', 'Final Average Rating', 'Adjectival Rating'] as $label)
                     <tr><td class="middle" style="height:16.5pt">@if($loop->first)<strong>{{ $label }}</strong>@else{{ $label }}@endif</td><td></td><td></td><td></td><td></td><td></td><td class="center middle">{{ $loop->index === 1 ? $school['average'] : '' }}</td><td></td></tr>

@@ -12,16 +12,19 @@ class IpcrPdfFormat
         $office = $report->responsibleOffice();
         $reviewer = $office?->planningReviewer ?? User::role('Planning Officer')->first();
         $approver = $report->approvedBy ?? $office?->parentOffice?->head;
-        $sections = ['Strategic Objectives' => [], 'Core Functions' => [], 'Support Functions' => [], 'Unclassified Targets' => []];
+        $sections = ['' => [], 'Strategic Objectives' => [], 'Core Functions' => [], 'Support Functions' => []];
         $weights = [];
         foreach ($matrix['lines'] as $line) {
             $section = $this->section($line['category']);
             $row = $line['row'];
-            if ($section === 'Unclassified Targets' && $line['category'] !== '') {
+            if ($section === '' && $line['category'] !== '') {
                 $row[0] = $line['category']."\n".$row[0];
             }
             $sections[$section][] = $row;
             $weights[$section][] = $line['weight'];
+        }
+        if ($matrix['lines']->isEmpty() && filled($report->success_indicators)) {
+            $sections[''][] = [$report->success_indicators];
         }
         return [
             'employee' => $employee?->name ?? '',
@@ -49,7 +52,7 @@ class IpcrPdfFormat
             str_contains($label, 'strategic') => 'Strategic Objectives',
             str_contains($label, 'core') => 'Core Functions',
             str_contains($label, 'support') => 'Support Functions',
-            default => 'Unclassified Targets',
+            default => '',
         };
     }
 }
