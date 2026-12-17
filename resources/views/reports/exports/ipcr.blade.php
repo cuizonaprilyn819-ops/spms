@@ -93,7 +93,7 @@
     <div class="sheet">
         <h2 class="mov-title">SUPPORTING DOCUMENTS · MEANS OF VERIFICATION (MOV)</h2>
         @foreach($school['evidence'] as $evidence)
-            <p class="evidence"><strong>{{ $evidence['reference'] }}. <a href="{{ $evidence['url'] }}">{{ $evidence['name'] }}</a></strong><br>{{ $evidence['description'] }}</p>
+            <p class="evidence"><strong>{{ $evidence['reference'] }}. <a href="{{ $evidence['url'] }}">{{ $evidence['name'] }}</a></strong>@if($evidence['target_title'] ?? null)<br>{{ $evidence['target_title'] }}@endif<br>{{ $evidence['description'] }}</p>
             @if(isset($ipcrEvidenceImages[$evidence['target_mov_id'] ?? null]))
                 <img src="{{ $ipcrEvidenceImages[$evidence['target_mov_id']] }}" alt="{{ $evidence['name'] }}" style="max-width: 640pt; max-height: 320pt; margin-bottom: 12pt;">
             @endif

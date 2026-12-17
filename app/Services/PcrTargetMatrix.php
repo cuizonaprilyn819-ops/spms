@@ -13,9 +13,9 @@ use Illuminate\Support\Collection;
 
 class PcrTargetMatrix
 {
-    public function data(string $type, object $report, Collection $targets, array $rows, Collection $summaries): array
+    public function data(string $type, object $report, Collection $targets, array $rows, Collection $summaries, bool $combineAssignedTargets = false): array
     {
-        $legacy = $this->legacyTargets($report);
+        $legacy = $this->legacyTargets($report, $combineAssignedTargets);
         $sources = TargetDocumentDraft::whereIn('performance_target_id', $targets->map(fn ($target) => $target->root_target_id ?? $target->id))
             ->orWhereIn('office_target_id', $legacy->modelKeys())
             ->orderByDesc('id')->get();
@@ -101,7 +101,7 @@ class PcrTargetMatrix
 
                 return ($file->submission_context['flow'] ?? null) !== 'files-first' ? $file->accomplishment : null;
             })->filter()->unique()->implode("\n\n");
-            if ($report instanceof Ipcr && ! ($report->isApproved() && ! isset($context['submitted_mov_id']))) {
+            if ($report instanceof Ipcr && ($combineAssignedTargets || ! $report->isApproved() || isset($context['submitted_mov_id']))) {
                 $actual = $submittedId && array_key_exists('submitted_accomplishment', $context)
                     ? (string) $context['submitted_accomplishment'] : $statements;
             } elseif ($statements !== '') {
@@ -110,10 +110,10 @@ class PcrTargetMatrix
             $objective = $hierarchy['objective'] ?? $source['program'] ?? $target->title;
             $accountable = $target->offices->pluck('name')->implode(', ');
             $ratings = array_fill(0, 5, '');
-            if ($report instanceof Ipcr && (int) $report->office_target_id === $target->id) {
+            if ($individual) {
                 $ratings = array_map(fn ($value) => $value === null ? '' : number_format((float) $value, 2),
-                    [$report->quality_rating, $report->efficiency_rating, $report->timeliness_rating, $report->average_rating]);
-                $ratings[4] = $report->rating_remarks ?? '';
+                    [$individual->quality_rating, $individual->efficiency_rating, $individual->timeliness_rating, $individual->average_rating]);
+                $ratings[4] = $individual->rating_remarks ?? '';
             }
             if ($report instanceof Ipcr) {
                 $notes = $submittedId && isset($context['submitted_evidence_remarks']) ? $context['submitted_evidence_remarks']
@@ -128,6 +128,7 @@ class PcrTargetMatrix
             $documents = $currentFiles->map(fn ($file) => [
                 'key' => 'target-mov-'.$file->id, 'name' => $file->original_name, 'description' => $file->accomplishment,
                 'url' => route('target-movs.download', $file), 'preview_url' => route('target-movs.preview', $file), 'target_mov_id' => $file->id,
+                'target_title' => $target->title,
             ]);
             $lines->push($this->line($type, $target->title, $hierarchy, $row, $documents, $appendix, $target->weight));
         }
@@ -138,7 +139,7 @@ class PcrTargetMatrix
         ];
     }
 
-    private function legacyTargets(object $report): \Illuminate\Database\Eloquent\Collection
+    private function legacyTargets(object $report, bool $combineAssignedTargets): \Illuminate\Database\Eloquent\Collection
     {
         if ($report->commitmentPlan) {
             return new \Illuminate\Database\Eloquent\Collection;
@@ -182,7 +183,7 @@ class PcrTargetMatrix
         }
 
         $context = json_decode($report->getRawOriginal('target_context') ?? 'null', true) ?? [];
-        if ($report->isApproved() && ! isset($context['submitted_mov_id'])) {
+        if (! $combineAssignedTargets && $report->isApproved() && ! isset($context['submitted_mov_id'])) {
             return $assigned;
         }
 
@@ -192,7 +193,7 @@ class PcrTargetMatrix
             return $assigned;
         }
 
-        return $report->office_target_id ? $assigned->where('id', $report->office_target_id) : $completed;
+        return ! $combineAssignedTargets && $report->office_target_id ? $assigned->where('id', $report->office_target_id) : $completed;
     }
 
     private function line(string $type, string $title, array $hierarchy, array $row, Collection $files, array &$appendix, mixed $weight): array

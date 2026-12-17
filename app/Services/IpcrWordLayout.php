@@ -7,9 +7,10 @@ class IpcrWordLayout
 {
     private const COLUMNS = [6390, 1626, 3506, 840, 728, 720, 722, 2868];
 
-    public function body(array $forms): string
+    public function body(array $forms, array $images = []): string
     {
         $body = '';
+        $drawingId = 0;
         foreach ($forms as $index => $form) {
             $school = $form['school_format'];
             $body .= $this->paragraph('INDIVIDUAL PERFORMANCE COMMITMENT AND REVIEW (IPCR)', 10, true, 'center', after: 12, newPage: $index > 0);
@@ -31,12 +32,33 @@ class IpcrWordLayout
                 $body .= $this->paragraph('MEANS OF VERIFICATION (MOV)', 11, true, after: 10, newPage: true);
                 foreach ($school['evidence'] as $file) {
                     $body .= $this->paragraph($file['reference'].'. '.$file['name'], bold: true)
+                        .$this->paragraph($file['target_title'] ?? '')
                         .$this->paragraph($file['description'] ?? '', after: 6);
+                    if (isset($images[$file['target_mov_id'] ?? null])) {
+                        $body .= $this->image($images[$file['target_mov_id']], ++$drawingId);
+                    }
                 }
             }
         }
 
         return $body ?: $this->paragraph('INDIVIDUAL PERFORMANCE COMMITMENT AND REVIEW (IPCR)', 10, true, 'center');
+    }
+
+    private function image(array $image, int $id): string
+    {
+        $scale = min(640 * 12700 / $image['width'], 320 * 12700 / $image['height']);
+        $width = (int) round($image['width'] * $scale);
+        $height = (int) round($image['height'] * $scale);
+        $extent = ' cx="'.$width.'" cy="'.$height.'"';
+        $name = $image['name'];
+
+        return '<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
+            .'<wp:extent'.$extent.'/><wp:docPr id="'.$id.'" name="'.$name.'"/>'
+            .'<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+            .'<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="'.$name.'"/><pic:cNvPicPr/></pic:nvPicPr>'
+            .'<pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'.$image['relationship'].'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+            .'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext'.$extent.'/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>'
+            .'</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
     }
 
     private function opening(array $school, array $scale): string

@@ -8,8 +8,18 @@ class WordReport
 
     public function generate(array $report): string
     {
+        $images = [];
+        foreach ($report['evidence_images'] ?? [] as $id => $dataUri) {
+            [$mime, $encoded] = explode(',', $dataUri, 2);
+            $bytes = base64_decode($encoded, true);
+            $size = $bytes ? getimagesizefromstring($bytes) : false;
+            if (! $size) continue;
+
+            $images[$id] = ['bytes' => $bytes, 'name' => 'mov-'.(int) $id.($mime === 'data:image/jpeg;base64' ? '.jpg' : '.png'),
+                'relationship' => 'movImage'.(int) $id, 'width' => $size[0], 'height' => $size[1]];
+        }
         $body = match ($report['type']) {
-            'ipcr' => app(IpcrWordLayout::class)->body($report['forms']),
+            'ipcr' => app(IpcrWordLayout::class)->body($report['forms'], $images),
             'upcr', 'dpcr' => app(OrganizationalWordLayout::class)->body($report['type'], $report['forms']),
             default => $this->genericBody($report),
         };
@@ -18,7 +28,7 @@ class WordReport
             .'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$body
             .'<w:sectPr><w:pgSz w:w="'.$width.'" w:h="12240" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360"/></w:sectPr></w:body></w:document>';
 
-        return $this->documentPackage($document);
+        return $this->documentPackage($document, $images);
     }
 
     private function genericBody(array $report): string
@@ -53,15 +63,26 @@ class WordReport
         return $body;
     }
 
-    private function documentPackage(string $document): string
+    private function documentPackage(string $document, array $images): string
     {
-        return $this->package([
+        $files = [
             '[Content_Types].xml' => '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
             '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
             'word/document.xml' => $document,
             'word/_rels/document.xml.rels' => '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
             'word/styles.xml' => '<?xml version="1.0" encoding="UTF-8"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="100"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="26"/></w:rPr></w:style></w:styles>',
-        ]);
+        ];
+        if ($images) {
+            $files['[Content_Types].xml'] = str_replace('</Types>', '<Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/></Types>', $files['[Content_Types].xml']);
+            $relationships = '';
+            foreach ($images as $image) {
+                $files['word/media/'.$image['name']] = $image['bytes'];
+                $relationships .= '<Relationship Id="'.$image['relationship'].'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/'.$image['name'].'"/>';
+            }
+            $files['word/_rels/document.xml.rels'] = str_replace('</Relationships>', $relationships.'</Relationships>', $files['word/_rels/document.xml.rels']);
+        }
+
+        return $this->package($files);
     }
 
     private function paragraph(string $text, ?string $style = null, bool $cell = false): string

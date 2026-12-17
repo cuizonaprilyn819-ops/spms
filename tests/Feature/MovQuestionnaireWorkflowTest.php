@@ -93,6 +93,27 @@ class MovQuestionnaireWorkflowTest extends TestCase
         $this->assertStringContainsString('I will submit two campus updates.', $generated['rows'][0][0]);
         $this->assertSame('Published two campus updates.', $generated['rows'][0][2]);
         $this->assertSame(['completed-updates.png'], array_column($generated['mov_appendix'], 'name'));
+
+        $this->post(route('ipcrs.store'), ['office_target_id' => $otherTarget->id, 'title' => 'My newsletter IPCR',
+            'success_indicators' => 'I will publish one campus newsletter.'])->assertSessionHasNoErrors();
+        $this->post(route('target-movs.store', $otherTarget), ['accomplishment' => 'Published the campus newsletter.', 'completed_value' => 1,
+            'files' => [$this->movImage('newsletter-mov.png')]])->assertSessionHasNoErrors();
+        $this->patch(route('target-movs.complete', $otherTarget))->assertRedirect();
+        $preview = $this->get(route('reports.show', 'ipcr'))->assertOk();
+        $forms = $preview->viewData('forms');
+        $this->assertCount(1, $forms);
+        $this->assertCount(2, $forms[0]['rows']);
+        $this->assertEqualsCanonicalizing(['Published two campus updates.', 'Published the campus newsletter.'], array_column($forms[0]['rows'], 2));
+        $this->assertEqualsCanonicalizing(['completed-updates.png', 'newsletter-mov.png'], array_column($forms[0]['mov_appendix'], 'name'));
+        foreach (TargetMov::all() as $file) {
+            $preview->assertSee('src="'.route('target-movs.preview', $file).'"', false);
+        }
+        $pdf = $this->get(route('reports.pdf', 'ipcr'))->assertOk()->getContent();
+        $this->assertStringContainsString('/Subtype /Image', $pdf);
+        $word = $this->get(route('reports.word', 'ipcr'))->assertOk()->getContent();
+        foreach (TargetMov::all() as $file) {
+            $this->assertStringContainsString('word/media/mov-'.$file->id.'.', $word);
+        }
     }
 
     public function test_report_action_is_outside_mov_and_questions_open_through_browser_api(): void

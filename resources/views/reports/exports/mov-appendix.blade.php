@@ -3,6 +3,7 @@
     @foreach ($form['mov_appendix'] as $evidence)
         <p><strong>{{ $evidence['reference'] }}</strong>
             <a href="{{ $evidence['url'] }}">{{ $evidence['name'] }}</a>
+            @if($evidence['target_title'] ?? null)<br>{{ $evidence['target_title'] }}@endif
             @if (filled($evidence['description']))<br>{{ $evidence['description'] }}@endif
         </p>
         @if(($showMovPreviews ?? false) && isset($evidence['preview_url']) && in_array(strtolower(pathinfo($evidence['name'], PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'webp'], true))
