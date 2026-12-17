@@ -95,7 +95,7 @@ class WordReportExportTest extends TestCase
             'targetable' => $report, 'target' => 'Document support requests',
             'success_indicator' => 'Record resolved tickets',
         ]);
-        $classified->update(['scope_metadata' => ['category' => 'Core Functions']]);
+        $classified->update(['scope_metadata' => ['goal_hierarchy' => ['category' => 'Strategic Objectives', 'category_weight' => 50]]]);
 
         $this->actingAs($employee);
         $response = $this->get(route('reports.finished.word', ['ipcr', $report]))->assertOk();
@@ -106,13 +106,15 @@ class WordReportExportTest extends TestCase
         $table = $xpath->query('//w:tbl[w:tr/w:tc/w:p/w:r/w:t = "Success Indicator"]')->item(0);
         $rows = $xpath->query('./w:tr', $table);
         $this->assertStringContainsString('Complete one maintenance checklist', $rows->item(2)->textContent);
-        $this->assertStringContainsString('Core Functions', $rows->item(3)->textContent);
+        $this->assertSame('Strategic Objectives (50%)', $rows->item(3)->textContent);
+        $this->assertStringContainsString('Record resolved tickets', $rows->item(4)->textContent);
         $this->assertStringNotContainsString('UNCLASSIFIED TARGETS', $dom->textContent);
 
         $this->get(route('reports.finished.pdf', ['ipcr', $report]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $snapshot = ReportGeneration::latest('id')->firstOrFail()->snapshot;
         $html = view('reports.exports.ipcr', $snapshot)->render();
         $this->assertMatchesRegularExpression('/<tr class="entry">\s*<td[^>]*>1\. Maintain campus systems/s', $html);
+        $this->assertStringContainsString('<strong>Strategic Objectives (50%)</strong>', $html);
         $this->assertStringNotContainsString('UNCLASSIFIED TARGETS', $html);
     }
 
@@ -227,6 +229,14 @@ class WordReportExportTest extends TestCase
             return $target;
         });
         $target = $targets->first();
+        $planningSource = TargetDocument::create([
+            'created_by' => $admin->id, 'evaluation_cycle_id' => $opcr->evaluation_cycle_id,
+            'original_name' => 'survey-planning.pdf', 'path' => 'documents/survey-planning.pdf', 'mime_type' => 'application/pdf',
+        ]);
+        $planningSource->drafts()->create([
+            'office_target_id' => $target->id,
+            'proposal' => ['goal_category_reviewed' => true, 'goal_hierarchy' => ['category' => 'Student Affairs and Services', 'category_weight' => 50]],
+        ]);
         $target->offices()->attach($outside->id, ['allocated_target_value' => 4]);
         foreach ([$unit->id => 'maintenance-checklist.png', $outside->id => 'private-other-office.png'] as $officeId => $name) {
             TargetMov::create([
@@ -247,6 +257,7 @@ class WordReportExportTest extends TestCase
             }
             $this->assertStringNotContainsString('private-other-office.png', $content, $type);
             $this->assertSame(1, substr_count($content, 'maintenance-checklist.png'), $type);
+            $this->assertStringContainsString('Student Affairs and Services (50%)', $content, $type);
             $this->get(route('reports.finished.pdf', [$type, $report]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         }
 

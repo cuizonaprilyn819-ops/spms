@@ -78,8 +78,7 @@ class IpcrWordLayout
 
         foreach ($school['sections'] as $section => $targets) {
             if ($section !== '' && $targets !== []) {
-                $weight = isset($school['weights'][$section]) ? ' ('.number_format($school['weights'][$section], 2).'%)' : '';
-                $rows .= $this->fullRow($section.$weight, 15, true);
+                $rows .= $this->fullRow($section, 15, true);
             }
             foreach ($targets as $index => $target) {
                 $rows .= $this->targetRow($target, 28, $index + 1);

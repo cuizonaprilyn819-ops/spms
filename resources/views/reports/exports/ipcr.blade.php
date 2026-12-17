@@ -61,7 +61,7 @@
             <tbody>
                 @foreach($school['sections'] as $section => $targets)
                     @if($section !== '' && $targets)
-                        <tr><td colspan="8" style="height:15pt"><strong>{{ $section }}@if(isset($school['weights'][$section])) ({{ number_format($school['weights'][$section], 2) }}%)@endif</strong></td></tr>
+                        <tr><td colspan="8" style="height:15pt"><strong>{{ $section }}</strong></td></tr>
                     @endif
                     @foreach($targets as $row)
                         @include('reports.exports.ipcr-row', ['number' => $loop->iteration, 'height' => 28])
