@@ -5,5 +5,5 @@
 @if($document)<input type="hidden" name="document_draft_id" value="{{ $document->id }}">@endif
 @if($proposal)<input type="hidden" name="proposal_id" value="{{ $proposal->id }}"><p class="spms-alert" data-tone="info">Reviewing upward proposal #{{ $proposal->id }}. It remains pending until this scope is confirmed.</p>@endif
 @include('planning.target-fields',['prefill'=>$document?->proposal ?? [],'scopePayload'=>$draft?->payload ?? $proposal?->proposal ?? []])
-@include('planning.scope-fields',['scope'=>$draft?->payload ?? []])
+@include('planning.scope-fields', ['scope' => $draft?->payload ?? [], 'officeSuggestions' => collect($document?->proposal['suggested_offices'] ?? [])->keyBy('office_id')])
 <button>Save private draft and review total</button></form></section>

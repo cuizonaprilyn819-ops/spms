@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{EvaluationCycle, OfficeTarget, TargetDocument, User};
+use App\Models\{EvaluationCycle, Office, OfficeTarget, TargetDocument, User};
 use App\Services\TargetDocumentAi;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -61,6 +61,8 @@ class TargetHierarchyTest extends TestCase
     public function test_ten_planning_pages_are_extracted_in_three_batches_with_boundary_context(): void
     {
         $document = $this->source();
+        $office = Office::factory()->create(['name' => 'Student Services', 'campus' => config('hinunangan.campus_id'), 'is_active' => true]);
+        $suggestion = ['office_id' => $office->id, 'reason' => 'Student orientation mandate', 'allocation_percentage' => 100, 'allocated_target_value' => 1];
         $content = [];
         foreach (range(1, 10) as $page) {
             $content[] = ['type' => 'input_text', 'text' => 'Original PDF page '.$page];
@@ -72,16 +74,24 @@ class TargetHierarchyTest extends TestCase
             $sequence->push($this->response(['summary' => 'Planning batch '.$batch, 'warnings' => null, 'targets' => [[
                 ...$this->target(), 'title' => 'Target '.$batch, 'source_layout' => 'program_outcome',
                 'program' => 'Student services', 'program_outcome' => 'Orientation',
+                'source_responsibility' => 'Student Services Coordinator', 'suggested_offices' => [$suggestion],
             ]]]));
         }
         $this->post(route('target-documents.analyze', $document))->assertRedirect();
         $this->assertSame('review', $document->fresh()->status);
         $this->assertSame(['Target 1', 'Target 2', 'Target 3'], $document->drafts()->orderBy('id')->get()->pluck('proposal.title')->all());
+        foreach ($document->drafts as $draft) {
+            $this->assertSame('Student Services Coordinator', $draft->proposal['source_responsibility']);
+            $this->assertEquals([$suggestion], $draft->proposal['suggested_offices']);
+        }
+        $this->get(route('target-drafts.review', $document->drafts->first()))->assertOk()
+            ->assertSee('Student Services Coordinator')->assertSee('Student orientation mandate');
         Http::assertSentCount(3);
         $requests = Http::recorded()->map(fn ($pair) => $pair[0]['input'][0]['content']);
         $this->assertSame([5, 6, 3], $requests->map(fn ($items) => collect($items)->where('type', 'input_image')->count())->all());
         $this->assertStringContainsString('PRECEDING PAGE: context only.', json_encode($requests[1]));
         $this->assertStringContainsString('FOLLOWING PAGE: context only.', json_encode($requests[1]));
+        $this->assertStringContainsString($office->name, $requests[1][0]['text']);
     }
 
     public function test_page_batch_reads_local_ocr_first_and_uses_images_if_text_request_fails(): void
