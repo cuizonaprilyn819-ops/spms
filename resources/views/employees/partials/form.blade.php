@@ -42,7 +42,11 @@
                 <option value="">Select role</option>
                 @foreach ($roles as $role)
                     <option value="{{ $role->name }}" @selected(old('role', isset($employee) ? $employee->roles->first()?->name : null) === $role->name)>
-                        {{ in_array($role->name, ['Unit Head', 'Division Head'], true) ? $role->name.' / Supervisor' : $role->name }}
+                        {{ match ($role->name) {
+                            'Unit Head', 'Division Head' => $role->name.' / Supervisor',
+                            'Supervisor' => 'Keep existing role',
+                            default => $role->name,
+                        } }}
                     </option>
                 @endforeach
             </select>

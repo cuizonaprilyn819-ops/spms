@@ -17,7 +17,7 @@ use Spatie\Permission\Models\Role;
 
 class EmployeeController extends Controller
 {
-    private const ASSIGNABLE_ROLES = ['Supervisor', 'Division Head', 'Unit Head', 'Employee'];
+    private const ASSIGNABLE_ROLES = ['Division Head', 'Unit Head', 'Employee'];
     private const SINGLETON_ROLES = ['Planning Officer', 'HR', 'HR Head', 'Campus Director'];
 
     public function index(Request $request): View
@@ -171,6 +171,9 @@ class EmployeeController extends Controller
     private function assignableRoles(?User $employee = null): array
     {
         $roles = self::ASSIGNABLE_ROLES;
+        if ($employee?->hasRole('Supervisor')) {
+            $roles[] = 'Supervisor';
+        }
         if (auth()->user()?->hasRole('Administrator')) {
             foreach (['Campus Director', 'HR Head', 'Planning Officer'] as $role) {
                 // HR is the legacy equivalent of the HR Head selection; both use one seat.

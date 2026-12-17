@@ -106,7 +106,7 @@ class EmployeeManagementTest extends TestCase
                 'email' => 'maria.office-head@example.com',
                 'office_id' => $office->id,
                 'position_title' => 'department head',
-                'role' => 'Supervisor',
+                'role' => 'Division Head',
                 'password' => '',
                 'password_confirmation' => '',
             ]);
@@ -117,7 +117,7 @@ class EmployeeManagementTest extends TestCase
 
         $this->assertSame('Maria Office Head', $employee->name);
         $this->assertSame($office->id, $employee->office_id);
-        $this->assertTrue($employee->hasRole('Supervisor'));
+        $this->assertTrue($employee->hasRole('Division Head'));
         $this->assertSame($position->id, $employee->position_title_id);
         $this->patch(route('employees.update', $employee), [
             'name' => $employee->name, 'email' => $employee->email, 'position_title' => 'Office Head', 'role' => 'Employee',
@@ -138,7 +138,9 @@ class EmployeeManagementTest extends TestCase
             ->assertSee('HR Head')
             ->assertSee('Planning Officer')
             ->assertSee('Employee')
-            ->assertSee('Supervisor')
+            ->assertSee('Division Head / Supervisor')
+            ->assertSee('Unit Head / Supervisor')
+            ->assertDontSee('<option value="Supervisor"', false)
             ->assertDontSee('<option value="Office Head"', false)
             ->assertDontSee('<option value="Administrator"', false);
 
