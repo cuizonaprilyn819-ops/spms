@@ -97,6 +97,37 @@ class TargetAssistanceReviewTest extends TestCase
         $this->assertSame('failed', TargetAssistance::sole()->status);
     }
 
+    public function test_assigned_ipcr_rephrases_the_individual_share_and_restores_the_locked_number(): void
+    {
+        $office = Office::factory()->activeForCampus()->create();
+        $employee = User::factory()->create(['office_id' => $office->id])->assignRole('Employee');
+        $other = User::factory()->create(['office_id' => $office->id])->assignRole('Employee');
+        $cycle = EvaluationCycle::create(['year' => 2027, 'semester' => '2nd Semester', 'status' => 'open']);
+        $target = OfficeTarget::create([
+            'evaluation_cycle_id' => $cycle->id, 'title' => 'Student orientations',
+            'success_indicator' => '4 orientations conducted within the rating period', 'target_value' => 4,
+            'unit_of_measure' => 'orientations', 'weight' => 100, 'deadline' => '2027-12-31',
+            'priority' => 'medium', 'created_by' => $this->reviewer->id,
+        ]);
+        $target->offices()->attach($office->id, ['allocated_target_value' => 4]);
+        $target->assignedEmployees()->attach($employee->id, [
+            'assigned_by' => $this->reviewer->id, 'allocated_target_value' => 2, 'accepted_at' => now(),
+        ]);
+        $original = 'I will complete my assigned share of 2 orientations within the rating period.';
+        $this->actingAs($employee)->get(route('ipcrs.create', ['office_target_id' => $target->id]))->assertOk()->assertSee($original);
+        $this->mock(AiAssistant::class, fn ($m) => $m->shouldReceive('draft')->once()
+            ->with('rephrase', \Mockery::on(fn ($context) => $context['perspective'] === 'individual_commitment'
+                && ! isset($context['protected_values'])
+                && str_contains($context['original'], '[[IPCR_MEASURE_0]]')))
+            ->andReturn('I will conduct [[IPCR_MEASURE_0]] orientations during the rating period.'));
+        $input = ['action' => route('ipcrs.store'), 'field' => 'success_indicators',
+            'values' => ['office_target_id' => (string) $target->id, 'success_indicators' => $original]];
+        $this->postJson(route('target-assistance.preview'), $input)->assertOk()
+            ->assertSee('I will conduct 2 orientations during the rating period.');
+        $this->assertSame(2.0, (float) TargetAssistance::sole()->protected_values['individual_assignment']['quantity']);
+        $this->actingAs($other)->postJson(route('target-assistance.preview'), $input)->assertForbidden();
+    }
+
     public function test_outsiders_and_approved_targets_cannot_be_rephrased(): void
     {
         $outside = User::factory()->create();

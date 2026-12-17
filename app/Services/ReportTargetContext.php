@@ -7,6 +7,25 @@ use Illuminate\Database\Eloquent\Model;
 
 class ReportTargetContext
 {
+    public function individualAssignment(int $targetId, int $employeeId, ?int $officeId): ?array
+    {
+        if (! $officeId) {
+            return null;
+        }
+        $target = \App\Models\OfficeTarget::whereKey($targetId)
+            ->whereHas('offices', fn ($office) => $office->whereKey($officeId))->first();
+        $person = $target?->assignedEmployees()->whereKey($employeeId)->wherePivotNotNull('accepted_at')->first();
+        if (! $person) {
+            return null;
+        }
+
+        return [
+            'quantity' => $person->pivot->allocated_target_value,
+            'unit_of_measure' => $target->unit_of_measure,
+            'deadline' => $target->deadline?->toDateString(),
+        ];
+    }
+
     public function source(Model $report): array
     {
         $saved = json_decode($report->getRawOriginal('target_context') ?? 'null', true) ?? [];
@@ -20,11 +39,11 @@ class ReportTargetContext
             'program_outcome' => $proposal['program_outcome'] ?? null,
             'success_indicators' => $target?->success_indicator ?? $report->success_indicators,
             'source_excerpt' => $proposal['source_excerpt'] ?? $target?->description,
-            'quantity' => $allocation ?? $target?->target_value,
+            'quantity' => $allocation,
             'unit_of_measure' => $target?->unit_of_measure,
             'weight' => $target?->weight,
             'deadline' => $target?->deadline?->toDateString(),
-            'office' => $report->employee?->office?->name,
+            'office' => $report instanceof Ipcr ? $report->responsibleOffice()?->name : $report->employee?->office?->name,
         ];
     }
 

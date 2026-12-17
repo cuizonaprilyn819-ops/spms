@@ -20,6 +20,10 @@ class AssistanceForms
         if ($subject?->exists) {
             $protected['record_constraints'] = Arr::only($subject->getAttributes(), ['quantity', 'unit', 'deadline', 'standards', 'measurement', 'root_target_id', 'parent_target_id', 'source_revision', 'plan_revision', 'scope_metadata', 'source_sha256', 'current_revision_id']);
         }
+        if ($subject instanceof \App\Models\Ipcr && $subject->office_target_id) {
+            $protected['office_target_id'] = $subject->office_target_id;
+            $protected['individual_assignment'] = app(ReportTargetContext::class)->individualAssignment($subject->office_target_id, $subject->employee_id, $subject->office_id ?? $subject->responsibleOffice()?->id);
+        }
         ksort($protected);
 
         return $protected;
@@ -85,6 +89,11 @@ class AssistanceForms
             $class = AssistanceSubject::TYPES[$kind];
             $m = new $class;
             $m->forceFill(['prepared_by' => $u->id, 'created_by' => $u->id, 'office_id' => $u->office_id, 'evaluation_cycle_id' => $values['evaluation_cycle_id'] ?? null]);
+            if ($m instanceof \App\Models\Ipcr && ! empty($values['office_target_id'])) {
+                $id = filter_var($values['office_target_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                abort_unless($id && $u->office_id && app(ReportTargetContext::class)->individualAssignment($id, $u->id, $u->office_id), 403);
+                $m->forceFill(['office_target_id' => $id, 'employee_id' => $u->id]);
+            }
 
             return [$m, $this->subjects->fields($m)];
         }

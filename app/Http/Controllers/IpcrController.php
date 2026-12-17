@@ -41,15 +41,23 @@ class IpcrController extends Controller
         abort_unless(request()->user()->office_id, 403, 'An office assignment is required before preparing an IPCR.');
         $sourceTarget = null;
         $sourceUpcr = null;
+        $individualIndicator = null;
         if (request()->filled('office_target_id')) {
             $sourceTarget = OfficeTarget::findOrFail(request()->integer('office_target_id'));
-            abort_unless($sourceTarget->assignedEmployees()->whereKey(request()->user()->id)->wherePivotNotNull('accepted_at')->exists(), 403);
+            $assignment = app(\App\Services\ReportTargetContext::class)->individualAssignment($sourceTarget->id, request()->user()->id, request()->user()->office_id);
+            abort_unless($assignment, 403);
+            $individualIndicator = $sourceTarget->success_indicator;
+            if ($assignment['quantity'] !== null && (float) $assignment['quantity'] !== (float) $sourceTarget->target_value) {
+                $quantity = rtrim(rtrim(number_format((float) $assignment['quantity'], 2, '.', ''), '0'), '.');
+                $individualIndicator = 'I will complete my assigned share of '.$quantity.' '.$assignment['unit_of_measure'].' within the rating period.';
+            }
             $sourceUpcr = app(\App\Services\TargetHierarchy::class)->findUpcr($sourceTarget, request()->user());
         }
 
         return view('ipcrs.create', [
             'sourceTarget' => $sourceTarget,
             'sourceUpcr' => $sourceUpcr,
+            'individualIndicator' => $individualIndicator,
             'upcrs' => Upcr::with(['dpcr.opcr.evaluationCycle', 'opcr.evaluationCycle', 'dpcr.opcr.office', 'opcr.office', 'employee'])
                 ->forReportOffices([request()->user()->office_id])
                 ->where('status', Upcr::STATUS_APPROVED)
@@ -65,7 +73,7 @@ class IpcrController extends Controller
             $data = $request->validate(['office_target_id' => ['required', 'integer'], 'title' => ['required', 'string', 'max:255'], 'success_indicators' => ['required', 'string', 'max:5000'], 'targets' => ['nullable', 'string', 'max:5000']]);
             $target = OfficeTarget::findOrFail($data['office_target_id']);
             CommitmentPlanning::legacyOnly($target->evaluationCycle);
-            abort_unless($target->assignedEmployees()->whereKey($request->user()->id)->wherePivotNotNull('accepted_at')->exists(), 403);
+            abort_unless(app(\App\Services\ReportTargetContext::class)->individualAssignment($target->id, $request->user()->id, $request->user()->office_id), 403);
             [$ipcr, $status] = \Illuminate\Support\Facades\DB::transaction(function () use ($target, $request, $data) {
                 $status = 'IPCR prepared from your assigned target.';
                 OfficeTarget::whereKey($target->id)->lockForUpdate()->firstOrFail();

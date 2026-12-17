@@ -50,13 +50,13 @@
 
                     <div>
                         <x-input-label for="success_indicators" :value="__('Success Indicators')" />
-                        <textarea id="success_indicators" name="success_indicators" rows="5" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" placeholder="List IPCR success indicators.">{{ old('success_indicators', $sourceTarget?->success_indicator) }}</textarea>
+                        <textarea id="success_indicators" name="success_indicators" rows="5" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" placeholder="List IPCR success indicators.">{{ old('success_indicators', $individualIndicator) }}</textarea>
                         <x-input-error :messages="$errors->get('success_indicators')" class="mt-2" />
                     </div>
 
                     <div>
                         <x-input-label for="targets" :value="__('Targets')" />
-                        <textarea id="targets" name="targets" rows="5" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" placeholder="List individual targets.">{{ old('targets', $sourceTarget?->success_indicator) }}</textarea>
+                        <textarea id="targets" name="targets" rows="5" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" placeholder="List individual targets.">{{ old('targets', $individualIndicator) }}</textarea>
                         <x-input-error :messages="$errors->get('targets')" class="mt-2" />
                     </div>
 
