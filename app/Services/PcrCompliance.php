@@ -48,7 +48,7 @@ class PcrCompliance
             } elseif ($type === 'ipcr') {
                 $q->where('employee_id', $user->id);
             } else {
-                $q->whereHas('employee', fn ($person) => $person->where('office_id', $user->office_id));
+                $q->forReportOffices([$user->office_id]);
             }
         });
 

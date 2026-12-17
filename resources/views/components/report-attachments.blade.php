@@ -1,6 +1,6 @@
 @props(['report', 'type'])
 @php
-    $officeId = $type === 'opcr' ? $report->office_id : $report->employee?->office_id;
+    $officeId = $type === 'opcr' ? $report->office_id : $report->responsibleOffice()?->id;
     $canUpload = auth()->user()->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head']) && auth()->user()->office_id
         && (int) auth()->user()->office_id === (int) $officeId;
 @endphp

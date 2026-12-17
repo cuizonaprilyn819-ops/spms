@@ -21,10 +21,10 @@ class IpcrController extends Controller
         $query = Ipcr::with(['upcr.dpcr.opcr.evaluationCycle', 'upcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'upcr.opcr.office', 'employee', 'preparedBy', 'approvedBy'])->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))));
         $user = request()->user();
         if ($user->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head'])) {
-            $query->whereHas('employee', fn ($q) => $q->whereIn('office_id', app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user)));
+            $query->forReportOffices(app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user));
         }
         if ($user->hasRole('Campus Director') && $user->office?->campus) {
-            $query->whereHas('employee.office', fn ($q) => $q->where('campus', $user->office->campus));
+            $query->forReportOffices(\App\Models\Office::where('campus', $user->office->campus)->pluck('id')->all());
         }
         if (! $user->hasAnyRole(['Administrator', 'Planning Officer', 'HR', 'HR Head', 'HRM Office II', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head'])) {
             $query->where('employee_id', $user->id);
@@ -51,7 +51,7 @@ class IpcrController extends Controller
             'sourceTarget' => $sourceTarget,
             'sourceUpcr' => $sourceUpcr,
             'upcrs' => Upcr::with(['dpcr.opcr.evaluationCycle', 'opcr.evaluationCycle', 'dpcr.opcr.office', 'opcr.office', 'employee'])
-                ->whereHas('employee', fn ($query) => $query->where('office_id', request()->user()->office_id))
+                ->forReportOffices([request()->user()->office_id])
                 ->where('status', Upcr::STATUS_APPROVED)
                 ->orderByDesc('created_at')
                 ->get(),
@@ -73,7 +73,8 @@ class IpcrController extends Controller
                 $hierarchy = app(\App\Services\TargetHierarchy::class);
                 $hierarchy->linkAvailableUpcrs($target);
                 $upcr = $hierarchy->findUpcr($target, $request->user());
-                $ipcr = Ipcr::firstOrCreate(['office_target_id' => $target->id, 'employee_id' => $request->user()->id], [...$data, 'upcr_id' => $upcr?->id, 'prepared_by' => $request->user()->id, 'status' => Ipcr::STATUS_DRAFT]);
+                $ipcr = Ipcr::firstOrCreate(['office_target_id' => $target->id, 'employee_id' => $request->user()->id], [...$data, 'office_id' => $request->user()->office_id, 'upcr_id' => $upcr?->id, 'prepared_by' => $request->user()->id, 'status' => Ipcr::STATUS_DRAFT]);
+                abort_unless($ipcr->responsibleOffice()?->id === $request->user()->office_id, 403);
                 if ($ipcr->wasRecentlyCreated) {
                     $source = app(\App\Services\ReportTargetContext::class)->source($ipcr);
                     $context = [...$source, 'source' => $source];
@@ -109,7 +110,7 @@ class IpcrController extends Controller
         $upcr = Upcr::with(['dpcr.opcr', 'opcr'])->findOrFail($data['upcr_id']);
         CommitmentPlanning::legacyOnly($upcr->campusOpcr()?->evaluationCycle);
         abort_unless($request->user()->reportAssignees()->whereKey($data['employee_id'])->exists(), 403);
-        abort_unless((int) $upcr->employee?->office_id === (int) $request->user()->office_id && $upcr->isApproved(), 403);
+        abort_unless((int) $upcr->responsibleOffice()?->id === (int) $request->user()->office_id && $upcr->isApproved(), 403);
 
         $request->validate([
             'employee_id' => [
@@ -121,6 +122,7 @@ class IpcrController extends Controller
         $upcr->campusOpcr()?->evaluationCycle?->ensurePcrCreationOpen();
         $ipcr = Ipcr::create([
             ...$data,
+            'office_id' => $request->user()->office_id,
             'status' => Ipcr::STATUS_DRAFT,
             'prepared_by' => $request->user()->id,
         ]);
@@ -146,7 +148,7 @@ class IpcrController extends Controller
 
     public function approve(Request $request, Ipcr $ipcr): RedirectResponse
     {
-        if ($ipcr->office_target_id) {
+        if ($ipcr->office_target_id || $ipcr->office_id) {
             return app(ReportWorkflowController::class)->approve($request, 'ipcr', $ipcr->id);
         }
         abort_unless($request->user()->hasAnyRole(['Administrator', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']), 403);

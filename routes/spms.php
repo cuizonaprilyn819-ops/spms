@@ -32,6 +32,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::pattern('office_target', '[0-9]+');
 
+Route::post('/office-appointment', [\App\Http\Controllers\OfficeAppointmentController::class, 'update'])
+    ->middleware('auth')->name('office-appointment.update');
+
 Route::get('/dashboard', DashboardController::class)
     ->middleware(['auth', 'verified'])->name('dashboard');
 

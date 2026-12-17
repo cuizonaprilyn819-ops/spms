@@ -11,9 +11,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Ipcr extends Model
 {
-    use HasReportWorkflow;
+    use HasReportWorkflow, \App\Models\Concerns\HasReportOffice;
 
     protected $fillable = [
+        'office_id',
         'upcr_id',
         'office_target_id',
         'quality_rating', 'efficiency_rating', 'timeliness_rating', 'average_rating', 'rating_remarks',
@@ -45,12 +46,12 @@ class Ipcr extends Model
             $campus = $viewer->office?->campus;
 
             return $campus === null ? $query->where('employee_id', $viewer->id)
-                : $query->whereHas('employee.office', fn ($office) => $office->where('campus', $campus));
+                : $query->forReportOffices(Office::where('campus', $campus)->pluck('id')->all());
         }
         if ($viewer->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR Head'])) {
             $officeIds = app(TargetHierarchy::class)->managedOfficeIds($viewer);
 
-            return $query->whereHas('employee', fn ($employee) => $employee->whereIn('office_id', $officeIds));
+            return $query->forReportOffices($officeIds);
         }
         if ($viewer->hasAnyRole(['HR', 'HRM Office II'])) {
             return $query;

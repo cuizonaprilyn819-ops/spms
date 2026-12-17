@@ -13,7 +13,7 @@ class ReportAttachmentController extends Controller
         $class = ['opcr' => Opcr::class, 'dpcr' => Dpcr::class, 'upcr' => Upcr::class, 'ipcr' => Ipcr::class][$type] ?? null;
         abort_unless($class, 404);
         $report = $class::findOrFail($id);
-        $officeId = $type === 'opcr' ? $report->office_id : $report->employee?->office_id;
+        $officeId = $type === 'opcr' ? $report->office_id : $report->responsibleOffice()?->id;
         abort_unless($request->user()->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head']) && $request->user()->office_id
             && (int) $request->user()->office_id === (int) $officeId, 403);
     }

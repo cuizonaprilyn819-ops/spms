@@ -46,7 +46,7 @@
                     </div>
                     <div class="rounded-lg border border-gray-200 p-4">
                         <p class="text-xs font-bold uppercase text-gray-500">Office / Period</p>
-                        <p class="mt-2 text-sm font-semibold text-spms-ink">{{ $upcr->employee->office?->name ?? $upcr->campusOpcr()?->office?->name }}</p>
+                        <p class="mt-2 text-sm font-semibold text-spms-ink">{{ $upcr->responsibleOffice()?->name ?? $upcr->campusOpcr()?->office?->name }}</p>
                         <p class="mt-1 text-xs text-gray-500">{{ $upcr->campusOpcr()?->evaluationCycle?->label }}</p>
                     </div>
                 </div>

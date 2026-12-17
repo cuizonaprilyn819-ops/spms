@@ -27,7 +27,7 @@
             <x-input-label for="head_id" value="Responsible head" />
             <select id="head_id" name="head_id" class="mt-1 block w-full rounded-lg border-gray-300">
                 <option value="">Select an office head</option>
-                @foreach ($office->employees()->role(['Campus Director', 'Division Head', 'Unit Head', 'Supervisor', 'HR Head'])->orderBy('name')->get() as $head)
+                @foreach ($office->headCandidates()->orderBy('name')->get() as $head)
                     <option value="{{ $head->id }}" @selected((int) old('head_id', $office->head_id) === $head->id)>{{ $head->name }}</option>
                 @endforeach
             </select>

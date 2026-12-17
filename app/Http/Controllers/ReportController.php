@@ -81,7 +81,7 @@ class ReportController extends Controller
                     $officeIds = app(PlanningOrganization::class)->accessibleOfficeIds(request()->user());
                     $inScope = fn ($office) => $office->whereIn('offices.id', $officeIds);
                     $reports->whereHas('commitmentPlan.office', $inScope)
-                        ->orWhere(fn ($legacy) => $legacy->whereDoesntHave('commitmentPlan')->whereHas('employee.office', $inScope));
+                        ->orWhere(fn ($legacy) => $legacy->whereDoesntHave('commitmentPlan')->forReportOffices($officeIds));
                 })
                 ->latest('approved_at')->limit(10)
                 ->with('preparedBy')->get()->map(fn ($report) => ['type' => $type, 'report' => $report]))
@@ -385,9 +385,9 @@ class ReportController extends Controller
         }
         $office = match ($type) {
             'opcr' => $record->office,
-            'dpcr' => $record->opcr?->office,
-            'upcr' => $record->employee?->office ?? $record->campusOpcr()?->office,
-            'ipcr' => $record->employee?->office ?? $record->upcr?->campusOpcr()?->office,
+            'dpcr' => $record->responsibleOffice() ?? $record->opcr?->office,
+            'upcr' => $record->responsibleOffice() ?? $record->campusOpcr()?->office,
+            'ipcr' => $record->responsibleOffice() ?? $record->upcr?->campusOpcr()?->office,
         };
 
         return $office?->name ?? 'No office';

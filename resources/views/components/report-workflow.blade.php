@@ -8,7 +8,7 @@
     $requiresMovReview = $report instanceof \App\Models\Ipcr && $movReview->required($report->officeTarget);
     $headApprovalOnly = $reviewable && $report instanceof \App\Models\Ipcr && $movReview->canApproveHeadReport(Auth::user(), $report);
     if ($canReview && Auth::user()->hasRole('Campus Director')) {
-        $reportOffice = $report->commitmentPlan?->office ?? ($type === 'opcr' ? $report->office : $report->employee?->office);
+        $reportOffice = $report->commitmentPlan?->office ?? ($type === 'opcr' ? $report->office : $report->responsibleOffice());
         $canReview = app(\App\Services\TargetHierarchy::class)->isParentOfficeHead(Auth::user(), $reportOffice);
     }
     if ($report instanceof \App\Models\Ipcr && Auth::user()->hasRole('Campus Director') && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at)) {

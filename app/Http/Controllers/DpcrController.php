@@ -20,7 +20,7 @@ class DpcrController extends Controller
         $query = Dpcr::with(['opcr.evaluationCycle', 'opcr.office', 'employee', 'preparedBy', 'approvedBy'])->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))));
 
         if ($this->isOfficeScoped(request())) {
-            $query->whereHas('employee', fn ($person) => $person->whereIn('office_id', app(\App\Services\TargetHierarchy::class)->managedOfficeIds(request()->user())));
+            $query->forReportOffices(app(\App\Services\TargetHierarchy::class)->managedOfficeIds(request()->user()));
         }
 
         $dpcrs = $query
@@ -39,7 +39,8 @@ class DpcrController extends Controller
 
         return view('dpcrs.create', [
             'opcrs' => $opcrs->get(),
-            'employees' => User::where('office_id', $officeId)
+            'employees' => User::where(fn ($people) => $people->where('office_id', $officeId)
+                ->orWhereHas('secondaryOfficeAppointment', fn ($appointment) => $appointment->where('office_id', $officeId)))
                 ->orderBy('name')->get(),
         ]);
     }
@@ -61,18 +62,15 @@ class DpcrController extends Controller
 
         $officeId = (int) $request->user()->office_id;
         $reportingPath = app(\App\Services\PlanningOrganization::class)->ancestors($request->user()->office);
-        abort_unless(in_array((int) $opcr->office_id, $reportingPath) && (int) $employee->office_id === $officeId && $opcr->isApproved(), 403);
-
-        $request->validate([
-            'employee_id' => [
-                Rule::unique('dpcrs', 'employee_id')
-                    ->where('opcr_id', $request->integer('opcr_id')),
-            ],
-        ]);
+        abort_unless(in_array((int) $opcr->office_id, $reportingPath) && $employee->belongsToOffice($officeId) && $opcr->isApproved(), 403);
+        if (Dpcr::where('opcr_id', $opcr->id)->where('employee_id', $employee->id)->forReportOffices([$officeId])->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['employee_id' => 'A DPCR already exists for this person and office under the selected OPCR.']);
+        }
 
         $opcr->evaluationCycle->ensurePcrCreationOpen();
         $dpcr = Dpcr::create([
             ...$data,
+            'office_id' => $officeId,
             'status' => Dpcr::STATUS_DRAFT,
             'prepared_by' => $request->user()->id,
         ]);
@@ -98,6 +96,9 @@ class DpcrController extends Controller
 
     public function approve(Request $request, Dpcr $dpcr): RedirectResponse
     {
+        if ($dpcr->office_id) {
+            return app(ReportWorkflowController::class)->approve($request, 'dpcr', $dpcr->id);
+        }
         abort_unless($request->user()->hasAnyRole(['Administrator', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']), 403);
 
         $this->authorizeOfficeAccess($request, $dpcr);
@@ -130,7 +131,7 @@ class DpcrController extends Controller
     private function authorizeOfficeAccess(Request $request, Dpcr $dpcr): void
     {
         if ($this->isOfficeScoped($request)) {
-            abort_unless(in_array((int) $dpcr->employee?->office_id, app(\App\Services\TargetHierarchy::class)->managedOfficeIds($request->user())), 403);
+            abort_unless(in_array((int) $dpcr->responsibleOffice()?->id, app(\App\Services\TargetHierarchy::class)->managedOfficeIds($request->user())), 403);
         }
     }
 }

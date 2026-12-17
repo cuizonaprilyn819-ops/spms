@@ -77,8 +77,8 @@ class TargetHierarchy
         $ancestors = app(PlanningOrganization::class)->ancestors($office);
 
         return Upcr::whereDoesntHave('commitmentPlan')
-            ->whereHas('employee', fn ($q) => $q->where('office_id', $office->id))
-            ->where(fn ($parents) => $parents->whereHas('dpcr', fn ($q) => $q->whereHas('employee', fn ($person) => $person->whereIn('office_id', $ancestors)))
+            ->forReportOffices([$office->id])
+            ->where(fn ($parents) => $parents->whereHas('dpcr', fn ($q) => $q->forReportOffices($ancestors))
                 ->orWhereHas('opcr', fn ($q) => $q->where('office_id', $office->parent_office_id)))
             ->underOpcr(fn ($q) => $q->where('evaluation_cycle_id', $target->evaluation_cycle_id)->whereIn('office_id', $ancestors))
             ->when($office->head_id, fn ($q) => $q->where('employee_id', $office->head_id))

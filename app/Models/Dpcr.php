@@ -11,9 +11,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Dpcr extends Model
 {
-    use HasReportWorkflow;
+    use HasReportWorkflow, \App\Models\Concerns\HasReportOffice;
 
     protected $fillable = [
+        'office_id',
         'opcr_id',
         'employee_id',
         'title',

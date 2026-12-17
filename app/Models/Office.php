@@ -67,6 +67,11 @@ class Office extends Model
         return $this->belongsTo(User::class, 'head_id');
     }
 
+    public function headCandidates()
+    {
+        return User::withRoleAtOffice($this->id, ['Campus Director', 'Division Head', 'Unit Head', 'Supervisor', 'HR Head']);
+    }
+
     public function planningReviewer()
     {
         return $this->belongsTo(User::class, 'planning_reviewer_id');

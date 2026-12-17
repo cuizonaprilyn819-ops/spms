@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\CommitmentPlan;
 use App\Models\Office;
-use App\Models\User;
 use App\Services\PlanningOrganization;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -117,8 +116,7 @@ class OfficeController extends Controller
             ],
             'description' => ['nullable', 'string', 'max:1000'],
             'head_id' => ['nullable', 'integer', function ($attribute, $value, $fail) use ($office) {
-                if (! $office || ! User::whereKey($value)->where('office_id', $office->id)
-                    ->role(['Campus Director', 'Division Head', 'Unit Head', 'Supervisor', 'HR Head'])->exists()) {
+                if (! $office || ! $office->headCandidates()->whereKey($value)->exists()) {
                     $fail('Select a head who belongs to this office.');
                 }
             }],

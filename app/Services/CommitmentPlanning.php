@@ -78,6 +78,7 @@ class CommitmentPlanning
                 $this->fail('Use an activated multi-campus period for university and campus offices. Existing periods retain their workflow.');
             }
             $rootOffice = $this->organization->rootForOffice($cycle, $office);
+            abort_if($actor->secondaryOfficeAppointment && (int) $actor->office_id !== $office->id, 403, 'Switch to the office preparing this plan.');
             if ($level !== 'ipcr' && $employee) {
                 $this->fail('Choose a person only for an IPCR; organizational plans belong to their office.');
             }
@@ -136,7 +137,7 @@ class CommitmentPlanning
                 $data += ['dpcr_id' => $parent->report_id, 'office_id' => $office->id, 'employee_id' => $office->head_id];
             }
             if ($level === 'ipcr') {
-                $data += ['upcr_id' => $parent->level === 'upcr' ? $parent->report_id : null, 'employee_id' => $employee->id];
+                $data += ['upcr_id' => $parent->level === 'upcr' ? $parent->report_id : null, 'office_id' => $office->id, 'employee_id' => $employee->id];
             }
             $report = new $model;
             $report->forceFill($data)->save();
@@ -310,6 +311,7 @@ class CommitmentPlanning
     public function approve(CommitmentPlan $plan, User $actor, array $external = []): void
     {
         abort_unless($actor->id === $plan->reviewer_id && $actor->id !== $plan->prepared_by && $actor->id !== $plan->employee_id, 403);
+        abort_if($actor->secondaryOfficeAppointment && (int) $actor->office_id !== (int) $plan->office->parent_office_id, 403, 'Switch to the office reviewing this plan.');
         DB::transaction(function () use ($plan, $actor, $external) {
             $this->lockRoot($plan);
             // All siblings acquire the same parent lock before reserving quantities.

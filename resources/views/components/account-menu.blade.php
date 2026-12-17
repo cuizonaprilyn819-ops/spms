@@ -47,6 +47,18 @@
                 <svg class="h-4 w-4 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9 6 6 6-6"/></svg>
             </button>
             <div id="account-menu" x-cloak x-show="accountOpen" x-transition class="absolute right-0 z-50 mt-2 w-48 rounded-lg border border-gray-200 bg-white p-2 shadow-lg">
+                @if (Auth::user()->secondaryOfficeAppointment?->office?->is_active)
+                    <div class="border-b border-gray-200 px-3 py-2 text-xs text-gray-600">
+                        <p>Representing {{ Auth::user()->office?->name }}</p>
+                        <form method="POST" action="{{ route('office-appointment.update') }}" class="mt-2">
+                            @csrf
+                            <input type="hidden" name="secondary" value="{{ session('use_secondary_office') ? '0' : '1' }}">
+                            <button class="text-left font-semibold text-spms-navy">
+                                {{ session('use_secondary_office') ? 'Switch to primary office' : 'Switch to '.Auth::user()->secondaryOfficeAppointment->office->name }}
+                            </button>
+                        </form>
+                    </div>
+                @endif
                 <a href="{{ route('profile.edit') }}" class="block rounded-lg px-3 py-2 text-sm text-spms-ink hover:bg-gray-50">Profile</a>
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf

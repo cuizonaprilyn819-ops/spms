@@ -54,12 +54,13 @@ class PlanningOrganization
             $central = $grants->contains('scope', 'central');
             $campuses = $grants->where('scope', 'campus')->pluck('campus_id')->filter()->all();
             $owned = $plan = $accessible = [];
+            $appointment = $user->secondaryOfficeAppointment;
 
             foreach ($offices as $office) {
                 $granted = $planner && ($office->organization_scope === 'legacy'
                     ? (int) $office->campus === (int) config('hinunangan.campus_id')
                     : ($central || in_array($office->campus_id, $campuses, true)));
-                $isHead = (int) $office->head_id === $user->id;
+                $isHead = (int) $office->head_id === $user->id && (! $appointment || (int) $user->office_id === $office->id);
                 if ($granted || $isHead) {
                     $owned[] = $office->id;
                 }
@@ -69,7 +70,7 @@ class PlanningOrganization
                 $ancestor = $office;
                 while ($ancestor && ! isset($seen[$ancestor->id])) {
                     $seen[$ancestor->id] = true;
-                    $headed = $headed || (int) $ancestor->head_id === $user->id;
+                    $headed = $headed || ((int) $ancestor->head_id === $user->id && (! $appointment || (int) $user->office_id === $ancestor->id));
                     $ancestor = $offices->get($ancestor->parent_office_id);
                 }
                 if ($granted || ($headed && ! $ancestor)) {
@@ -123,7 +124,7 @@ class PlanningOrganization
         if ($campusRoot ? ($office->parent_office_id && ($office->parentOffice?->organization_scope !== 'university' || $office->parentOffice?->planning_level !== 'office')) : ($office->planning_level === 'office' ? $office->parent_office_id !== null : $office->parentOffice?->planning_level !== $expected[$office->planning_level])) {
             throw ValidationException::withMessages(['office_id' => 'Use Office → Division → Unit reporting relationships.']);
         }
-        if ((int) $office->head_id === (int) $office->planning_reviewer_id || (int) $office->head?->office_id !== (int) $office->id) {
+        if ((int) $office->head_id === (int) $office->planning_reviewer_id || ! $office->head?->belongsToOffice($office->id)) {
             throw ValidationException::withMessages(['office_id' => 'The head must belong to this office and have a separate reviewer.']);
         }
         if (! $office->planningReviewer?->hasAnyRole(['Administrator', 'Planning Officer', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head', 'HR Head', 'HR'])) {
@@ -188,11 +189,17 @@ class PlanningOrganization
 
     public function canPrepare(User $user, CommitmentPlan $plan): bool
     {
+        if ($user->secondaryOfficeAppointment && (int) $user->office_id !== (int) $plan->office_id) {
+            return false;
+        }
         return $this->hasGrant($user, $plan->office) || $plan->prepared_by === $user->id || $plan->office->head_id === $user->id;
     }
 
     public function isOwner(User $user, Office $office): bool
     {
+        if ($user->secondaryOfficeAppointment && (int) $user->office_id !== $office->id) {
+            return false;
+        }
         return $this->hasGrant($user, $office) || (int) $office->head_id === $user->id;
     }
 

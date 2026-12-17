@@ -58,15 +58,16 @@ class TargetMovReview
     {
         return ! $reviewer->hasRole('Campus Director')
             && $reviewer->id !== (int) $report->employee_id && $reviewer->id !== (int) $report->prepared_by
-            && $this->isResponsibleHead($reviewer, $report->employee?->office, (int) $report->employee_id);
+            && $this->isResponsibleHead($reviewer, $report->responsibleOffice(), (int) $report->employee_id);
     }
 
     public function canApproveHeadReport(User $director, Ipcr $report): bool
     {
         return $director->hasRole('Campus Director')
             && $director->id !== (int) $report->employee_id && $director->id !== (int) $report->prepared_by
-            && app(TargetHierarchy::class)->isParentOfficeHead($director, $report->employee?->office)
-            && User::officeHeads()->whereKey($report->employee_id)->exists();
+            && app(TargetHierarchy::class)->isParentOfficeHead($director, $report->responsibleOffice())
+            && ((int) $report->responsibleOffice()?->head_id === (int) $report->employee_id
+                || User::officeHeads()->whereKey($report->employee_id)->exists());
     }
 
     public function isResponsibleHead(User $reviewer, ?Office $office, int $employeeId): bool
@@ -78,9 +79,9 @@ class TargetMovReview
             $office = $office->parentOffice;
         }
 
-        return $office && ($office->head_id
+        return $office && (int) $reviewer->office_id === $office->id && ($office->head_id
             ? (int) $office->head_id === $reviewer->id
-            : (int) $reviewer->office_id === $office->id && $reviewer->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR Head']));
+            : $reviewer->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR Head']));
     }
 
     public function latest(int $targetId, int $employeeId, int $officeId): ?TargetMov
@@ -99,7 +100,7 @@ class TargetMovReview
 
     public function submittedFile(Ipcr $report, bool $requireCompletion = false): ?TargetMov
     {
-        $officeId = $report->employee?->office_id;
+        $officeId = $report->responsibleOffice()?->id;
         $file = $officeId ? $this->latest($report->office_target_id, $report->employee_id, $officeId) : null;
 
         if ($requireCompletion && ! $report->officeTarget?->assignedEmployees()

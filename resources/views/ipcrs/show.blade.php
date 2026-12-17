@@ -56,7 +56,7 @@
                     </div>
                     <div class="rounded-lg border border-gray-200 p-4">
                         <p class="text-xs font-bold uppercase text-gray-500">Office / Period</p>
-                        <p class="mt-2 text-sm font-semibold text-spms-ink">{{ $ipcr->employee?->office?->name ?? $ipcr->upcr?->campusOpcr()?->office?->name }}</p>
+                        <p class="mt-2 text-sm font-semibold text-spms-ink">{{ $ipcr->responsibleOffice()?->name ?? $ipcr->upcr?->campusOpcr()?->office?->name }}</p>
                         <p class="mt-1 text-xs text-gray-500">{{ $ipcr->upcr?->campusOpcr()?->evaluationCycle?->label ?? $ipcr->officeTarget?->evaluationCycle?->label }}</p>
                     </div>
                 </div>

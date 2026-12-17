@@ -126,6 +126,25 @@ class User extends Authenticatable
         return $this->belongsTo(Office::class);
     }
 
+    public function secondaryOfficeAppointment()
+    {
+        return $this->hasOne(SecondaryOfficeAppointment::class);
+    }
+
+    public function belongsToOffice(int $officeId): bool
+    {
+        return (int) $this->office_id === $officeId
+            || (int) $this->secondaryOfficeAppointment?->office_id === $officeId;
+    }
+
+    public function scopeWithRoleAtOffice(Builder $query, int $officeId, array $roles): Builder
+    {
+        return $query->where(fn ($people) => $people
+            ->where(fn ($primary) => $primary->where('office_id', $officeId)->role($roles))
+            ->orWhereHas('secondaryOfficeAppointment', fn ($appointment) => $appointment->where('office_id', $officeId)
+                ->whereHas('role', fn ($role) => $role->whereIn('name', $roles))));
+    }
+
     public function identities(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(UserIdentity::class);

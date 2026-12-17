@@ -30,6 +30,7 @@ class ReportWorkflowController extends Controller
     public function edit(Request $request, string $type, int $report): View
     {
         $form = $this->report($type, $report);
+        $this->authorizePreparingOffice($request, $form);
         abort_unless($form->isEditableBy($request->user()->id), 403);
 
         $targetContext = app(\App\Services\ReportTargetContext::class)->display($form);
@@ -39,6 +40,7 @@ class ReportWorkflowController extends Controller
     public function update(Request $request, string $type, int $report): RedirectResponse
     {
         $form = $this->report($type, $report);
+        $this->authorizePreparingOffice($request, $form);
         abort_if($form->commitmentPlan, 422, 'Edit commitments through Commitment Planning; approved revisions are preserved.');
         abort_unless($form->isEditableBy($request->user()->id), 403);
         $data = $request->validate([
@@ -66,6 +68,7 @@ class ReportWorkflowController extends Controller
     public function paraphrase(Request $request, string $type, int $report, \App\Services\TargetDocumentAi $ai): RedirectResponse
     {
         $form = $this->report($type, $report);
+        $this->authorizePreparingOffice($request, $form);
         abort_if($form->commitmentPlan, 422, 'Edit commitments through Commitment Planning.');
         abort_unless($form->isEditableBy($request->user()->id), 403);
         $source = app(\App\Services\ReportTargetContext::class)->source($form);
@@ -91,6 +94,7 @@ class ReportWorkflowController extends Controller
     public function submit(Request $request, string $type, int $report): RedirectResponse
     {
         $form = $this->report($type, $report);
+        $this->authorizePreparingOffice($request, $form);
         if ($plan = $form->commitmentPlan) {
             abort_unless(app(PlanningOrganization::class)->canView($request->user(), $plan), 403);
             abort_unless(app(PlanningOrganization::class)->canPrepare($request->user(), $plan), 403);
@@ -167,7 +171,7 @@ class ReportWorkflowController extends Controller
             $form->employee?->notify(new ReportWorkflowNotification('IPCR', $form, 'approved'));
         }
         if ($form instanceof Ipcr && $form->office_target_id && $movReview->canRate($request->user(), $form)) {
-            $campus = $form->employee?->office?->campus;
+            $campus = $form->responsibleOffice()?->campus;
             if ($campus !== null) {
                 User::role('Campus Director')
                     ->whereNotIn('id', array_filter([$request->user()->id, $form->employee_id, $form->prepared_by]))
@@ -181,7 +185,7 @@ class ReportWorkflowController extends Controller
                 ->each->notify(new \App\Notifications\TargetMovReviewNotification($file));
         }
         if ($form instanceof Dpcr || $form instanceof Upcr) {
-            $office = $form->commitmentPlan?->office ?? $form->employee?->office;
+            $office = $form->commitmentPlan?->office ?? Office::find($this->officeId($form));
             if ($office) {
                 User::role('Planning Officer')->whereKeyNot($request->user()->id)->get()
                     ->filter(fn ($planner) => app(PlanningOrganization::class)->hasGrant($planner, $office))
@@ -266,6 +270,10 @@ class ReportWorkflowController extends Controller
         if ($plan = $form->commitmentPlan) {
             abort_unless(app(PlanningOrganization::class)->canView($user, $plan), 403);
             $officeHead = app(\App\Services\TargetMovReview::class)->isResponsibleHead($user, $plan->office, (int) $plan->prepared_by);
+            if ($user->secondaryOfficeAppointment) {
+                $reviewOffice = $officeHead ? $plan->office_id : $plan->office->parent_office_id;
+                abort_unless((int) $user->office_id === (int) $reviewOffice, 403);
+            }
             abort_unless(($officeHead || $plan->reviewer_id === $user->id) && $plan->prepared_by !== $user->id && $plan->employee_id !== $user->id, 403);
             abort_unless($plan->state === 'approved' && ! $plan->targets()->where('needs_reconciliation', true)->exists(), 422, 'Commitments need approval or reconciliation.');
 
@@ -274,21 +282,25 @@ class ReportWorkflowController extends Controller
         abort_unless($user->hasAnyRole(['Administrator', 'HR Head', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']), 403);
         if ($user->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head'])) {
             $office = Office::find($this->officeId($form));
-            $reviewOfficeId = $office && (int) $office->head_id === (int) $form->prepared_by ? $office->parent_office_id : $office?->id;
+            $reviewOfficeId = $this->reviewOfficeId($form, $office);
             abort_unless($user->office_id && (int) $user->office_id === (int) $reviewOfficeId, 403);
+            $headId = Office::find($reviewOfficeId)?->head_id;
+            abort_if($headId && (int) $headId !== $user->id, 403);
         }
     }
 
     private function reviewers(Model $form)
     {
         $office = Office::find($this->officeId($form));
-        $officeId = $office && (int) $office->head_id === (int) $form->prepared_by ? $office->parent_office_id : $office?->id;
+        $officeId = $this->reviewOfficeId($form, $office);
         $reportingOfficeIds = $office ? app(PlanningOrganization::class)->ancestors($office) : [];
         $reportingHeadIds = \App\Models\Office::whereIn('id', $reportingOfficeIds)->whereNotNull('head_id')->pluck('head_id')->all();
         $assignedReviewerId = $form->commitmentPlan?->reviewer_id;
 
         return User::query()->whereNotIn('id', array_filter([$form->prepared_by, $form->employee_id]))->where(function ($query) use ($officeId, $reportingOfficeIds, $reportingHeadIds, $assignedReviewerId): void {
-            $query->where(fn ($q) => $q->whereHas('roles', fn ($r) => $r->whereIn('name', ['Supervisor', 'Division Head', 'Unit Head']))->where('office_id', $officeId));
+            if ($officeId) {
+                $query->where(fn ($q) => $q->withRoleAtOffice($officeId, ['Supervisor', 'Division Head', 'Unit Head']));
+            }
             $query->orWhere(fn ($q) => $q->whereHas('roles', fn ($r) => $r->where('name', 'Campus Director'))
                 ->where(fn ($offices) => $offices->whereIn('office_id', $reportingOfficeIds)->orWhereIn('id', $reportingHeadIds)));
             $query->orWhereHas('roles', fn ($r) => $r->where('name', 'HR Head'));
@@ -300,11 +312,22 @@ class ReportWorkflowController extends Controller
 
     private function officeId(Model $form): ?int
     {
-        return match (true) {
-            $form instanceof Opcr => $form->office_id,
-            $form instanceof Dpcr => $form->employee?->office_id,
-            $form instanceof Upcr => $form->employee?->office_id,
-            $form instanceof Ipcr => $form->employee?->office_id,
-        };
+        return $form instanceof Opcr ? $form->office_id : $form->responsibleOffice()?->id;
+    }
+
+    private function authorizePreparingOffice(Request $request, Model $form): void
+    {
+        $user = $request->user();
+        abort_if($user->secondaryOfficeAppointment && (int) $user->office_id !== (int) $this->officeId($form), 403, 'Switch to the office recorded on this report.');
+    }
+
+    private function reviewOfficeId(Model $form, ?Office $office): ?int
+    {
+        if ($form instanceof Upcr || $form instanceof Dpcr
+            || ($office && (int) $office->head_id === (int) $form->prepared_by)) {
+            return $office?->parent_office_id;
+        }
+
+        return $office?->id;
     }
 }

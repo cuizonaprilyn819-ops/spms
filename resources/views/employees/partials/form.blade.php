@@ -57,6 +57,30 @@
         </div>
     </div>
 
+    <fieldset class="grid gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-2">
+        <legend class="px-2 text-sm font-semibold">Second office appointment (optional)</legend>
+        <div>
+            <x-input-label for="secondary_office_id" value="Second office" />
+            <select id="secondary_office_id" name="secondary_office_id" class="mt-1 w-full rounded-lg border-gray-300">
+                <option value="">No second office</option>
+                @foreach ($offices->where('is_active', true) as $office)
+                    <option value="{{ $office->id }}" @selected((int) old('secondary_office_id', $employee?->secondaryOfficeAppointment?->office_id) === $office->id)>{{ $office->assignment_label }}</option>
+                @endforeach
+            </select>
+            <x-input-error :messages="$errors->get('secondary_office_id')" />
+        </div>
+        <div>
+            <x-input-label for="secondary_role" value="Role in second office" />
+            <select id="secondary_role" name="secondary_role" class="mt-1 w-full rounded-lg border-gray-300">
+                <option value="">Select role</option>
+                @foreach (\App\Models\SecondaryOfficeAppointment::ROLES as $role)
+                    <option value="{{ $role }}" @selected(old('secondary_role', $employee?->secondaryOfficeAppointment?->role?->name) === $role)>{{ $role }}</option>
+                @endforeach
+            </select>
+            <x-input-error :messages="$errors->get('secondary_role')" />
+        </div>
+    </fieldset>
+
     <div>
         <x-input-label for="position_title" :value="__('Position Title')" />
         <x-text-input id="position_title" name="position_title" type="text" maxlength="255" class="mt-1 block w-full"

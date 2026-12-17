@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Office;
 use App\Models\PositionTitle;
+use App\Models\SecondaryOfficeAppointment;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
@@ -52,11 +53,15 @@ class EmployeeController extends Controller
         DB::transaction(function () use ($request) {
             $this->lockRoleAssignments();
             $data = $this->validatedData($request);
+            $appointment = $this->takeSecondaryAppointment($data);
             $data = $this->resolvePosition($data);
             $role = $data['role'];
             unset($data['role']);
             $employee = User::create($data);
             $employee->syncRoles([$role]);
+            if ($appointment) {
+                $employee->secondaryOfficeAppointment()->create($appointment);
+            }
         });
 
         return redirect()
@@ -68,7 +73,7 @@ class EmployeeController extends Controller
     {
         return view('employees.edit', [
             ...$this->formData($employee),
-            'employee' => $employee->load(['office', 'positionTitle', 'roles']),
+            'employee' => $employee->load(['office', 'positionTitle', 'roles', 'secondaryOfficeAppointment.role']),
         ]);
     }
 
@@ -80,11 +85,20 @@ class EmployeeController extends Controller
             $this->lockRoleAssignments();
             $employee = User::whereKey($employee->id)->lockForUpdate()->firstOrFail();
             $data = $this->validatedData($request, $employee);
+            $changesAppointment = array_key_exists('secondary_office_id', $data);
+            $appointment = $this->takeSecondaryAppointment($data);
+            abort_if(! $changesAppointment && isset($data['office_id'])
+                && (int) $employee->secondaryOfficeAppointment?->office_id === (int) $data['office_id'], 422, 'Choose different offices for the two appointments.');
             $data = $this->resolvePosition($data, $employee);
             $role = $data['role'];
             unset($data['role']);
             $employee->update($data);
             $employee->syncRoles([$role]);
+            if ($changesAppointment && $appointment) {
+                $employee->secondaryOfficeAppointment()->updateOrCreate([], $appointment);
+            } elseif ($changesAppointment) {
+                $employee->secondaryOfficeAppointment()->delete();
+            }
         });
 
         return redirect()
@@ -154,6 +168,8 @@ class EmployeeController extends Controller
                 Rule::unique('users', 'email')->ignore($employee),
             ],
             'office_id' => ['nullable', 'integer', Rule::exists('offices', 'id')->whereIn('id', $officeIds)],
+            'secondary_office_id' => ['required_with:secondary_role', 'nullable', 'integer', 'different:office_id', Rule::exists('offices', 'id')->whereIn('id', $officeIds)->where('is_active', true)],
+            'secondary_role' => ['required_with:secondary_office_id', 'nullable', Rule::in(SecondaryOfficeAppointment::ROLES)],
             'position_title' => ['sometimes', 'nullable', 'string', 'max:255'],
             'position_title_id' => [
                 'nullable',
@@ -194,6 +210,21 @@ class EmployeeController extends Controller
         // The same locks protect empty seats and simultaneous create/update requests.
         Role::where('guard_name', 'web')->whereIn('name', self::SINGLETON_ROLES)
             ->orderBy('id')->lockForUpdate()->get();
+    }
+
+    private function takeSecondaryAppointment(array &$data): ?array
+    {
+        $officeId = $data['secondary_office_id'] ?? null;
+        $role = $data['secondary_role'] ?? null;
+        unset($data['secondary_office_id'], $data['secondary_role']);
+        if (! $officeId) {
+            return null;
+        }
+        if (! isset($data['office_id'])) {
+            throw ValidationException::withMessages(['office_id' => 'Choose a primary office before adding a second appointment.']);
+        }
+
+        return ['office_id' => $officeId, 'role_id' => Role::findByName($role, 'web')->id];
     }
 
     private function resolvePosition(array $data, ?User $employee = null): array

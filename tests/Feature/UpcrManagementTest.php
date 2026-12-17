@@ -109,6 +109,51 @@ class UpcrManagementTest extends TestCase
         $this->actingAs($head)->get(route('reports.finished.word', ['upcr', $upcr]))->assertOk();
     }
 
+    public function test_secondary_unit_appointment_saves_and_routes_report_by_its_own_office(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $campus = Office::factory()->activeForCampus()->create(['planning_level' => 'office']);
+        $division = Office::factory()->activeForCampus()->create(['parent_office_id' => $campus->id, 'planning_level' => 'division']);
+        $unit = Office::factory()->activeForCampus()->create(['parent_office_id' => $campus->id, 'planning_level' => 'unit']);
+        $director = User::factory()->create(['office_id' => $campus->id])->assignRole('Campus Director');
+        $person = User::factory()->create(['office_id' => $division->id])->assignRole('Division Head');
+        $admin = User::factory()->create()->assignRole('Administrator');
+        $this->actingAs($admin)->patch(route('employees.update', $person), [
+            'name' => $person->name, 'email' => $person->email, 'office_id' => $division->id,
+            'role' => 'Division Head', 'secondary_office_id' => $unit->id, 'secondary_role' => 'Unit Head',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $unit->update(['head_id' => $person->id]);
+        $opcr = Opcr::factoryLike()->create(['office' => $campus, 'status' => Opcr::STATUS_APPROVED]);
+
+        $this->actingAs($person->fresh())->get(route('upcrs.create'))->assertForbidden();
+        $this->post(route('office-appointment.update'), ['secondary' => '1'])->assertRedirect();
+        $this->get(route('upcrs.create'))->assertOk()->assertSee($unit->name);
+        $this->post(route('upcrs.store'), ['opcr_id' => $opcr->id])->assertSessionHasNoErrors()->assertRedirect();
+        $report = Upcr::sole();
+        $this->assertSame($unit->id, $report->office_id);
+        $this->assertSame($division->id, $person->fresh()->office_id);
+        $this->post(route('office-appointment.update'), ['secondary' => '0'])->assertRedirect();
+        $this->get(route('upcrs.create'))->assertForbidden();
+
+        $report->update(['status' => 'submitted']);
+        $this->actingAs($director)->patch(route('report-workflow.approve', ['upcr', $report]))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertTrue($report->fresh()->isApproved());
+
+        $staff = User::factory()->create(['office_id' => $unit->id])->assignRole('Employee');
+        $this->actingAs($staff)->post(route('ipcrs.store'), ['upcr_id' => $report->id, 'title' => 'Unit staff IPCR'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $ipcr = \App\Models\Ipcr::sole();
+        $this->assertSame($unit->id, $ipcr->office_id);
+        $ipcr->update(['status' => 'submitted']);
+
+        $this->actingAs($person->fresh())->patch(route('report-workflow.approve', ['ipcr', $ipcr]))->assertForbidden();
+        $this->post(route('office-appointment.update'), ['secondary' => '1'])->assertRedirect();
+        $this->patch(route('report-workflow.approve', ['ipcr', $ipcr]), [
+            'quality_rating' => 4, 'efficiency_rating' => 4, 'timeliness_rating' => 4,
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertTrue($ipcr->fresh()->isApproved());
+    }
+
     public function test_upcr_automatically_summarizes_only_the_units_assigned_targets(): void
     {
         $this->seed(RoleSeeder::class);

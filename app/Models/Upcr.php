@@ -15,8 +15,9 @@ class Upcr extends Model
 {
     public const FORM_TITLE = 'Unit Performance Commitment and Review (UPCR)';
 
-    use HasReportWorkflow;
+    use HasReportWorkflow, \App\Models\Concerns\HasReportOffice;
     protected $fillable = [
+        'office_id',
         'dpcr_id',
         'opcr_id',
         'employee_id',
@@ -38,12 +39,12 @@ class Upcr extends Model
             return $query;
         }
         if ($viewer->hasRole('Campus Director') && $viewer->office?->campus !== null) {
-            return $query->whereHas('employee.office', fn ($office) => $office->where('campus', $viewer->office->campus));
+            return $query->forReportOffices(Office::where('campus', $viewer->office->campus)->pluck('id')->all());
         }
         if ($viewer->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR', 'HR Head'])) {
             $officeIds = app(TargetHierarchy::class)->managedOfficeIds($viewer);
 
-            return $query->whereHas('employee', fn ($employee) => $employee->whereIn('office_id', $officeIds));
+            return $query->forReportOffices($officeIds);
         }
 
         return $viewer->hasRole('HRM Office II') ? $query : $query->where('employee_id', $viewer->id);
