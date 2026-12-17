@@ -61,6 +61,10 @@ class MovQuestionnaireWorkflowTest extends TestCase
         config(['spms.ai.enabled' => false]);
         $cycle = \App\Models\EvaluationCycle::create(['year' => 2026, 'semester' => \App\Models\EvaluationCycle::SECOND_SEMESTER, 'status' => 'open']);
         $target->update(['evaluation_cycle_id' => $cycle->id]);
+        $otherTarget = $target->replicate()->fill(['title' => 'Prepare campus newsletter', 'success_indicator' => 'One campus newsletter published']);
+        $otherTarget->save();
+        $otherTarget->offices()->attach($user->office_id, ['allocated_target_value' => 1]);
+        $otherTarget->assignedEmployees()->attach($user, ['accepted_at' => now(), 'allocated_target_value' => 1, 'assigned_by' => $user->id]);
         $document = \App\Models\TargetDocument::create(['created_by' => $user->id, 'evaluation_cycle_id' => $cycle->id,
             'original_name' => 'Planning.pdf', 'path' => 'planning.pdf', 'mime_type' => 'application/pdf']);
         $document->drafts()->create(['office_target_id' => $target->id, 'proposal' => ['goal_hierarchy' => [
@@ -74,10 +78,21 @@ class MovQuestionnaireWorkflowTest extends TestCase
 
         $report = Ipcr::sole();
         $this->assertSame(Ipcr::STATUS_DRAFT, $report->status);
-        $this->get(route('reports.show', 'ipcr'))->assertOk()->assertViewHas('forms', fn ($forms) =>
-            str_contains($forms[0]['rows'][0][0], 'Publish campus updates')
-            && str_contains($forms[0]['rows'][0][0], 'I will submit two campus updates.') && $forms[0]['rows'][0][2] === '');
+        $draft = $this->get(route('reports.show', 'ipcr'))->assertOk()->viewData('forms')[0];
+        $this->assertCount(2, $draft['rows']);
+        $this->assertStringContainsString('Publish campus updates', implode(' ', array_column($draft['rows'], 0)));
+        $this->assertStringContainsString('I will submit two campus updates.', implode(' ', array_column($draft['rows'], 0)));
+        $this->assertSame(['', ''], array_column($draft['rows'], 2));
         $this->patch(route('report-workflow.submit', ['ipcr', $report]))->assertSessionHasErrors('mov');
+
+        $this->post(route('target-movs.store', $target), ['accomplishment' => 'Published two campus updates.', 'completed_value' => 2,
+            'files' => [$this->movImage('completed-updates.png')]])->assertSessionHasNoErrors();
+        $this->patch(route('target-movs.complete', $target))->assertRedirect();
+        $generated = $this->get(route('reports.show', 'ipcr'))->assertOk()->viewData('forms')[0];
+        $this->assertCount(1, $generated['rows']);
+        $this->assertStringContainsString('I will submit two campus updates.', $generated['rows'][0][0]);
+        $this->assertSame('Published two campus updates.', $generated['rows'][0][2]);
+        $this->assertSame(['completed-updates.png'], array_column($generated['mov_appendix'], 'name'));
     }
 
     public function test_report_action_is_outside_mov_and_questions_open_through_browser_api(): void

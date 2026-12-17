@@ -176,7 +176,23 @@ class PcrTargetMatrix
             $query->where('evaluation_cycle_id', $period)->whereHas('offices', $inScope);
         }
 
-        return $query->orderBy('id')->get();
+        $assigned = $query->orderBy('id')->get();
+        if (! $report instanceof Ipcr) {
+            return $assigned;
+        }
+
+        $context = json_decode($report->getRawOriginal('target_context') ?? 'null', true) ?? [];
+        if ($report->isApproved() && ! isset($context['submitted_mov_id'])) {
+            return $assigned;
+        }
+
+        $completed = $assigned->filter(fn ($target) => $target->assignedEmployees
+            ->firstWhere('id', $report->employee_id)?->pivot->completed_at !== null);
+        if ($completed->isEmpty()) {
+            return $assigned;
+        }
+
+        return $report->office_target_id ? $assigned->where('id', $report->office_target_id) : $completed;
     }
 
     private function line(string $type, string $title, array $hierarchy, array $row, Collection $files, array &$appendix, mixed $weight): array
