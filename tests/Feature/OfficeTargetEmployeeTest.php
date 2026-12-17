@@ -79,11 +79,19 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->actingAs($otherHead)->patch($ratingUrl, $rating)->assertForbidden();
         $this->actingAs($employee)->patch(route('target-movs.complete', $target))->assertRedirect();
         $this->assertFalse($planner->notifications()->where('type', \App\Notifications\TargetMovReviewNotification::class)->exists());
+        $report->update(['status' => 'draft']);
+        $this->get(route('office-targets.show', $target))->assertOk()->assertSee('Open my IPCR');
+        $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('Target marked complete by '.$employee->name.'. Waiting for IPCR submission.')
+            ->assertDontSee('Waiting for the employee to mark the target complete.');
+        $office->head_id = null;
+        $this->assertFalse(app(\App\Services\TargetMovReview::class)->isResponsibleHead($head, $office, $head->id));
+        $office->head_id = $head->id;
 
         $ratingLink = route('ipcrs.show', $report).'#ipcr-rating';
-        $report->update(['status' => 'draft']);
         $this->actingAs($employee)->patch(route('report-workflow.submit', ['ipcr', $report]))
             ->assertSessionHasNoErrors()->assertRedirect();
+        $this->get(route('office-targets.show', $target))->assertOk()->assertSee('View submitted IPCR');
         $approvedNotices = fn (User $user) => $user->notifications()->get()->filter(
             fn ($notice) => ($notice->data['title'] ?? null) === 'IPCR report approved',
         );

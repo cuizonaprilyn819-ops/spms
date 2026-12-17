@@ -14,6 +14,14 @@
     $isDirector = $user->hasAnyRole(['Campus Director', 'Planning Officer']) && (int) $target->created_by === (int) $user->id;
 @endphp
 @if($canSubmit || $canReview || $isDirector)
+@php
+    $submissions = app(\App\Services\TargetMovSubmissions::class)->forTarget($target, $user, $isDirector, $canReview, $reviewOffices);
+    $submitterIds = $submissions->getCollection()->pluck('file.user_id')->push($user->id)->unique();
+    $reports = $requiresMovReview ? \App\Models\Ipcr::where('office_target_id', $target->id)
+        ->whereIn('employee_id', $submitterIds)->get()->keyBy('employee_id') : collect();
+    $assignments = $requiresMovReview ? $target->assignedEmployees()->whereKey($submitterIds)->get()->keyBy('id') : collect();
+    $ownReport = $reports->get($user->id);
+@endphp
 <section id="target-movs" class="mt-6 rounded-lg border border-gray-200 bg-white p-6 shadow-sm" data-action-plain>
     <h2 class="text-lg font-bold text-spms-ink">Means of Verification (MOV)</h2>
     @if(session('mov_status'))<p role="status" class="mt-3 text-sm text-green-700">{{ session('mov_status') }}</p>@endif
@@ -22,13 +30,19 @@
         <p class="mt-3 text-sm text-green-800">{{ \App\Services\TargetMovReview::UPLOAD_LOCKED }}</p>
     @elseif($canSubmit)
     @php
-        $assignment = $target->assignedEmployees()->whereKey($user->id)->first();
+        $assignment = $assignments->get($user->id) ?? $target->assignedEmployees()->whereKey($user->id)->first();
         $returned = $requiresMovReview && $assignment->pivot->accepted_at
             && $movReview->latest($target->id, $user->id, $user->office_id)?->planningReview?->action === \App\Services\TargetMovReview::RETURNED;
     @endphp
     @unless($assignment->pivot->accepted_at)<form method="POST" action="{{ route('office-targets.accept', $target) }}" class="mt-3">@csrf @method('PATCH')<button class="rounded-lg border px-4 py-2">Accept assignment</button></form>@endunless
     @if($assignment->pivot->completed_at)
-        <p class="mt-3 text-sm text-green-700">{{ $requiresMovReview ? 'Target marked complete. Submit your IPCR for office-head approval.' : 'You marked this target complete. The evaluator will rate your work afterward.' }}</p>
+        @if($requiresMovReview)
+            @php($ownSubmitted = $ownReport && in_array($ownReport->status, [$ownReport::STATUS_SUBMITTED, $ownReport::STATUS_RESUBMITTED], true))
+            <p class="mt-3 text-sm text-green-700">{{ $ownSubmitted ? 'Target marked complete. Your IPCR is awaiting reviewer approval.' : 'Target marked complete. Submit your IPCR for approval.' }}</p>
+            <a href="{{ $ownReport ? route('ipcrs.show', $ownReport) : route('ipcrs.create', ['office_target_id' => $target->id]) }}" class="spms-button spms-button-secondary mt-2">{{ $ownSubmitted ? 'View submitted IPCR' : ($ownReport ? 'Open my IPCR' : 'Prepare my IPCR') }}</a>
+        @else
+            <p class="mt-3 text-sm text-green-700">You marked this target complete. The evaluator will rate your work afterward.</p>
+        @endif
     @elseif(\App\Models\TargetMov::where('office_target_id', $target->id)->where('user_id', $user->id)->exists())
         <form method="POST" action="{{ route('target-movs.complete', $target) }}" class="mt-4">
             @csrf @method('PATCH')
@@ -64,14 +78,8 @@
     @endif
     @endif
     @endif
-    @php
-        $submissions = app(\App\Services\TargetMovSubmissions::class)->forTarget($target, $user, $isDirector, $canReview, $reviewOffices);
-        $headSubmissions = $requiresMovReview ? $submissions->getCollection()->filter(fn ($item) => $movReview->isResponsibleHead($user, $target->offices->find($item['file']->office_id), (int) $item['file']->user_id)) : collect();
-        $reports = !$requiresMovReview || $submissions->isEmpty() ? collect() : \App\Models\Ipcr::where('office_target_id', $target->id)
-            ->whereIn('employee_id', $submissions->getCollection()->pluck('file.user_id'))->get()->keyBy('employee_id');
-    @endphp
     <div class="mt-5 space-y-4">
-        @forelse($submissions as $index => $submission)
+        @forelse($submissions as $submission)
             @php($mov = $submission['file'])
             @php($reviewOffice = $target->offices->find($mov->office_id))
             @php($report = $reports->get($mov->user_id))
@@ -88,11 +96,17 @@
                 @endforeach
                 @if($report?->isApproved() && $report->approved_by && $report->approved_at)
                     <x-target-mov-planning-review :file="$submission['review']" :report="$report" :can-decide="$reviewOffice && $movReview->canDecide($user, $mov, $reviewOffice)" />
-                @elseif($headSubmissions->has($index))
-                    @if($report && in_array($report->status, [$report::STATUS_SUBMITTED, $report::STATUS_RESUBMITTED], true) && $movReview->canRate($user, $report) && $movReview->hasSubmittedEvidence($report, requireCompletion: true))
+                @elseif($requiresMovReview && $movReview->isResponsibleHead($user, $reviewOffice, (int) $mov->user_id))
+                    @php($completed = $assignments->get($mov->user_id)?->pivot->completed_at)
+                    @php($submitted = $report && in_array($report->status, [$report::STATUS_SUBMITTED, $report::STATUS_RESUBMITTED], true))
+                    @if($completed && $submitted && $movReview->canRate($user, $report) && $movReview->hasSubmittedEvidence($report, requireCompletion: true))
                         <a href="{{ route('ipcrs.show', $report) }}#ipcr-rating" class="mt-3 inline-flex min-h-11 items-center rounded-lg bg-spms-navy px-4 py-2 font-semibold text-white">Rate it</a>
-                    @else
-                        <p class="mt-3 text-sm text-amber-800">Waiting for the employee to mark the target complete and submit the IPCR.</p>
+                    @elseif(!$completed)
+                        <p class="mt-3 text-sm text-amber-800">Waiting for the employee to mark the target complete.</p>
+                    @elseif(!$submitted)
+                        <p class="mt-3 text-sm text-amber-800">Target marked complete by {{ $mov->employee->name }}. Waiting for IPCR submission.</p>
+                    @elseif($movReview->canRate($user, $report))
+                        <p class="mt-3 text-sm text-amber-800">IPCR submitted. Rating requires the supporting MOV files to be available.</p>
                     @endif
                 @endif
                 @if(!$report?->isApproved() && $submission['review']->planningReview?->action === \App\Services\TargetMovReview::RETURNED)
