@@ -2,41 +2,26 @@
 
 namespace App\Services;
 
-use App\Models\{Ipcr, TargetDocumentDraft, TargetMov, User};
-use Illuminate\Support\Collection;
+use App\Models\{Ipcr, User};
 
 class IpcrPdfFormat
 {
-    public function data(Ipcr $report, Collection $targets, array $rows): array
+    public function data(Ipcr $report, array $matrix): array
     {
         $employee = $report->employee;
-        $office = $employee?->office;
+        $office = $report->responsibleOffice();
         $reviewer = $office?->planningReviewer ?? User::role('Planning Officer')->first();
         $approver = $report->approvedBy ?? $office?->parentOffice?->head;
         $sections = ['Strategic Objectives' => [], 'Core Functions' => [], 'Support Functions' => [], 'Unclassified Targets' => []];
         $weights = [];
-        $evidence = collect();
-        if ($report->office_target_id) {
-            $draft = TargetDocumentDraft::where('office_target_id', $report->office_target_id)->first();
-            $label = $draft?->proposal['weight_budget']['label'] ?? '';
-            $sections[$this->section($label)][] = $rows[0];
-            $weights[$this->section($label)][] = $report->officeTarget?->weight;
-            $evidence = TargetMov::where('office_target_id', $report->office_target_id)
-                ->where('user_id', $report->employee_id)->orderBy('id')->get()
-                ->map(fn ($mov) => ['name' => $mov->original_name, 'description' => $mov->accomplishment]);
-        } else {
-            foreach ($targets->values() as $index => $target) {
-                $label = $target->scope_metadata['category'] ?? $target->scope_metadata['weight_budget']['label'] ?? '';
-                $section = $this->section($label);
-                $sections[$section][] = $rows[$index];
-                $weights[$section][] = $target->weight;
-                $evidence = $evidence->concat($target->movs()->where('uploaded_by', $report->employee_id)->orderBy('id')->get()
-                    ->map(fn ($mov) => ['name' => $mov->original_name, 'description' => $mov->description]));
-                if ($target->commitment_plan_id) {
-                    $evidence = $evidence->concat($target->outputs()->where('submitted_by', $report->employee_id)->get()
-                        ->map(fn ($output) => ['name' => $output->evidence['name'] ?? 'Evidence', 'description' => $output->details]));
-                }
+        foreach ($matrix['lines'] as $line) {
+            $section = $this->section($line['category']);
+            $row = $line['row'];
+            if ($section === 'Unclassified Targets' && $line['category'] !== '') {
+                $row[0] = $line['category']."\n".$row[0];
             }
+            $sections[$section][] = $row;
+            $weights[$section][] = $line['weight'];
         }
         return [
             'employee' => $employee?->name ?? '',
@@ -53,7 +38,7 @@ class IpcrPdfFormat
             'weights' => collect($weights)->map(fn ($items) => in_array(null, $items, true) ? null : array_sum($items))->all(),
             'average' => $report->average_rating === null ? '' : number_format((float) $report->average_rating, 2),
             'comments' => $report->rating_remarks ?? '',
-            'evidence' => $evidence->values()->all(),
+            'evidence' => $matrix['appendix'],
         ];
     }
 

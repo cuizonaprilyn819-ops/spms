@@ -63,6 +63,14 @@
                 </tr>
             @endforelse
         </table>
+        @if ($form['mov_appendix'])
+            <table>
+                <tr><th colspan="3">MEANS OF VERIFICATION (MOV)</th></tr>
+                @foreach ($form['mov_appendix'] as $evidence)
+                    <tr><td>{{ $evidence['reference'] }}</td><td><a href="{{ $evidence['url'] }}">{{ $evidence['name'] }}</a></td><td>{{ $evidence['description'] }}</td></tr>
+                @endforeach
+            </table>
+        @endif
     @endforeach
 </body>
 </html>

@@ -39,10 +39,9 @@ class IpcrWordLayout
             $body .= $this->closingTargetTable($school, array_slice($core, 1), array_pad($other, 2, []));
             $body .= $this->signatures($school);
             $body .= $this->paragraph('Legend     1- Quality                2 – Efficiency          3 – Timeliness          4 - Average', italic: true, left: 36);
-            $body .= $this->paragraph('', 1, newPage: true);
             $body .= $this->paragraph('MEANS OF VERIFICATION (MOV)', 11, true, after: 10, newPage: true);
-            foreach ($school['evidence'] as $i => $file) {
-                $body .= $this->paragraph(($i + 1).'. '.$file['name'], bold: true)
+            foreach ($school['evidence'] as $file) {
+                $body .= $this->paragraph($file['reference'].'. '.$file['name'], bold: true)
                     .$this->paragraph($file['description'] ?? '', after: 6);
             }
         }

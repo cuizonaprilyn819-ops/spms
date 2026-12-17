@@ -49,7 +49,7 @@
                         @forelse ($form['rows'] as $row)
                             <tr>
                                 @foreach ($row as $cell)
-                                    <td class="border border-gray-300 px-3 py-3 align-top text-gray-700">{{ $cell }}</td>
+                                    <td class="whitespace-pre-line border border-gray-300 px-3 py-3 align-top text-gray-700">{{ $cell }}</td>
                                 @endforeach
                             </tr>
                         @empty
@@ -60,6 +60,7 @@
                     </tbody>
                 </table>
             </div>
+            @include('reports.exports.mov-appendix')
         </section>
     @empty
         <div class="rounded-lg border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-500 shadow-sm">

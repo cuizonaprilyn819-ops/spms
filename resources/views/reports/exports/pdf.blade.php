@@ -98,7 +98,7 @@
                 @forelse ($form['rows'] as $row)
                     <tr>
                         @foreach ($row as $cell)
-                            <td>{{ $cell }}</td>
+                            <td style="white-space: pre-line">{{ $cell }}</td>
                         @endforeach
                     </tr>
                 @empty
@@ -108,6 +108,7 @@
                 @endforelse
             </tbody>
         </table>
+        @include('reports.exports.mov-appendix')
     @endforeach
 </body>
 </html>

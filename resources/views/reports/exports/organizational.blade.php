@@ -117,7 +117,11 @@
         <div class="page">
             <h2 class="support">Supporting Documents</h2>
             @if ($school['evidence'])
-                <ol>@foreach ($school['evidence'] as $file)<li>{{ $file }}</li>@endforeach</ol>
+                @foreach ($school['evidence'] as $file)
+                    <p><strong>{{ $file['reference'] }}</strong> <a href="{{ $file['url'] }}">{{ $file['name'] }}</a>
+                        @if (filled($file['description']))<br>{{ $file['description'] }}@endif
+                    </p>
+                @endforeach
             @endif
         </div>
     </section>

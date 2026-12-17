@@ -6,7 +6,6 @@ use App\Models\Dpcr;
 use App\Models\Ipcr;
 use App\Models\Opcr;
 use App\Models\ReportGeneration;
-use App\Models\TargetMov;
 use App\Models\Upcr;
 use App\Services\CommitmentPlanning;
 use App\Services\PlanningOrganization;
@@ -259,8 +258,10 @@ class ReportController extends Controller
     {
         return match ($type) {
             'opcr' => Opcr::with(['evaluationCycle', 'office', 'preparedBy', 'approvedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
+                ->where(fn ($reports) => $this->scopeUpperLevelRecords($reports, 'opcr'))
                 ->latest(),
             'dpcr' => Dpcr::with(['opcr.evaluationCycle', 'opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
+                ->where(fn ($reports) => $this->scopeUpperLevelRecords($reports, 'dpcr'))
                 ->latest(),
             'upcr' => Upcr::with(['dpcr.opcr.evaluationCycle', 'dpcr.opcr.office', 'opcr.evaluationCycle', 'opcr.office', 'employee.office', 'preparedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
                 ->where(fn ($upcrs) => $this->scopeUpcrRecords($upcrs))
@@ -278,8 +279,30 @@ class ReportController extends Controller
         return $model::query()
             ->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))))
             ->where('status', $model::STATUS_APPROVED)
+            ->when(in_array($type, ['opcr', 'dpcr'], true), fn ($query) => $query->where(fn ($reports) => $this->scopeUpperLevelRecords($reports, $type)))
             ->when($type === 'ipcr', fn ($query) => $query->where(fn ($ipcrs) => $this->scopeIpcrRecords($ipcrs)))
             ->when($type === 'upcr', fn ($query) => $query->where(fn ($upcrs) => $this->scopeUpcrRecords($upcrs)));
+    }
+
+    private function scopeUpperLevelRecords(Builder $query, string $type): void
+    {
+        $viewer = request()->user();
+        if ($viewer->hasAnyRole(['Administrator', 'HR', 'HR Head', 'HRM Office II'])) {
+            return;
+        }
+        $officeIds = $viewer->hasRole('Planning Officer')
+            ? app(PlanningOrganization::class)->accessibleOfficeIds($viewer)
+            : app(\App\Services\TargetHierarchy::class)->managedOfficeIds($viewer);
+
+        $query->whereHas('commitmentPlan', fn ($plans) => $plans->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds($viewer)))
+            ->orWhere(function ($legacy) use ($type, $officeIds) {
+                $legacy->whereDoesntHave('commitmentPlan');
+                if ($type === 'opcr') {
+                    $legacy->whereIn('office_id', $officeIds);
+                } else {
+                    $legacy->forReportOffices($officeIds);
+                }
+            });
     }
 
     private function scopeIpcrRecords(Builder $query): void
@@ -411,18 +434,22 @@ class ReportController extends Controller
      */
     private function form(string $type, object $record, bool $schoolPdf = false): array
     {
-        $targetLines = $record->commitmentPlan ? $record->commitmentPlan->targets()->get() : $record->performanceTargets;
-        $rows = $targetLines->map(fn ($target): array => $this->formRow($type, $record, $target))->values()->all();
-        if ($type === 'ipcr' && $record->office_target_id) {
-            $details = TargetMov::where('office_target_id', $record->office_target_id)->where('user_id', $record->employee_id)
-                ->with('analysis')->orderBy('created_at')->get()->map(fn ($mov) => $mov->analysis?->isReady() && $mov->analysis->statement ? $mov->analysis->statement : $mov->accomplishment)->unique()->implode("\n\n");
-            $rating = fn ($value) => $value === null ? '' : number_format((float) $value, 2);
-            $rows = [[$record->success_indicators, '', $details, $rating($record->quality_rating), $rating($record->efficiency_rating), $rating($record->timeliness_rating), $rating($record->average_rating), $record->rating_remarks ?? '']];
-        }
+        $targetLines = ($record->commitmentPlan ? $record->commitmentPlan->targets()->get() : $record->performanceTargets)
+            ->loadMissing(['movs.analysis', 'accomplishments', 'evaluations']);
+        $summaries = $targetLines->whereNotNull('commitment_plan_id')
+            ->mapWithKeys(fn ($target) => [$target->id => app(CommitmentPlanning::class)->summary($target)]);
+        $rows = $targetLines->map(fn ($target): array => $this->formRow($type, $record, $target, $summaries->get($target->id)))->values()->all();
+        $matrix = app(\App\Services\PcrTargetMatrix::class)->data($type, $record, $targetLines, $rows, $summaries);
+        $rows = $matrix['lines']->map(function ($line) use ($type) {
+            $row = $line['row'];
+            $row[0] = implode("\n", array_filter([$line['category'], $type === 'ipcr' ? '' : $line['goal'], $row[0]]));
 
-        $schoolFormat = $schoolPdf && $type === 'ipcr' ? app(\App\Services\IpcrPdfFormat::class)->data($record, $targetLines, $rows) : [];
+            return $row;
+        })->all();
+
+        $schoolFormat = $schoolPdf && $type === 'ipcr' ? app(\App\Services\IpcrPdfFormat::class)->data($record, $matrix) : [];
         if ($schoolPdf && in_array($type, ['upcr', 'dpcr'], true)) {
-            $schoolFormat = app(\App\Services\OrganizationalSchoolFormat::class)->data($record, $targetLines, $rows);
+            $schoolFormat = app(\App\Services\OrganizationalSchoolFormat::class)->data($record, $targetLines, $matrix);
         }
 
         return [
@@ -441,6 +468,7 @@ class ReportController extends Controller
             'approved_position' => $this->approvedPosition($type),
             'rating_scale' => ['5 - Outstanding', '4 - Very Satisfactory', '3 - Satisfactory', '2 - Unsatisfactory', '1 - Poor'],
             'rows' => $rows,
+            'mov_appendix' => $matrix['appendix'],
         ];
     }
 
@@ -460,7 +488,7 @@ class ReportController extends Controller
     /**
      * @return array<int, string>
      */
-    private function formRow(string $type, object $record, object $target): array
+    private function formRow(string $type, object $record, object $target, ?array $summary): array
     {
         $latestAccomplishment = $target->accomplishments->sortByDesc('created_at')->first();
         $latestEvaluation = $target->evaluations->sortByDesc('created_at')->first();
@@ -470,13 +498,17 @@ class ReportController extends Controller
         $average = $latestEvaluation ? number_format((float) $latestEvaluation->rating, 2) : '';
         $computed = $latestEvaluation ? number_format((float) $latestEvaluation->computed_rating, 2) : '';
         $remarks = trim(($latestEvaluation?->remarks ?? '').' '.($latestEvaluation?->adjectival_rating ? '['.$latestEvaluation->adjectival_rating.']' : ''));
-        $evidenceStatements = $target->movs()->with('analysis')->get()->map(fn ($mov) => $mov->analysis?->isReady() ? $mov->analysis->statement : null)->filter()->unique()->implode("\n\n");
-        $planningAccomplishment = null;
-        if ($target->commitment_plan_id) {
-            $summary = app(CommitmentPlanning::class)->summary($target);
-            $planningStatements = $summary['outputs']->each(fn ($output) => $output->loadMissing('analysis'))->map(fn ($output) => $output->analysis?->isReady() ? $output->analysis->statement : null)->filter()->unique()->implode("\n\n");
-            $planningAccomplishment = 'Committed: '.$target->quantity.' '.$target->unit.'; Reported: '.($summary['reported'] ?? 'Unavailable').'; Validated: '.($summary['validated'] ?? 'Unavailable').'; Unallocated: '.($summary['unallocated'] ?? 'Not applicable');
-            if ($planningStatements !== '') $planningAccomplishment .= "\n\n".$planningStatements;
+        $evidenceStatements = $target->movs->map(fn ($mov) => $mov->analysis?->isReady() ? $mov->analysis->statement : null)->filter()->unique()->implode("\n\n");
+        $accomplishment = $latestAccomplishment ? 'Reported completion: '.$latestAccomplishment->completion_percentage.'%' : 'No accomplishment recorded (0%)';
+        $details = $evidenceStatements ?: ($latestAccomplishment?->details ?? '');
+        if (filled($details)) {
+            $accomplishment .= "\n".$details;
+        }
+        if ($summary !== null) {
+            $outputs = $target->contributes_only ? $summary['outputs']->where('performance_target_id', $target->id) : $summary['outputs'];
+            $planningStatements = $outputs->each(fn ($output) => $output->loadMissing('analysis'))->map(fn ($output) => $output->analysis?->isReady() ? $output->analysis->statement : null)->filter()->unique()->implode("\n\n");
+            $accomplishment = 'Committed: '.$target->quantity.' '.$target->unit.'; Reported: '.($summary['reported'] ?? 'Unavailable').'; Validated: '.($summary['validated'] ?? 'Unavailable').'; Unallocated: '.($summary['unallocated'] ?? 'Not applicable');
+            if ($planningStatements !== '') $accomplishment .= "\n\n".$planningStatements;
             $remarks = trim($remarks.' Root OPCR target #'.$target->root_target_id.'; source #'.$target->parent_target_id.'; revision '.$target->plan_revision.($target->needs_reconciliation ? '; reconciliation required' : ''));
         }
 
@@ -484,7 +516,7 @@ class ReportController extends Controller
             return [
                 (string) $target->success_indicator,
                 '',
-                (string) ($planningAccomplishment ?? ($evidenceStatements ?: ($latestAccomplishment?->details ?? ''))),
+                $accomplishment,
                 $quality,
                 $efficiency,
                 $timeliness,
@@ -498,7 +530,7 @@ class ReportController extends Controller
             (string) $target->success_indicator,
             '',
             $this->employeeLabel($type, $record),
-            (string) ($planningAccomplishment ?? ($evidenceStatements ?: ($latestAccomplishment?->details ?? ''))),
+            $accomplishment,
             $quality,
             $efficiency,
             $timeliness,
@@ -516,7 +548,7 @@ class ReportController extends Controller
             (string) $target->success_indicator,
             '',
             $this->employeeLabel($type, $record),
-            (string) ($planningAccomplishment ?? ($evidenceStatements ?: ($latestAccomplishment?->details ?? ''))),
+            $accomplishment,
             $quality,
             $efficiency,
             $timeliness,

@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Dpcr, Ipcr, Office, OfficeTarget, PerformanceTarget, ReportGeneration, TargetDocument, Upcr, User};
+use App\Models\{Dpcr, Ipcr, Office, OfficeTarget, Opcr, PerformanceTarget, ReportGeneration, TargetDocument, TargetMov, Upcr, User};
 use App\Services\WordReport;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -161,6 +161,64 @@ class WordReportExportTest extends TestCase
         $this->get(route('reports.finished.word', ['upcr', $report->id]))->assertOk();
         $this->get(route('reports.finished.pdf', ['upcr', $report->id]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->get(route('reports.finished.word', ['upcr', $outside->id]))->assertNotFound();
+    }
+
+    public function test_final_pcrs_roll_up_assigned_targets_with_scoped_mov_references(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $admin = User::factory()->create()->assignRole('Administrator');
+        $campus = Office::factory()->activeForCampus()->create();
+        $division = Office::factory()->activeForCampus()->create(['parent_office_id' => $campus->id]);
+        $unit = Office::factory()->activeForCampus()->create(['parent_office_id' => $division->id]);
+        $outside = Office::factory()->activeForCampus()->create();
+        $staff = User::factory()->create(['office_id' => $unit->id]);
+        $opcr = Opcr::factoryLike()->create(['office' => $campus, 'status' => 'approved']);
+        $dpcr = Dpcr::factoryLike()->create(['opcr' => $opcr, 'employee' => User::factory()->create(['office_id' => $division->id]), 'status' => 'approved']);
+        $upcr = Upcr::factoryLike()->create(['dpcr' => $dpcr, 'employee' => User::factory()->create(['office_id' => $unit->id]), 'status' => 'approved']);
+        $ipcr = Ipcr::factoryLike()->create(['upcr' => $upcr, 'employee' => $staff, 'status' => 'approved']);
+
+        $targets = collect(range(1, 14))->map(function ($index) use ($opcr, $admin, $unit, $staff) {
+            $target = OfficeTarget::create([
+                'evaluation_cycle_id' => $opcr->evaluation_cycle_id,
+                'strategic_goal' => 'Core Functions',
+                'strategic_objective' => 'Improve campus service reliability',
+                'title' => sprintf('Maintenance target %02d', $index),
+                'success_indicator' => 'Service checks completed',
+                'target_value' => 4, 'unit_of_measure' => 'checks', 'weight' => 5,
+                'deadline' => $opcr->evaluationCycle->periodEnd(), 'created_by' => $admin->id,
+            ]);
+            $target->offices()->attach($unit->id, ['allocated_target_value' => 4]);
+            $target->assignedEmployees()->attach($staff->id, ['assigned_by' => $admin->id, 'allocated_target_value' => 4, 'completed_value' => $index === 1 ? 2 : null]);
+
+            return $target;
+        });
+        $target = $targets->first();
+        $target->offices()->attach($outside->id, ['allocated_target_value' => 4]);
+        foreach ([$unit->id => 'maintenance-checklist.png', $outside->id => 'private-other-office.png'] as $officeId => $name) {
+            TargetMov::create([
+                'office_target_id' => $target->id, 'office_id' => $officeId, 'user_id' => $staff->id,
+                'path' => 'mov/'.$name, 'original_name' => $name, 'accomplishment' => 'Two checks verified.',
+            ]);
+        }
+        $this->actingAs($admin);
+        foreach (compact('opcr', 'dpcr', 'upcr', 'ipcr') as $type => $report) {
+            $word = $this->get(route('reports.finished.word', [$type, $report]))->assertOk();
+            $xml = $this->documentXml($word->getContent());
+            $dom = new \DOMDocument;
+            $dom->loadXML($xml);
+            $content = $dom->textContent;
+            foreach (['Improve campus service reliability', 'Maintenance target 14', 'Reported: 2 checks of 4 checks',
+                'Reported: 0 checks of 4 checks', 'MOV-01', 'maintenance-checklist.png'] as $expected) {
+                $this->assertStringContainsString($expected, $content, $type);
+            }
+            $this->assertStringNotContainsString('private-other-office.png', $content, $type);
+            $this->assertSame(1, substr_count($content, 'maintenance-checklist.png'), $type);
+            $this->get(route('reports.finished.pdf', [$type, $report]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        }
+
+        $outsideHead = User::factory()->create(['office_id' => $outside->id])->assignRole('Unit Head');
+        $this->actingAs($outsideHead)->get(route('reports.finished.word', ['opcr', $opcr]))->assertNotFound();
+        $this->get(route('reports.finished.word', ['dpcr', $dpcr]))->assertNotFound();
     }
 
     public function test_dpcr_word_and_pdf_use_the_school_form(): void

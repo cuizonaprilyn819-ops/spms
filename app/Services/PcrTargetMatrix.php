@@ -1,0 +1,184 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Ipcr;
+use App\Models\Office;
+use App\Models\OfficeTarget;
+use App\Models\Opcr;
+use App\Models\TargetDocumentDraft;
+use App\Models\TargetMov;
+use App\Support\OfficeTargetProgress;
+use Illuminate\Support\Collection;
+
+class PcrTargetMatrix
+{
+    public function data(string $type, object $report, Collection $targets, array $rows, Collection $summaries): array
+    {
+        $legacy = $this->legacyTargets($report);
+        $sources = TargetDocumentDraft::whereIn('performance_target_id', $targets->map(fn ($target) => $target->root_target_id ?? $target->id))
+            ->orWhereIn('office_target_id', $legacy->modelKeys())
+            ->orderByDesc('id')->get();
+        $planningSources = $sources->whereNotNull('performance_target_id')->groupBy('performance_target_id')->map->first();
+        $officeSources = $sources->whereNotNull('office_target_id')->groupBy('office_target_id')->map->first();
+        $files = TargetMov::whereIn('office_target_id', $legacy->modelKeys())
+            ->whereIn('office_id', $legacy->flatMap(fn ($target) => $target->offices->modelKeys())->unique()->all())
+            ->when($report instanceof Ipcr, fn ($query) => $query->where('user_id', $report->employee_id))
+            ->with('analysis')->orderBy('id')->get()->groupBy('office_target_id');
+        $appendix = [];
+        $lines = collect();
+
+        foreach ($targets->values() as $index => $target) {
+            $source = $planningSources->get($target->root_target_id ?? $target->id)?->proposal ?? [];
+            $hierarchy = $source['goal_hierarchy'] ?? $target->scope_metadata['goal_hierarchy'] ?? [];
+            $hierarchy['category'] ??= $target->scope_metadata['category'] ?? $target->scope_metadata['weight_budget']['label'] ?? null;
+            $documents = $target->movs->map(fn ($file) => [
+                'key' => 'mov-'.$file->id, 'name' => $file->original_name, 'description' => $file->description,
+                'url' => route('movs.download', $file),
+            ]);
+            if ($summaries->has($target->id)) {
+                $outputs = $target->contributes_only
+                    ? $summaries[$target->id]['outputs']->where('performance_target_id', $target->id)
+                    : $summaries[$target->id]['outputs'];
+                $documents = $documents->concat($outputs->filter(fn ($output) => filled($output->evidence['name'] ?? null))
+                    ->map(fn ($output) => [
+                        'key' => 'output-'.$output->id, 'name' => $output->evidence['name'], 'description' => $output->details,
+                        'url' => route('planning.output-download', $output),
+                    ]));
+            }
+            $row = $rows[$index];
+            if ($type !== 'ipcr') {
+                $row[0] = $hierarchy['objective'] ?? $row[0];
+                if (in_array($type, ['dpcr', 'opcr'], true)) {
+                    $row[1] = $source['program'] ?? $target->scope_metadata['program'] ?? $row[1];
+                }
+            }
+            $lines->push($this->line($type, $target->target, $hierarchy, $row, $documents, $appendix, $target->weight));
+        }
+
+        foreach ($legacy as $target) {
+            $source = $officeSources->get($target->id)?->proposal ?? [];
+            $hierarchy = $source['goal_hierarchy'] ?? [];
+            $hierarchy['category'] ??= $source['weight_budget']['label'] ?? $target->strategic_goal ?? $target->strategicObjective?->strategicGoal?->title;
+            $hierarchy['objective'] ??= $target->strategic_objective ?? $target->strategicObjective?->title;
+            $people = $target->assignedEmployees->whereIn('office_id', $target->offices->modelKeys());
+            if ($report instanceof Ipcr) {
+                $people = $target->assignedEmployees->where('id', $report->employee_id);
+                $required = $people->first()?->pivot->allocated_target_value;
+            } else {
+                $allocations = $target->offices->pluck('pivot.allocated_target_value')->filter(fn ($value) => $value !== null);
+                $required = $allocations->isEmpty() ? null : $allocations->sum();
+            }
+            $progress = app(OfficeTargetProgress::class)->row($target, $people, $required);
+            $unit = $target->unit_of_measure;
+            $measure = $target->success_indicator.($required === null ? '' : "\nAssigned: ".$this->number($required).' '.$unit);
+            $actual = 'Reported: '.$this->number($progress['completed']).' '.$unit
+                .($required === null ? '' : ' of '.$this->number($required).' '.$unit);
+            $currentFiles = $files->get($target->id, collect())->whereIn('office_id', $target->offices->modelKeys())
+                ->groupBy(fn ($file) => $file->office_id.'-'.$file->user_id)->flatMap(function ($uploads) {
+                    $latest = $uploads->last();
+                    $batch = $latest->submission_context['batch_id'] ?? null;
+
+                    return $batch ? $uploads->filter(fn ($file) => ($file->submission_context['batch_id'] ?? null) === $batch)->all() : [$latest];
+                });
+            $statements = $currentFiles->map(fn ($file) => $file->analysis?->isReady() && $file->analysis->statement
+                ? $file->analysis->statement : $file->accomplishment)->filter()->unique()->implode("\n\n");
+            if ($statements !== '') {
+                $actual .= "\n".$statements;
+            }
+            $objective = $hierarchy['objective'] ?? $source['program'] ?? $target->title;
+            $accountable = $target->offices->pluck('name')->implode(', ');
+            $ratings = array_fill(0, 5, '');
+            if ($report instanceof Ipcr && (int) $report->office_target_id === $target->id) {
+                $ratings = array_map(fn ($value) => $value === null ? '' : number_format((float) $value, 2),
+                    [$report->quality_rating, $report->efficiency_rating, $report->timeliness_rating, $report->average_rating]);
+                $ratings[4] = $report->rating_remarks ?? '';
+            }
+            $row = match ($type) {
+                'ipcr' => [$measure, '', $actual, ...$ratings],
+                'upcr' => [$objective, $measure, '', $accountable, $actual, ...$ratings],
+                default => [$objective, $source['program'] ?? '', $measure, '', $accountable, $actual, ...$ratings],
+            };
+            $documents = $currentFiles->map(fn ($file) => [
+                'key' => 'target-mov-'.$file->id, 'name' => $file->original_name, 'description' => $file->accomplishment,
+                'url' => route('target-movs.download', $file),
+            ]);
+            $lines->push($this->line($type, $target->title, $hierarchy, $row, $documents, $appendix, $target->weight));
+        }
+
+        return [
+            'lines' => $lines->sortBy([['category', 'asc'], ['goal', 'asc'], ['objective', 'asc']])->values(),
+            'appendix' => array_values($appendix),
+        ];
+    }
+
+    private function legacyTargets(object $report): \Illuminate\Database\Eloquent\Collection
+    {
+        if ($report->commitmentPlan) {
+            return new \Illuminate\Database\Eloquent\Collection;
+        }
+        $office = $report instanceof Opcr ? $report->office : $report->responsibleOffice();
+        $period = app(PcrCompliance::class)->cycle($report)?->id;
+        if (! $office || ! $period) {
+            return new \Illuminate\Database\Eloquent\Collection;
+        }
+        $ids = [$office->id];
+        if (! ($report instanceof Ipcr) && ! ($report instanceof \App\Models\Upcr)) {
+            $children = Office::where('campus', $office->campus)->where('campus_id', $office->campus_id)
+                ->where('organization_scope', $office->organization_scope)->get(['id', 'parent_office_id'])->groupBy('parent_office_id');
+            $frontier = $ids;
+            while ($frontier !== []) {
+                $frontier = collect($frontier)->flatMap(fn ($id) => $children->get($id, collect())->pluck('id'))
+                    ->diff($ids)->unique()->values()->all();
+                $ids = [...$ids, ...$frontier];
+            }
+        }
+        $inScope = fn ($offices) => $offices->whereIn('offices.id', $ids);
+        $query = OfficeTarget::where('evaluation_cycle_id', $period)->whereNull('performance_target_id')
+            ->whereHas('offices', $inScope)->with(['offices' => $inScope, 'assignedEmployees', 'strategicObjective.strategicGoal']);
+        if ($report instanceof Ipcr) {
+            $query->where(fn ($assigned) => $assigned->whereKey($report->office_target_id)
+                ->orWhereHas('assignedEmployees', fn ($people) => $people->whereKey($report->employee_id)->where('users.office_id', $office->id)));
+        }
+
+        return $query->orderBy('id')->get();
+    }
+
+    private function line(string $type, string $title, array $hierarchy, array $row, Collection $files, array &$appendix, mixed $weight): array
+    {
+        $references = [];
+        foreach ($files as $file) {
+            if (! filled($file['name'])) {
+                continue;
+            }
+            $appendix[$file['key']] ??= [...$file, 'reference' => sprintf('MOV-%02d', count($appendix) + 1)];
+            $references[] = $appendix[$file['key']]['reference'];
+        }
+        if ($references !== []) {
+            $last = array_key_last($row);
+            $row[$last] = trim($row[$last]."\nMOV: ".implode(', ', array_unique($references)));
+        }
+        $category = $this->heading($hierarchy['category'] ?? '', $hierarchy['category_weight'] ?? null);
+        $goal = $this->heading($hierarchy['goal_title'] ?? '', $hierarchy['goal_weight'] ?? null);
+        $objective = $hierarchy['objective'] ?? '';
+        $indicator = match ($type) { 'ipcr' => 0, 'upcr' => 1, default => 2 };
+        if ($title !== '' && ! str_contains($row[$indicator], $title)) {
+            $row[$indicator] = $title."\n".$row[$indicator];
+        }
+        if ($type === 'ipcr') {
+            $row[0] = implode("\n", array_filter([$goal, $objective, $row[0]]));
+        }
+
+        return compact('category', 'goal', 'objective', 'row', 'weight');
+    }
+
+    private function heading(string $name, mixed $weight): string
+    {
+        return $name !== '' && is_numeric($weight) ? $name.' ('.$this->number($weight).'%)' : $name;
+    }
+
+    private function number(int|float|string $number): string
+    {
+        return rtrim(rtrim(number_format((float) $number, 2, '.', ''), '0'), '.');
+    }
+}

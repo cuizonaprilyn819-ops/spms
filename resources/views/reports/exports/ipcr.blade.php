@@ -108,11 +108,10 @@
         </table>
         <p class="legend">Legend &nbsp;&nbsp;&nbsp; 1- Quality &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 2 – Efficiency &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 3 – Timeliness &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 4 - Average</p>
     </div>
-    <div class="sheet">&nbsp;</div>
     <div class="sheet">
         <h2 class="mov-title">MEANS OF VERIFICATION (MOV)</h2>
         @foreach($school['evidence'] as $evidence)
-            <p class="evidence"><strong>{{ $loop->iteration }}. {{ $evidence['name'] }}</strong><br>{{ $evidence['description'] }}</p>
+            <p class="evidence"><strong>{{ $evidence['reference'] }}. <a href="{{ $evidence['url'] }}">{{ $evidence['name'] }}</a></strong><br>{{ $evidence['description'] }}</p>
         @endforeach
     </div>
 @empty

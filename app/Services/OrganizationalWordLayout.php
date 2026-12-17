@@ -99,10 +99,10 @@ class OrganizationalWordLayout
             ]);
             $this->fillRow($xpath, $closingRows->item(4), [5 => "Date:\n".$school['approval_date']]);
             $root->insertBefore($pageBreak, $support);
-            foreach ($school['evidence'] as $i => $filename) {
+            foreach ($school['evidence'] as $file) {
                 $paragraph = $document->createElementNS(self::WORD, 'w:p');
                 $paragraph->appendChild($document->createElementNS(self::WORD, 'w:r'));
-                $this->write($xpath, $paragraph, ($i + 1).'. '.$filename);
+                $this->write($xpath, $paragraph, $file['reference'].'. '.$file['name'].(filled($file['description']) ? "\n".$file['description'] : ''));
                 $root->appendChild($paragraph);
             }
 

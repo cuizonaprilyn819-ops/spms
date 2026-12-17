@@ -41,6 +41,13 @@ class WordReport
             $body .= $this->paragraph('Approved By: '.$form['approved_by'].' — '.$form['approved_position']);
             $body .= $this->paragraph('Rating Scale: '.implode('; ', $form['rating_scale']));
             $body .= $this->table($report['formHeaders'], $form['rows']);
+            if ($form['mov_appendix']) {
+                $body .= $this->paragraph('MEANS OF VERIFICATION (MOV)', 'Heading1');
+                foreach ($form['mov_appendix'] as $file) {
+                    $body .= $this->paragraph($file['reference'].'. '.$file['name']);
+                    $body .= $this->paragraph($file['description'] ?? '');
+                }
+            }
         }
         if (! $report['forms']) $body .= $this->paragraph('No form records available.');
         return $body;
