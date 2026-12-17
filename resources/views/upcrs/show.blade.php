@@ -3,7 +3,7 @@
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ __('View UPCR') }}</h2>
-                <p class="mt-1 text-sm text-gray-500">Linked to {{ $upcr->dpcr->title }}</p>
+                <p class="mt-1 text-sm text-gray-500">Linked to {{ $upcr->dpcr?->title ?? $upcr->opcr?->title }}</p>
             </div>
             <a href="{{ route('upcrs.index') }}" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Back</a>
         </div>
@@ -37,8 +37,8 @@
 
                 <div class="mt-6 grid gap-4 sm:grid-cols-3">
                     <div class="rounded-lg border border-gray-200 p-4">
-                        <p class="text-xs font-bold uppercase text-gray-500">Linked DPCR</p>
-                        <p class="mt-2 text-sm font-semibold text-spms-ink">{{ $upcr->dpcr->title }}</p>
+                        <p class="text-xs font-bold uppercase text-gray-500">{{ $upcr->opcr_id ? 'Linked OPCR' : 'Linked DPCR' }}</p>
+                        <p class="mt-2 text-sm font-semibold text-spms-ink">{{ $upcr->dpcr?->title ?? $upcr->opcr?->title }}</p>
                     </div>
                     <div class="rounded-lg border border-gray-200 p-4">
                         <p class="text-xs font-bold uppercase text-gray-500">Employee</p>
@@ -46,8 +46,8 @@
                     </div>
                     <div class="rounded-lg border border-gray-200 p-4">
                         <p class="text-xs font-bold uppercase text-gray-500">Office / Period</p>
-                        <p class="mt-2 text-sm font-semibold text-spms-ink">{{ $upcr->employee->office?->name ?? $upcr->dpcr->opcr->office->name }}</p>
-                        <p class="mt-1 text-xs text-gray-500">{{ $upcr->dpcr->opcr->evaluationCycle->label }}</p>
+                        <p class="mt-2 text-sm font-semibold text-spms-ink">{{ $upcr->employee->office?->name ?? $upcr->campusOpcr()?->office?->name }}</p>
+                        <p class="mt-1 text-xs text-gray-500">{{ $upcr->campusOpcr()?->evaluationCycle?->label }}</p>
                     </div>
                 </div>
 

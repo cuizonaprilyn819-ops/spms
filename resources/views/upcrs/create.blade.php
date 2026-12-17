@@ -10,16 +10,19 @@
                     @csrf
 
                     <div>
-                        <x-input-label for="dpcr_id" :value="__('Linked DPCR')" />
-                        <select id="dpcr_id" name="dpcr_id" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" required>
-                            <option value="">Select DPCR</option>
-                            @foreach ($dpcrs as $dpcr)
-                                <option value="{{ $dpcr->id }}" @selected(old('dpcr_id') == $dpcr->id)>
-                                    {{ $dpcr->title }} - {{ $dpcr->employee->name }} ({{ $dpcr->opcr->office->name }})
+                        <x-input-label :for="$parentField" :value="'Linked '.$parentLabel" />
+                        <select id="{{ $parentField }}" name="{{ $parentField }}" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" required>
+                            <option value="">Select {{ $parentLabel }}</option>
+                            @foreach ($parentReports as $parent)
+                                <option value="{{ $parent->id }}" @selected(old($parentField) == $parent->id)>
+                                    {{ $parent->title }} · {{ ($parentLabel === 'OPCR' ? $parent : $parent->opcr)?->evaluationCycle?->label }}
                                 </option>
                             @endforeach
                         </select>
-                        <x-input-error :messages="$errors->get('dpcr_id')" class="mt-2" />
+                        @if($parentReports->isEmpty())
+                            <p class="mt-2 text-sm text-amber-800">{{ $parentLabel === 'OPCR' ? 'An approved OPCR from your campus office is required.' : 'Your parent division has no DPCR available to link.' }}</p>
+                        @endif
+                        <x-input-error :messages="$errors->get($parentField)" class="mt-2" />
                     </div>
 
                     <div>
@@ -36,7 +39,7 @@
 
                     <div class="flex items-center justify-end gap-3">
                         <a href="{{ route('upcrs.index') }}" class="rounded-lg border border-gray-300 px-5 py-3 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Cancel</a>
-                        <x-primary-button :disabled="!$officeHead">Create UPCR</x-primary-button>
+                        <x-primary-button :disabled="!$officeHead || $parentReports->isEmpty()">Create UPCR</x-primary-button>
                     </div>
                 </form>
             </div>

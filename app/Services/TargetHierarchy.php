@@ -78,10 +78,11 @@ class TargetHierarchy
 
         return Upcr::whereDoesntHave('commitmentPlan')
             ->whereHas('employee', fn ($q) => $q->where('office_id', $office->id))
-            ->whereHas('dpcr', fn ($q) => $q->whereHas('employee', fn ($person) => $person->whereIn('office_id', $ancestors)))
-            ->whereHas('dpcr.opcr', fn ($q) => $q->where('evaluation_cycle_id', $target->evaluation_cycle_id)->whereIn('office_id', $ancestors))
+            ->where(fn ($parents) => $parents->whereHas('dpcr', fn ($q) => $q->whereHas('employee', fn ($person) => $person->whereIn('office_id', $ancestors)))
+                ->orWhereHas('opcr', fn ($q) => $q->where('office_id', $office->parent_office_id)))
+            ->underOpcr(fn ($q) => $q->where('evaluation_cycle_id', $target->evaluation_cycle_id)->whereIn('office_id', $ancestors))
             ->when($office->head_id, fn ($q) => $q->where('employee_id', $office->head_id))
-            ->with(['employee', 'dpcr.opcr.evaluationCycle'])->orderByDesc('id');
+            ->with(['employee', 'dpcr.opcr.evaluationCycle', 'opcr.evaluationCycle'])->orderByDesc('id');
     }
 
     public function linkAvailableUpcrs(OfficeTarget $target): void

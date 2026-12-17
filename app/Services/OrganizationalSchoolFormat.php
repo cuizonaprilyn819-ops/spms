@@ -17,7 +17,7 @@ class OrganizationalSchoolFormat
         $division = $report instanceof Dpcr;
         $office = $report->commitmentPlan?->office ?? $employee?->office;
         $parent = $office?->parentOffice;
-        $opcr = $division ? $report->opcr : $report->dpcr?->opcr;
+        $opcr = $division ? $report->opcr : $report->campusOpcr();
         $cycle = $report->commitmentPlan?->cycle ?? $opcr?->evaluationCycle;
         $parentHead = $report->approvedBy ?? $parent?->head ?? ($division ? $opcr?->office?->head : null);
         $position = $employee?->positionTitle?->title ?? '';

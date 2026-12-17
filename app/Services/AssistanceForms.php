@@ -70,9 +70,9 @@ class AssistanceForms
             if (in_array($kind, ['dpcr', 'upcr'], true)) {
                 abort_unless($u->hasAnyRole(['Administrator', 'Supervisor', 'Division Head', 'Unit Head', 'HR', 'HR Head', 'Planning Officer']) || (int) $u->office?->head_id === $u->id, 403);
             }
-            $parentKey = ['dpcr' => 'opcr_id', 'upcr' => 'dpcr_id', 'ipcr' => 'upcr_id', 'accomplishment' => 'performance_target_id'][$kind] ?? null;
+            $parentKey = ['dpcr' => 'opcr_id', 'upcr' => empty($values['opcr_id']) ? 'dpcr_id' : 'opcr_id', 'ipcr' => 'upcr_id', 'accomplishment' => 'performance_target_id'][$kind] ?? null;
             if ($parentKey && ! empty($values[$parentKey])) {
-                $parent = $this->subjects->resolve(['dpcr' => 'opcr', 'upcr' => 'dpcr', 'ipcr' => 'upcr', 'accomplishment' => 'target'][$kind], (int) $values[$parentKey]);
+                $parent = $this->subjects->resolve($parentKey === 'opcr_id' ? 'opcr' : ['upcr' => 'dpcr', 'ipcr' => 'upcr', 'accomplishment' => 'target'][$kind], (int) $values[$parentKey]);
                 abort_unless($this->subjects->canView($u, $parent), 403);
             }
             if ($kind === 'proposal') {

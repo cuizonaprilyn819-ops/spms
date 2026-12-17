@@ -24,7 +24,7 @@
                             <option value="">Select UPCR</option>
                             @foreach ($upcrs as $upcr)
                                 <option value="{{ $upcr->id }}" @selected(old('upcr_id') == $upcr->id)>
-                                    {{ $upcr->title }} - {{ $upcr->employee->name }} ({{ $upcr->dpcr->opcr->office->name }})
+                                    {{ $upcr->title }} - {{ $upcr->employee->name }} ({{ $upcr->campusOpcr()?->office?->name }})
                                 </option>
                             @endforeach
                         </select>

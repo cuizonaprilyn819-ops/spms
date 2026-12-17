@@ -18,6 +18,7 @@ class Upcr extends Model
     use HasReportWorkflow;
     protected $fillable = [
         'dpcr_id',
+        'opcr_id',
         'employee_id',
         'title',
         'success_indicators',
@@ -51,6 +52,21 @@ class Upcr extends Model
     public function dpcr(): BelongsTo
     {
         return $this->belongsTo(Dpcr::class);
+    }
+
+    public function opcr(): BelongsTo
+    {
+        return $this->belongsTo(Opcr::class);
+    }
+
+    public function campusOpcr(): ?Opcr
+    {
+        return $this->opcr_id ? $this->opcr : $this->dpcr?->opcr;
+    }
+
+    public function scopeUnderOpcr(Builder $query, \Closure $constraint): Builder
+    {
+        return $query->where(fn ($parents) => $parents->whereHas('opcr', $constraint)->orWhereHas('dpcr.opcr', $constraint));
     }
 
     public function employee(): BelongsTo

@@ -262,10 +262,10 @@ class ReportController extends Controller
                 ->latest(),
             'dpcr' => Dpcr::with(['opcr.evaluationCycle', 'opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
                 ->latest(),
-            'upcr' => Upcr::with(['dpcr.opcr.evaluationCycle', 'dpcr.opcr.office', 'employee.office', 'preparedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
+            'upcr' => Upcr::with(['dpcr.opcr.evaluationCycle', 'dpcr.opcr.office', 'opcr.evaluationCycle', 'opcr.office', 'employee.office', 'preparedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
                 ->where(fn ($upcrs) => $this->scopeUpcrRecords($upcrs))
                 ->latest(),
-            'ipcr' => Ipcr::with(['upcr.dpcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
+            'ipcr' => Ipcr::with(['upcr.dpcr.opcr.evaluationCycle', 'upcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'upcr.opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'performanceTargets.accomplishments', 'performanceTargets.evaluations'])
                 ->where(fn ($query) => $this->scopeIpcrRecords($query))
                 ->latest(),
         };
@@ -371,8 +371,8 @@ class ReportController extends Controller
         $cycle = match ($type) {
             'opcr' => $record->evaluationCycle,
             'dpcr' => $record->opcr?->evaluationCycle,
-            'upcr' => $record->dpcr?->opcr?->evaluationCycle,
-            'ipcr' => $record->officeTarget?->evaluationCycle ?? $record->upcr?->dpcr?->opcr?->evaluationCycle,
+            'upcr' => $record->campusOpcr()?->evaluationCycle,
+            'ipcr' => $record->officeTarget?->evaluationCycle ?? $record->upcr?->campusOpcr()?->evaluationCycle,
         };
 
         return $cycle?->label ?? 'No cycle';
@@ -386,8 +386,8 @@ class ReportController extends Controller
         $office = match ($type) {
             'opcr' => $record->office,
             'dpcr' => $record->opcr?->office,
-            'upcr' => $record->employee?->office ?? $record->dpcr?->opcr?->office,
-            'ipcr' => $record->employee?->office ?? $record->upcr?->dpcr?->opcr?->office,
+            'upcr' => $record->employee?->office ?? $record->campusOpcr()?->office,
+            'ipcr' => $record->employee?->office ?? $record->upcr?->campusOpcr()?->office,
         };
 
         return $office?->name ?? 'No office';
@@ -551,8 +551,8 @@ class ReportController extends Controller
         $cycle = match ($type) {
             'opcr' => $record->evaluationCycle,
             'dpcr' => $record->opcr?->evaluationCycle,
-            'upcr' => $record->dpcr?->opcr?->evaluationCycle,
-            'ipcr' => $record->officeTarget?->evaluationCycle ?? $record->upcr?->dpcr?->opcr?->evaluationCycle,
+            'upcr' => $record->campusOpcr()?->evaluationCycle,
+            'ipcr' => $record->officeTarget?->evaluationCycle ?? $record->upcr?->campusOpcr()?->evaluationCycle,
         };
 
         if (! $cycle) {

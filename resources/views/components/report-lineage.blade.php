@@ -18,8 +18,9 @@
             $cursor = $parentPlan->report;
             $level = $parentPlan->level;
         } else {
-            $cursor = match ($level) { 'ipcr' => $cursor->upcr, 'upcr' => $cursor->dpcr, 'dpcr' => $cursor->opcr, default => null };
-            $level = match ($level) { 'ipcr' => 'upcr', 'upcr' => 'dpcr', 'dpcr' => 'opcr', default => '' };
+            $directOpcr = $level === 'upcr' && $cursor->opcr_id;
+            $cursor = match ($level) { 'ipcr' => $cursor->upcr, 'upcr' => $cursor->dpcr ?? $cursor->opcr, 'dpcr' => $cursor->opcr, default => null };
+            $level = match ($level) { 'ipcr' => 'upcr', 'upcr' => $directOpcr ? 'opcr' : 'dpcr', 'dpcr' => 'opcr', default => '' };
         }
     }
     $canOpenParents = auth()->user()->hasAnyRole(['Administrator', 'Planning Officer', 'Campus Director', 'HR', 'HR Head', 'HRM Office II'])

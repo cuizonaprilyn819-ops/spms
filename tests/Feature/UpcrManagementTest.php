@@ -29,6 +29,7 @@ class UpcrManagementTest extends TestCase
 
         $this->actingAs($user)->get(route('upcrs.create'))->assertOk()
             ->assertSee('Responsible Office Head')->assertSee($user->name)
+            ->assertSee('Linked DPCR')->assertDontSee('Linked OPCR')
             ->assertSee(Upcr::FORM_TITLE)->assertDontSee($staff->name)
             ->assertDontSee('name="employee_id"', false)->assertDontSee('name="title"', false);
 
@@ -74,6 +75,38 @@ class UpcrManagementTest extends TestCase
 
         $response->assertOk();
         $response->assertSee($upcr->title);
+    }
+
+    public function test_direct_child_unit_can_link_upcr_to_its_campus_opcr_and_prepare_ipcr(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $campus = Office::factory()->activeForCampus()->create(['planning_level' => 'office']);
+        $unit = Office::factory()->activeForCampus()->create(['parent_office_id' => $campus->id, 'planning_level' => 'unit']);
+        $director = User::factory()->create(['office_id' => $campus->id])->assignRole('Campus Director');
+        $head = User::factory()->create(['office_id' => $unit->id])->assignRole('Unit Head');
+        $staff = User::factory()->create(['office_id' => $unit->id])->assignRole('Employee');
+        $unit->update(['head_id' => $head->id]);
+        $opcr = Opcr::factoryLike()->create(['office' => $campus, 'status' => Opcr::STATUS_APPROVED, 'title' => 'Campus OPCR for CISA']);
+        $outsider = Opcr::factoryLike()->create(['evaluation_cycle' => $opcr->evaluationCycle, 'status' => Opcr::STATUS_APPROVED, 'title' => 'Unrelated OPCR']);
+        $this->actingAs($head)->get(route('upcrs.create'))->assertOk()->assertSee('Linked OPCR')
+            ->assertSee($opcr->title)->assertDontSee($outsider->title)->assertDontSee('Linked DPCR');
+        $this->post(route('upcrs.store'), ['opcr_id' => $outsider->id])->assertForbidden();
+        $this->post(route('upcrs.store'), ['opcr_id' => $opcr->id])->assertSessionHasNoErrors()->assertRedirect();
+        $upcr = Upcr::sole();
+        $this->assertSame($opcr->id, $upcr->opcr_id);
+        $this->assertNull($upcr->dpcr_id);
+        $this->assertSame($opcr->evaluation_cycle_id, app(\App\Services\PcrCompliance::class)->cycle($upcr)->id);
+        $this->get(route('upcrs.show', $upcr))->assertOk()->assertSee('Linked OPCR')->assertSee($opcr->title);
+
+        $upcr->update(['status' => 'submitted']);
+        $this->actingAs($director)->patch(route('report-workflow.approve', ['upcr', $upcr]))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertTrue($upcr->fresh()->isApproved());
+        $this->actingAs($staff)->get(route('ipcrs.create'))->assertOk()->assertSee(Upcr::FORM_TITLE);
+        $this->post(route('ipcrs.store'), ['upcr_id' => $upcr->id, 'title' => 'Staff IPCR'])->assertSessionHasNoErrors()->assertRedirect();
+        $ipcr = \App\Models\Ipcr::sole();
+        $this->assertSame($opcr->evaluation_cycle_id, app(\App\Services\PcrCompliance::class)->cycle($ipcr)->id);
+        $this->get(route('reports.pdf', 'ipcr'))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($head)->get(route('reports.finished.word', ['upcr', $upcr]))->assertOk();
     }
 
     public function test_upcr_automatically_summarizes_only_the_units_assigned_targets(): void

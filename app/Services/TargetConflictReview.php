@@ -43,8 +43,8 @@ class TargetConflictReview
                 $relations = match ($type) {
                     'opcr' => ['evaluationCycle'],
                     'dpcr' => ['opcr.evaluationCycle', 'employee'],
-                    'upcr' => ['dpcr.opcr.evaluationCycle', 'employee'],
-                    'ipcr' => ['officeTarget.evaluationCycle', 'upcr.dpcr.opcr.evaluationCycle', 'employee'],
+                    'upcr' => ['dpcr.opcr.evaluationCycle', 'opcr.evaluationCycle', 'employee'],
+                    'ipcr' => ['officeTarget.evaluationCycle', 'upcr.dpcr.opcr.evaluationCycle', 'upcr.opcr.evaluationCycle', 'employee'],
                 };
                 foreach ($class::with($relations)->whereDoesntHave('commitmentPlan')->orderBy('id')->get() as $report) {
                     $report->setRelation('commitmentPlan', null);

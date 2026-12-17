@@ -18,7 +18,7 @@ class IpcrController extends Controller
 {
     public function index(): View
     {
-        $query = Ipcr::with(['upcr.dpcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'employee', 'preparedBy', 'approvedBy'])->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))));
+        $query = Ipcr::with(['upcr.dpcr.opcr.evaluationCycle', 'upcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'upcr.opcr.office', 'employee', 'preparedBy', 'approvedBy'])->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))));
         $user = request()->user();
         if ($user->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head'])) {
             $query->whereHas('employee', fn ($q) => $q->whereIn('office_id', app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user)));
@@ -50,7 +50,7 @@ class IpcrController extends Controller
         return view('ipcrs.create', [
             'sourceTarget' => $sourceTarget,
             'sourceUpcr' => $sourceUpcr,
-            'upcrs' => Upcr::with(['dpcr.opcr.evaluationCycle', 'dpcr.opcr.office', 'employee'])
+            'upcrs' => Upcr::with(['dpcr.opcr.evaluationCycle', 'opcr.evaluationCycle', 'dpcr.opcr.office', 'opcr.office', 'employee'])
                 ->whereHas('employee', fn ($query) => $query->where('office_id', request()->user()->office_id))
                 ->where('status', Upcr::STATUS_APPROVED)
                 ->orderByDesc('created_at')
@@ -106,8 +106,8 @@ class IpcrController extends Controller
             'targets' => ['nullable', 'string', 'max:5000'],
         ]);
 
-        $upcr = Upcr::with('dpcr.opcr')->findOrFail($data['upcr_id']);
-        CommitmentPlanning::legacyOnly($upcr->dpcr->opcr->evaluationCycle);
+        $upcr = Upcr::with(['dpcr.opcr', 'opcr'])->findOrFail($data['upcr_id']);
+        CommitmentPlanning::legacyOnly($upcr->campusOpcr()?->evaluationCycle);
         abort_unless($request->user()->reportAssignees()->whereKey($data['employee_id'])->exists(), 403);
         abort_unless((int) $upcr->employee?->office_id === (int) $request->user()->office_id && $upcr->isApproved(), 403);
 
@@ -118,7 +118,7 @@ class IpcrController extends Controller
             ],
         ]);
 
-        $upcr->dpcr->opcr->evaluationCycle->ensurePcrCreationOpen();
+        $upcr->campusOpcr()?->evaluationCycle?->ensurePcrCreationOpen();
         $ipcr = Ipcr::create([
             ...$data,
             'status' => Ipcr::STATUS_DRAFT,
@@ -140,7 +140,7 @@ class IpcrController extends Controller
         abort_unless(Ipcr::legacyVisibleTo(request()->user())->whereKey($ipcr->id)->exists(), 403);
 
         return view('ipcrs.show', [
-            'ipcr' => $ipcr->load(['upcr.dpcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'statusHistories.actor']),
+            'ipcr' => $ipcr->load(['upcr.dpcr.opcr.evaluationCycle', 'upcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'upcr.opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'statusHistories.actor']),
         ]);
     }
 

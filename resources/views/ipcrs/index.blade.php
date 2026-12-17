@@ -40,7 +40,7 @@
                                     </td>
                                     <td class="px-6 py-4">
                                         <p class="text-sm font-semibold text-spms-ink">{{ $ipcr->upcr?->title ?? $ipcr->officeTarget?->title }}</p>
-                                        <p class="mt-1 text-xs text-gray-500">{{ $ipcr->upcr?->dpcr?->title ?? 'Completed office target' }}</p>
+                                        <p class="mt-1 text-xs text-gray-500">{{ $ipcr->upcr?->dpcr?->title ?? $ipcr->upcr?->opcr?->title ?? 'Completed office target' }}</p>
                                     </td>
                                     <td class="px-6 py-4 text-sm text-gray-600">{{ $ipcr->employee->name }}</td>
                                     <td class="px-6 py-4">

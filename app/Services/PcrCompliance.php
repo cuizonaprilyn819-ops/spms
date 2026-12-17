@@ -26,8 +26,8 @@ class PcrCompliance
         return match (true) {
             $report instanceof Opcr => $report->evaluationCycle,
             $report instanceof Dpcr => $report->opcr?->evaluationCycle,
-            $report instanceof Upcr => $report->dpcr?->opcr?->evaluationCycle,
-            $report instanceof Ipcr => $report->officeTarget?->evaluationCycle ?? $report->upcr?->dpcr?->opcr?->evaluationCycle,
+            $report instanceof Upcr => $report->campusOpcr()?->evaluationCycle,
+            $report instanceof Ipcr => $report->officeTarget?->evaluationCycle ?? $report->upcr?->campusOpcr()?->evaluationCycle,
             default => null,
         };
     }
@@ -59,9 +59,10 @@ class PcrCompliance
                     match ($type) {
                         'opcr' => $record->where('evaluation_cycle_id', $cycle->id),
                         'dpcr' => $record->whereHas('opcr', fn ($parent) => $parent->where('evaluation_cycle_id', $cycle->id)),
-                        'upcr' => $record->whereHas('dpcr.opcr', fn ($parent) => $parent->where('evaluation_cycle_id', $cycle->id)),
+                        'upcr' => $record->underOpcr(fn ($parent) => $parent->where('evaluation_cycle_id', $cycle->id)),
                         'ipcr' => $record->whereHas('officeTarget', fn ($target) => $target->where('evaluation_cycle_id', $cycle->id))
-                            ->orWhere(fn ($manual) => $manual->whereNull('office_target_id')->whereHas('upcr.dpcr.opcr', fn ($parent) => $parent->where('evaluation_cycle_id', $cycle->id))),
+                            ->orWhere(fn ($manual) => $manual->whereNull('office_target_id')->whereHas('upcr', fn ($upcr) => $upcr
+                                ->underOpcr(fn ($parent) => $parent->where('evaluation_cycle_id', $cycle->id)))),
                     };
                 });
             });

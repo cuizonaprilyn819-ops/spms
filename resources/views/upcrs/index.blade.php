@@ -25,7 +25,7 @@
                         <thead class="bg-spms-surface">
                             <tr>
                                 <th class="px-6 py-3 text-left text-xs font-bold uppercase text-gray-500">UPCR</th>
-                                <th class="px-6 py-3 text-left text-xs font-bold uppercase text-gray-500">Linked DPCR</th>
+                                <th class="px-6 py-3 text-left text-xs font-bold uppercase text-gray-500">Linked report</th>
                                 <th class="px-6 py-3 text-left text-xs font-bold uppercase text-gray-500">Employee</th>
                                 <th class="px-6 py-3 text-right text-xs font-bold uppercase text-gray-500">Actions</th>
                             </tr>
@@ -38,8 +38,8 @@
                                         <p class="mt-1 text-xs text-gray-500">Prepared by {{ $upcr->preparedBy?->name }}</p>
                                     </td>
                                     <td class="px-6 py-4">
-                                        <p class="text-sm font-semibold text-spms-ink">{{ $upcr->dpcr->title }}</p>
-                                        <p class="mt-1 text-xs text-gray-500">{{ $upcr->dpcr->opcr->title }}</p>
+                                        <p class="text-sm font-semibold text-spms-ink">{{ $upcr->dpcr?->title ?? $upcr->opcr?->title }}</p>
+                                        <p class="mt-1 text-xs text-gray-500">{{ $upcr->opcr_id ? 'OPCR' : $upcr->campusOpcr()?->title }}</p>
                                     </td>
                                     <td class="px-6 py-4 text-sm text-gray-600">{{ $upcr->employee->name }}</td>
                                     <td class="px-6 py-4 text-right">

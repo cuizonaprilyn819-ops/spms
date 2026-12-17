@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Dpcr;
 use App\Models\Office;
 use App\Models\OfficeTarget;
+use App\Models\Opcr;
 use App\Models\Upcr;
 use App\Models\User;
 use App\Services\CommitmentPlanning;
@@ -21,7 +22,7 @@ class UpcrController extends Controller
 {
     public function index(): View
     {
-        $query = Upcr::with(['dpcr.opcr.evaluationCycle', 'dpcr.opcr.office', 'dpcr.employee', 'employee', 'preparedBy'])->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))));
+        $query = Upcr::with(['dpcr.opcr.evaluationCycle', 'opcr.evaluationCycle', 'dpcr.opcr.office', 'opcr.office', 'dpcr.employee', 'employee', 'preparedBy'])->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))));
         $user = request()->user();
         if ($user->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head'])) {
             $query->whereHas('employee', fn ($q) => $q->whereIn('office_id', app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user)));
@@ -44,14 +45,12 @@ class UpcrController extends Controller
         $user = request()->user();
         abort_unless($user->canPrepareOrganizationalReport('upcr'), 403);
         $office = $user->office;
-        $path = app(PlanningOrganization::class)->ancestors($office);
+        $useOpcr = $this->linksDirectlyToOpcr($office);
 
         return view('upcrs.create', [
-            'dpcrs' => Dpcr::with(['opcr.evaluationCycle', 'opcr.office', 'employee'])
-                ->whereHas('opcr', fn ($query) => $query->whereIn('office_id', $path))
-                ->whereHas('employee', fn ($query) => $query->whereIn('office_id', $path))
-                ->orderByDesc('created_at')
-                ->get(),
+            'parentField' => $useOpcr ? 'opcr_id' : 'dpcr_id',
+            'parentLabel' => $useOpcr ? 'OPCR' : 'DPCR',
+            'parentReports' => $this->parentReports($office, $useOpcr)->latest()->get(),
             'officeHead' => $this->officeHead($office),
             'office' => $office,
         ]);
@@ -60,28 +59,31 @@ class UpcrController extends Controller
     public function store(Request $request): RedirectResponse
     {
         abort_unless($request->user()->canPrepareOrganizationalReport('upcr'), 403);
+        $office = $request->user()->office;
+        $useOpcr = $this->linksDirectlyToOpcr($office);
+        $parentField = $useOpcr ? 'opcr_id' : 'dpcr_id';
         $data = $request->validate([
-            'dpcr_id' => ['required', 'integer', Rule::exists('dpcrs', 'id')],
+            $parentField => ['required', 'integer', Rule::exists($useOpcr ? 'opcrs' : 'dpcrs', 'id')],
+            ($useOpcr ? 'dpcr_id' : 'opcr_id') => ['prohibited'],
             'success_indicators' => ['nullable', 'string', 'max:5000'],
             'targets' => ['nullable', 'string', 'max:5000'],
         ]);
 
-        $dpcr = Dpcr::with('opcr')->findOrFail($data['dpcr_id']);
-        CommitmentPlanning::legacyOnly($dpcr->opcr->evaluationCycle);
-        $path = app(\App\Services\PlanningOrganization::class)->ancestors($request->user()->office);
-        abort_unless(in_array((int) $dpcr->opcr->office_id, $path) && in_array((int) $dpcr->employee?->office_id, $path), 403);
-        $officeHead = $this->officeHead($request->user()->office);
+        $parent = $this->parentReports($office, $useOpcr)->find($data[$parentField]);
+        abort_unless($parent, 403);
+        $opcr = $useOpcr ? $parent : $parent->opcr;
+        CommitmentPlanning::legacyOnly($opcr->evaluationCycle);
+        $officeHead = $this->officeHead($office);
         if (! $officeHead) {
             throw ValidationException::withMessages(['office_head' => 'Configure your unit’s office head before creating a UPCR.']);
         }
 
-        if (Upcr::where('dpcr_id', $dpcr->id)->where('employee_id', $officeHead->id)->exists()) {
-            throw ValidationException::withMessages(['dpcr_id' => 'A UPCR already exists for this office head under the selected DPCR.']);
+        if (Upcr::where($parentField, $parent->id)->where('employee_id', $officeHead->id)->exists()) {
+            throw ValidationException::withMessages([$parentField => 'A UPCR already exists for this office head under the selected report.']);
         }
 
-        $dpcr->opcr->evaluationCycle->ensurePcrCreationOpen();
-        $office = $request->user()->office;
-        $assigned = OfficeTarget::where('evaluation_cycle_id', $dpcr->opcr->evaluation_cycle_id)
+        $opcr->evaluationCycle->ensurePcrCreationOpen();
+        $assigned = OfficeTarget::where('evaluation_cycle_id', $opcr->evaluation_cycle_id)
             ->whereNull('performance_target_id')
             ->whereHas('offices', fn ($offices) => $offices->whereKey($office->id))
             ->with(['offices' => fn ($offices) => $offices->whereKey($office->id)])
@@ -133,6 +135,33 @@ class UpcrController extends Controller
         return $head && (int) $head->office_id === $office->id ? $head : null;
     }
 
+    private function linksDirectlyToOpcr(Office $office): bool
+    {
+        $parent = $office->parentOffice;
+        if (! $parent || in_array($parent->planning_level, ['division', 'unit'], true)) {
+            return false;
+        }
+
+        return $parent->head_id ? (bool) $parent->head?->hasRole('Campus Director')
+            : $parent->employees()->role('Campus Director')->exists();
+    }
+
+    private function parentReports(Office $office, bool $useOpcr): \Illuminate\Database\Eloquent\Builder
+    {
+        if ($useOpcr) {
+            return Opcr::with(['evaluationCycle', 'office'])->where('office_id', $office->parent_office_id)
+                ->where('status', Opcr::STATUS_APPROVED);
+        }
+
+        $path = app(PlanningOrganization::class)->ancestors($office);
+
+        return Dpcr::with(['opcr.evaluationCycle', 'opcr.office', 'employee'])
+            ->whereHas('opcr', fn ($query) => $query->whereIn('office_id', $path))
+            ->whereHas('employee', fn ($query) => $office->parent_office_id
+                ? $query->where('office_id', $office->parent_office_id)
+                : $query->whereIn('office_id', $path));
+    }
+
     public function show(Upcr $upcr): View|RedirectResponse
     {
         if ($upcr->commitmentPlan) {
@@ -146,7 +175,7 @@ class UpcrController extends Controller
             abort_unless(in_array((int) $upcr->employee?->office_id, app(\App\Services\TargetHierarchy::class)->managedOfficeIds($viewer)), 403);
         }
         return view('upcrs.show', [
-            'upcr' => $upcr->load(['dpcr.opcr.evaluationCycle', 'dpcr.opcr.office', 'dpcr.employee', 'employee.office', 'preparedBy', 'approvedBy', 'statusHistories.actor']),
+            'upcr' => $upcr->load(['dpcr.opcr.evaluationCycle', 'opcr.evaluationCycle', 'dpcr.opcr.office', 'opcr.office', 'dpcr.employee', 'employee.office', 'preparedBy', 'approvedBy', 'statusHistories.actor']),
         ]);
     }
 }
