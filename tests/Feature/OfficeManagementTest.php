@@ -83,13 +83,18 @@ class OfficeManagementTest extends TestCase
     {
         $this->seed(RoleSeeder::class);
         $admin = User::factory()->create()->assignRole('Administrator');
-        $otherOffice = Office::factory()->create(['campus' => config('hinunangan.campus_id') + 1, 'name' => 'Other Campus Office']);
-        Office::factory()->activeForCampus()->create(['name' => 'Hinunangan Office']);
+        $otherOffice = Office::factory()->create(['campus' => config('hinunangan.campus_id') + 1, 'name' => 'Other Campus Office', 'code' => 'REF-100']);
+        Office::factory()->activeForCampus()->create(['name' => 'Hinunangan Office', 'code' => 'REF-101']);
         Office::factory()->create(['name' => 'Unassigned Campus Office']);
 
         $this->actingAs($admin)->get(route('offices.index'))->assertOk()
             ->assertSee('Hinunangan Office')->assertDontSee('Other Campus Office')->assertDontSee('Unassigned Campus Office');
         $this->assertModelExists($otherOffice);
+
+        Office::factory()->activeForCampus()->count(10)->create();
+        $this->get(route('offices.index'))->assertOk()->assertDontSee('Hinunangan Office');
+        $this->get(route('offices.index', ['search' => 'ref-10']))->assertOk()
+            ->assertSee('Hinunangan Office')->assertDontSee('Other Campus Office');
     }
 
     public function test_non_admin_and_non_hr_users_cannot_manage_offices(): void

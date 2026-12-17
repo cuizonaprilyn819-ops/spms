@@ -32,8 +32,20 @@
             @endif
 
             <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+                <form method="GET" action="{{ route('offices.index') }}" class="flex flex-wrap items-end gap-3 border-b border-gray-200 p-4">
+                    <div class="w-full sm:max-w-sm">
+                        <x-input-label for="office-search" value="Search Campus {{ $campus }} offices" />
+                        <x-text-input id="office-search" name="search" type="search" :value="$search" maxlength="150"
+                            placeholder="Office name or code" class="mt-1 block w-full" />
+                    </div>
+                    <x-primary-button>Search</x-primary-button>
+                    @if($search !== '')
+                        <a class="spms-button spms-button-secondary" href="{{ route('offices.index') }}">Clear search</a>
+                    @endif
+                    <x-input-error :messages="$errors->get('search')" class="w-full" />
+                </form>
                 <div class="overflow-x-auto">
-                    <table data-workspace-table class="min-w-full divide-y divide-gray-200">
+                    <table class="min-w-full divide-y divide-gray-200">
                         <thead class="bg-spms-surface">
                             <tr>
                                 <th class="px-6 py-3 text-left text-xs font-bold uppercase text-gray-500">Office</th>
@@ -70,7 +82,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="{{ $canManageOffices ? 4 : 3 }}" class="px-6 py-12 text-center text-sm text-gray-500">No offices yet.</td>
+                                    <td colspan="{{ $canManageOffices ? 4 : 3 }}" class="px-6 py-12 text-center text-sm text-gray-500">{{ $search !== '' ? 'No Campus '.$campus.' offices match your search.' : 'No offices yet.' }}</td>
                                 </tr>
                             @endforelse
                         </tbody>

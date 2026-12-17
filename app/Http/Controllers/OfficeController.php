@@ -14,15 +14,20 @@ use Illuminate\View\View;
 
 class OfficeController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
         $campus = config('hinunangan.campus_id');
+        $search = trim($request->validate(['search' => ['nullable', 'string', 'max:150']])['search'] ?? '');
         $offices = Office::where('campus', $campus)
+            ->when($search !== '', fn ($offices) => $offices->where(fn ($matches) => $matches
+                ->whereLike('name', '%'.$search.'%')
+                ->orWhereLike('code', '%'.$search.'%')
+                ->orWhereLike('description', '%'.$search.'%')))
             ->withCount('employees')
-            ->latest()
-            ->paginate(10);
+            ->latest()->orderByDesc('id')
+            ->paginate(10)->appends($search === '' ? [] : ['search' => $search]);
 
-        return view('offices.index', compact('offices', 'campus'));
+        return view('offices.index', compact('offices', 'campus', 'search'));
     }
 
     public function create(): View
