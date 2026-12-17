@@ -7,6 +7,9 @@
     <section class="space-y-3 rounded-xl border bg-white p-5">
         <div class="flex flex-wrap justify-between gap-2"><h3 class="font-bold">{{ $proposal->proposal['title'] }}</h3><span class="text-sm font-semibold capitalize">{{ $proposal->state === 'accepted' ? 'Approved' : $proposal->state }}</span></div>
         <p class="text-sm text-gray-500">{{ $proposal->office->name }}</p>
+        @if(isset($proposal->proposal['employee_id']))
+            <p class="text-sm"><strong>Assigned employee:</strong> {{ $assignees->get($proposal->proposal['employee_id'], 'Employee unavailable') }}</p>
+        @endif
         <p class="text-sm"><strong>Strategic Program:</strong> {{ $proposal->proposal['program'] }}</p>
         <p class="text-sm"><strong>Program Outcome:</strong> {{ $proposal->proposal['program_outcome'] }}</p>
         <p class="whitespace-pre-line text-sm"><strong>Success Indicator:</strong> {{ $proposal->proposal['success_indicator'] }}</p>

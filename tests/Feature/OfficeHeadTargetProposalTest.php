@@ -79,4 +79,28 @@ class OfficeHeadTargetProposalTest extends TestCase
         $this->actingAs($director)->post(route('office-target-proposals.review', $proposal), ['decision' => 'approve', 'review_notes' => 'Reviewed'])->assertStatus(422);
         $this->assertDatabaseCount('office_targets', 0);
     }
+
+    public function test_manual_employee_target_is_assigned_only_after_parent_approval(): void
+    {
+        extract($this->fixture());
+        $employee = User::factory()->create(['office_id' => $office->id, 'name' => 'Eligible staff member'])->assignRole('Employee');
+        $outsider = User::factory()->create(['office_id' => Office::factory()->activeForCampus()->create()->id])->assignRole('Employee');
+        $route = route('office-target-proposals.store');
+        $this->actingAs($head)->get(route('office-targets.index'))->assertOk()->assertSee('Add employee target');
+        $this->get(route('office-target-proposals.create', ['for_employee' => 1]))->assertOk()
+            ->assertSee($employee->name)->assertDontSee($outsider->name);
+        $this->post($route, [...$data, 'for_employee' => 1, 'employee_id' => $outsider->id])->assertForbidden();
+        $this->post($route, [...$data, 'for_employee' => 1, 'employee_id' => $employee->id])->assertSessionHasNoErrors()->assertRedirect();
+        $proposal = TargetProposal::sole();
+        $this->assertDatabaseCount('office_target_employee', 0);
+        $this->assertFalse($employee->notifications()->exists());
+
+        $this->actingAs($director)->get(route('office-target-proposals.index'))->assertOk()->assertSee($employee->name);
+        $this->post(route('office-target-proposals.review', $proposal), ['decision' => 'approve', 'review_notes' => 'Approved.'])->assertSessionHasNoErrors()->assertRedirect();
+        $target = OfficeTarget::sole();
+        $this->assertDatabaseHas('office_target_employee', ['office_target_id' => $target->id, 'user_id' => $employee->id,
+            'allocated_target_value' => $data['target_value'], 'assigned_by' => $head->id, 'accepted_at' => null]);
+        $this->actingAs($employee)->get(route('performance-targets.index'))->assertOk()->assertSee($target->title);
+        $this->assertSame($target->id, $employee->notifications()->sole()->data['target_id']);
+    }
 }

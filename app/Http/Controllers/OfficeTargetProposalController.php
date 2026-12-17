@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\{EvaluationCycle, Office, OfficeTarget, TargetProposal, User, WorkflowAudit};
+use App\Notifications\EmployeeTargetAssignedNotification;
 use App\Notifications\TargetProposalNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class OfficeTargetProposalController extends Controller
 {
@@ -27,7 +29,10 @@ class OfficeTargetProposalController extends Controller
             });
         }
 
-        return view('office-target-proposals.index', ['proposals' => $query->latest()->paginate(15)]);
+        $proposals = $query->latest()->paginate(15);
+        $assignees = User::whereIn('id', $proposals->getCollection()->pluck('proposal.employee_id')->filter())->pluck('name', 'id');
+
+        return view('office-target-proposals.index', compact('proposals', 'assignees'));
     }
 
     public function create(Request $request)
@@ -35,7 +40,15 @@ class OfficeTargetProposalController extends Controller
         abort_unless($request->user()->canProposeOfficeTarget(), 403);
         $proposal = $request->filled('proposal_id') ? TargetProposal::findOrFail($request->integer('proposal_id')) : null;
         if ($proposal) abort_unless($proposal->submitted_by === $request->user()->id && $proposal->state === 'returned' && ($proposal->proposal['kind'] ?? '') === 'office_target', 403);
-        return view('office-target-proposals.create', ['proposal' => $proposal, 'cycles' => EvaluationCycle::where('status', 'open')->where('planning_enabled', false)->orderByDesc('year')->get()]);
+        $employeeTarget = $request->boolean('for_employee') || isset($proposal->proposal['employee_id']);
+        abort_if($employeeTarget && ! $request->user()->canProposeEmployeeTarget(), 403);
+
+        return view('office-target-proposals.create', [
+            'proposal' => $proposal,
+            'employeeTarget' => $employeeTarget,
+            'employees' => $employeeTarget ? $this->employees($request->user()->office_id, $request->user()->id)->orderBy('name')->get() : collect(),
+            'cycles' => EvaluationCycle::where('status', 'open')->where('planning_enabled', false)->orderByDesc('year')->get(),
+        ]);
     }
 
     public function store(Request $request)
@@ -44,6 +57,8 @@ class OfficeTargetProposalController extends Controller
         $data = $request->validate([
             'evaluation_cycle_id' => ['required', 'integer', 'exists:evaluation_cycles,id'],
             'proposal_id' => ['nullable', 'integer', 'exists:target_proposals,id'],
+            'for_employee' => ['sometimes', 'boolean'],
+            'employee_id' => ['required_if:for_employee,1', 'nullable', 'integer'],
             'program' => ['required', 'string', 'max:5000'],
             'program_outcome' => ['required', 'string', 'max:5000'],
             'title' => ['required', 'string', 'max:255'],
@@ -60,7 +75,11 @@ class OfficeTargetProposalController extends Controller
             $office = Office::whereKey($request->user()->office_id)->lockForUpdate()->firstOrFail();
             $request->user()->setRelation('office', $office);
             abort_unless($request->user()->canProposeOfficeTarget(), 403);
-            $payload = [...collect($data)->except(['proposal_id', 'evaluation_cycle_id'])->all(), 'kind' => 'office_target'];
+            if (isset($data['employee_id'])) {
+                abort_unless($request->user()->canProposeEmployeeTarget()
+                    && $this->employees($office->id, $request->user()->id)->whereKey($data['employee_id'])->exists(), 403);
+            }
+            $payload = [...collect($data)->except(['proposal_id', 'evaluation_cycle_id', 'for_employee'])->all(), 'kind' => 'office_target'];
             if (! empty($data['proposal_id'])) {
                 $proposal = TargetProposal::whereKey($data['proposal_id'])->lockForUpdate()->firstOrFail();
                 abort_unless($proposal->submitted_by === $request->user()->id && $proposal->office_id === $office->id && $proposal->state === 'returned' && ($proposal->proposal['kind'] ?? '') === 'office_target', 403);
@@ -93,8 +112,22 @@ class OfficeTargetProposalController extends Controller
             if ($data['decision'] === 'approve') {
                 $office = Office::whereKey($proposal->office_id)->lockForUpdate()->firstOrFail();
                 abort_unless($office->is_active && (int) $office->campus === (int) config('hinunangan.campus_id'), 422, 'The proposing office is no longer active in this campus.');
+                $employee = null;
+                if (isset($values['employee_id'])) {
+                    $employee = $this->employees($office->id, $proposal->submitted_by)->whereKey($values['employee_id'])->lockForUpdate()->first();
+                    if (! $employee) {
+                        throw ValidationException::withMessages(['employee_id' => 'The selected employee is no longer eligible. Return the target so the office head can select another employee.']);
+                    }
+                }
                 $target = OfficeTarget::create([...collect($values)->only(['title', 'success_indicator', 'target_value', 'unit_of_measure', 'weight', 'priority'])->all(), 'created_by' => $request->user()->id, 'evaluation_cycle_id' => $cycle->id, 'start_date' => $cycle->periodStart()->toDateString(), 'deadline' => $cycle->periodEnd()->toDateString(), 'description' => $values['justification']]);
                 $target->offices()->attach($office->id, ['allocated_target_value' => $values['target_value']]);
+                if ($employee) {
+                    $target->assignedEmployees()->attach($employee->id, [
+                        'assigned_by' => $proposal->submitted_by,
+                        'allocated_target_value' => $values['target_value'],
+                    ]);
+                    $employee->notify(new EmployeeTargetAssignedNotification($target, $proposal->author->name));
+                }
                 app(\App\Services\TargetHierarchy::class)->linkAvailableUpcrs($target);
                 $values['approved_office_target_id'] = $target->id;
                 $target->notifyAssignedSupervisors([$office->id]);
@@ -104,5 +137,10 @@ class OfficeTargetProposalController extends Controller
             User::find($proposal->submitted_by)?->notify(new TargetProposalNotification($proposal->id, 'Your office target was '.$proposal->state.'. '.$data['review_notes'], route('office-target-proposals.index', [], false)));
         });
         return back()->with('status', 'Target review recorded.');
+    }
+
+    private function employees(int $officeId, int $headId): \Illuminate\Database\Eloquent\Builder
+    {
+        return User::role('Employee')->where('office_id', $officeId)->whereKeyNot($headId);
     }
 }

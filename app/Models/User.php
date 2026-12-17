@@ -19,6 +19,13 @@ class User extends Authenticatable
             && ($this->hasAnyRole(['Supervisor', 'Unit Head', 'Division Head', 'HR', 'HR Head', 'Planning Officer', 'Campus Director']) || (int) $this->office->head_id === $this->id);
     }
 
+    public function canProposeEmployeeTarget(): bool
+    {
+        return $this->canProposeOfficeTarget() && ($this->office->head_id
+            ? (int) $this->office->head_id === $this->id
+            : $this->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR Head', 'Campus Director']));
+    }
+
     public function organizationalReportType(): ?string
     {
         if ($this->hasRole('Campus Director')) return 'opcr';
