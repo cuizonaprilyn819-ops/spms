@@ -14,7 +14,11 @@ class ReportEvidence
         if ($report instanceof Ipcr && $report->office_target_id) {
             $review = app(TargetMovReview::class);
             if ($review->required($report->officeTarget)) {
-                return $review->hasSubmittedEvidence($report) ? [] : ['Upload the MOV files before submitting this IPCR to your office head.'];
+                $file = $review->submittedFile($report, requireCompletion: true);
+                if (! $file) return ['Upload MOV and mark the target complete before submitting this IPCR to your office head.'];
+                $issue = $review->completionIssue($file);
+
+                return $issue ? [$issue] : [];
             }
             $files = TargetMov::with('analysis')->where('office_target_id', $report->office_target_id)->where('user_id', $report->employee_id)->get();
             return $this->check($files, 'Your assigned target');

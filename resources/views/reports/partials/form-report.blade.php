@@ -4,6 +4,9 @@
             <div class="text-center">
                 <h3 class="text-base font-bold uppercase text-spms-ink">{{ $form['heading'] }}</h3>
                 <p class="mx-auto mt-3 max-w-5xl text-sm leading-6 text-gray-700">{{ $form['commitment'] }}</p>
+                @if($form['linked_pcrs'] ?? [])
+                    <p class="mt-3 text-left text-sm"><strong>Linked PCRs</strong> @foreach($form['linked_pcrs'] as $level => $title){{ $level }} · {{ $title }}@unless($loop->last) | @endunless @endforeach</p>
+                @endif
                 @if($form['strategic_program'] ?? null)<p class="mt-3 text-left text-sm"><strong>Strategic Program:</strong> {{ $form['strategic_program'] }}</p>@endif
                 @if($form['program_outcome'] ?? null)<p class="mt-2 text-left text-sm"><strong>Program Outcome:</strong> {{ $form['program_outcome'] }}</p>@endif
                 @if(empty($form['rows']) && ($form['success_indicators'] ?? null))<p class="mt-2 text-left text-sm"><strong>Success Indicators:</strong> {{ $form['success_indicators'] }}</p>@endif
@@ -60,7 +63,7 @@
                     </tbody>
                 </table>
             </div>
-            @include('reports.exports.mov-appendix')
+            @include('reports.exports.mov-appendix', ['showMovPreviews' => $type === 'ipcr'])
         </section>
     @empty
         <div class="rounded-lg border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-500 shadow-sm">

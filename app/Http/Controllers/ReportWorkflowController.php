@@ -118,9 +118,13 @@ class ReportWorkflowController extends Controller
     public function returnForCorrection(Request $request, string $type, int $report): RedirectResponse
     {
         $form = $this->report($type, $report);
-        abort_if($form instanceof Ipcr && app(\App\Services\TargetMovReview::class)->required($form->officeTarget),
-            422, 'Use the assigned IPCR rating workflow.');
-        $this->authorizeReviewer($request, $form);
+        $review = app(\App\Services\TargetMovReview::class);
+        if ($form instanceof Ipcr && $review->required($form->officeTarget)) {
+            abort_unless(! $request->user()->hasRole('Planning Officer')
+                && ($review->canRate($request->user(), $form) || $review->canApproveHeadReport($request->user(), $form)), 403);
+        } else {
+            $this->authorizeReviewer($request, $form);
+        }
         abort_unless(in_array($form->status, [$form::STATUS_SUBMITTED, $form::STATUS_RESUBMITTED], true), 422);
         $data = $request->validate(['remarks' => ['required', 'string', 'max:5000']]);
         $this->transition($form, $form::STATUS_RETURNED, $request->user()->id, $data['remarks'], ['returned_at' => now()]);
@@ -235,7 +239,7 @@ class ReportWorkflowController extends Controller
     {
         DB::transaction(function () use ($form, $to, $actor, $remarks, $extra): void {
             $movReview = app(\App\Services\TargetMovReview::class);
-            $reviewTarget = $to === 'approved' && $form instanceof Ipcr && $form->office_target_id
+            $reviewTarget = in_array($to, ['submitted', 'resubmitted', 'approved'], true) && $form instanceof Ipcr && $form->office_target_id
                 ? \App\Models\OfficeTarget::whereKey($form->office_target_id)->lockForUpdate()->firstOrFail() : null;
             $current = $form->newQuery()->whereKey($form->id)->lockForUpdate()->firstOrFail();
             if (in_array($to, ['submitted', 'resubmitted'])) {
@@ -246,7 +250,16 @@ class ReportWorkflowController extends Controller
                 abort_unless(in_array($current->status, ['submitted', 'resubmitted']), 422);
             }
             if ($movReview->required($reviewTarget)) {
-                abort_unless($movReview->hasSubmittedEvidence($current, requireCompletion: true), 422, 'Upload MOV and mark the target complete before the office head approves this IPCR.');
+                $submittedMov = $movReview->submittedFile($current, requireCompletion: true);
+                abort_unless($submittedMov, 422, 'Upload MOV and mark the target complete before sending this IPCR for approval.');
+                if ($to !== 'approved') {
+                    $context = json_decode($current->getRawOriginal('target_context') ?? 'null', true) ?? [];
+                    $context['submitted_mov_id'] = $submittedMov->id;
+                    $context['submitted_accomplishment'] = $submittedMov->analysis?->isReady()
+                        ? $submittedMov->analysis->statement : $submittedMov->accomplishment;
+                    $context['submitted_evidence_remarks'] = $submittedMov->analysis?->evidenceRemarks() ?? '';
+                    $current->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)])->save();
+                }
             }
             $from = $current->status;
             $form->setRawAttributes($current->getAttributes(), true);
@@ -297,9 +310,12 @@ class ReportWorkflowController extends Controller
         $reportingHeadIds = \App\Models\Office::whereIn('id', $reportingOfficeIds)->whereNotNull('head_id')->pluck('head_id')->all();
         $assignedReviewerId = $form->commitmentPlan?->reviewer_id;
 
-        return User::query()->whereNotIn('id', array_filter([$form->prepared_by, $form->employee_id]))->where(function ($query) use ($officeId, $reportingOfficeIds, $reportingHeadIds, $assignedReviewerId): void {
+        return User::query()->whereNotIn('id', array_filter([$form->prepared_by, $form->employee_id]))->where(function ($query) use ($form, $officeId, $reportingOfficeIds, $reportingHeadIds, $assignedReviewerId): void {
             if ($officeId) {
                 $query->where(fn ($q) => $q->withRoleAtOffice($officeId, ['Supervisor', 'Division Head', 'Unit Head']));
+            }
+            if ($form instanceof Ipcr && $form->office_target_id && $officeId) {
+                $query->orWhereIn('users.id', Office::whereKey($officeId)->select('head_id'));
             }
             $query->orWhere(fn ($q) => $q->whereHas('roles', fn ($r) => $r->where('name', 'Campus Director'))
                 ->where(fn ($offices) => $offices->whereIn('office_id', $reportingOfficeIds)->orWhereIn('id', $reportingHeadIds)));

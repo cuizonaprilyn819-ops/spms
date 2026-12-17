@@ -159,14 +159,7 @@ class TargetMovController extends Controller
 
     private function authorizeFile(Request $request, TargetMov $targetMov): void
     {
-        $user = $request->user();
-        $managed = app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user);
-        $canReview = in_array((int) $targetMov->office_id, $managed)
-            && $targetMov->target->offices()->whereKey($targetMov->office_id)->exists();
-        $isAssigningDirector = $user->hasAnyRole(['Campus Director', 'Planning Officer']) && (int) $targetMov->target->created_by === (int) $user->id;
-        $canPlanReview = $user->hasRole('Planning Officer') && $targetMov->target->offices()->whereKey($targetMov->office_id)->get()
-            ->contains(fn (Office $office) => app(TargetMovReview::class)->canReviewOffice($user, $office));
-        abort_unless((int) $targetMov->user_id === (int) $user->id || $canReview || $isAssigningDirector || $canPlanReview, 403);
+        abort_unless(app(TargetMovReview::class)->canViewFile($request->user(), $targetMov), 403);
         abort_unless(Storage::disk('local')->exists($targetMov->path), 404);
     }
 }

@@ -35,6 +35,9 @@
         $returned = $requiresMovReview && $latestMov?->planningReview?->action === \App\Services\TargetMovReview::RETURNED;
     @endphp
     @unless($assignment->pivot->accepted_at)<form method="POST" action="{{ route('office-targets.accept', $target) }}" class="mt-3">@csrf @method('PATCH')<button class="rounded-lg border px-4 py-2">Accept assignment</button></form>@endunless
+    @if($requiresMovReview && $assignment->pivot->accepted_at && !$assignment->pivot->completed_at)
+        <a href="{{ $ownReport ? route('ipcrs.show', $ownReport) : route('ipcrs.create', ['office_target_id' => $target->id]) }}" class="spms-button spms-button-secondary mt-3">{{ $ownReport ? 'Open my IPCR draft' : 'Prepare my IPCR draft' }}</a>
+    @endif
     @if($assignment->pivot->completed_at)
         @if($requiresMovReview)
             @php($ownSubmitted = $ownReport && in_array($ownReport->status, [$ownReport::STATUS_SUBMITTED, $ownReport::STATUS_RESUBMITTED], true))

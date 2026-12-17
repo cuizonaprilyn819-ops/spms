@@ -15,6 +15,9 @@ class IpcrWordLayout
             $body .= $this->paragraph('INDIVIDUAL PERFORMANCE COMMITMENT AND REVIEW (IPCR)', 10, true, 'center', after: 12, newPage: $index > 0);
             $office = $school['office'] ? ', '.$school['office'] : '';
             $body .= $this->paragraph('I, '.$school['employee'].$office.', commit to deliver to be rated and agree on the attainment of the following targets in accordance with the indicated measures for the period of '.$form['evaluation_period'].'.', 9, left: 36, firstLine: 27, after: 32);
+            foreach ($form['linked_pcrs'] ?? [] as $level => $title) {
+                $body .= $this->paragraph('Linked '.$level.' · '.$title, 9, left: 36);
+            }
             $body .= $this->paragraph(mb_strtoupper($school['employee']), 9, true, left: 684)
                 .$this->paragraph($school['position'], 9, italic: true, left: 684)
                 .$this->paragraph('Date: ___________', 9, after: 16, left: 684);
@@ -24,10 +27,12 @@ class IpcrWordLayout
             $body .= $this->targetTable($school);
             $body .= $this->signatures($school);
             $body .= $this->paragraph('Legend     1- Quality                2 – Efficiency          3 – Timeliness          4 - Average', italic: true, left: 36);
-            $body .= $this->paragraph('MEANS OF VERIFICATION (MOV)', 11, true, after: 10, newPage: true);
-            foreach ($school['evidence'] as $file) {
-                $body .= $this->paragraph($file['reference'].'. '.$file['name'], bold: true)
-                    .$this->paragraph($file['description'] ?? '', after: 6);
+            if ($school['evidence'] || ($form['approved'] ?? false)) {
+                $body .= $this->paragraph('MEANS OF VERIFICATION (MOV)', 11, true, after: 10, newPage: true);
+                foreach ($school['evidence'] as $file) {
+                    $body .= $this->paragraph($file['reference'].'. '.$file['name'], bold: true)
+                        .$this->paragraph($file['description'] ?? '', after: 6);
+                }
             }
         }
 

@@ -21,10 +21,16 @@ class PcrTargetMatrix
             ->orderByDesc('id')->get();
         $planningSources = $sources->whereNotNull('performance_target_id')->groupBy('performance_target_id')->map->first();
         $officeSources = $sources->whereNotNull('office_target_id')->groupBy('office_target_id')->map->first();
+        $fileOfficeIds = $report instanceof Ipcr ? [$report->responsibleOffice()?->id]
+            : $legacy->flatMap(fn ($target) => $target->offices->modelKeys())->unique()->all();
         $files = TargetMov::whereIn('office_target_id', $legacy->modelKeys())
-            ->whereIn('office_id', $legacy->flatMap(fn ($target) => $target->offices->modelKeys())->unique()->all())
+            ->whereIn('office_id', $fileOfficeIds)
             ->when($report instanceof Ipcr, fn ($query) => $query->where('user_id', $report->employee_id))
             ->with('analysis')->orderBy('id')->get()->groupBy('office_target_id');
+        $individualReports = $report instanceof Ipcr && $legacy->isNotEmpty()
+            ? Ipcr::where('employee_id', $report->employee_id)->where('office_id', $report->responsibleOffice()?->id)
+                ->whereIn('office_target_id', $legacy->modelKeys())->get()->keyBy('office_target_id')
+            : collect();
         $appendix = [];
         $lines = collect();
 
@@ -71,19 +77,34 @@ class PcrTargetMatrix
             }
             $progress = app(OfficeTargetProgress::class)->row($target, $people, $required);
             $unit = $target->unit_of_measure;
-            $measure = $target->success_indicator.($required === null ? '' : "\nAssigned: ".$this->number($required).' '.$unit);
+            $individual = $individualReports->get($target->id);
+            if ($report instanceof Ipcr && (int) $report->office_target_id === $target->id) {
+                $individual = $report;
+            }
+            $measure = ($individual?->success_indicators ?: $target->success_indicator)
+                .($required === null ? '' : "\nAssigned: ".$this->number($required).' '.$unit);
             $actual = 'Reported: '.$this->number($progress['completed']).' '.$unit
                 .($required === null ? '' : ' of '.$this->number($required).' '.$unit);
-            $currentFiles = $files->get($target->id, collect())->whereIn('office_id', $target->offices->modelKeys())
-                ->groupBy(fn ($file) => $file->office_id.'-'.$file->user_id)->flatMap(function ($uploads) {
-                    $latest = $uploads->last();
+            $context = json_decode($individual?->getRawOriginal('target_context') ?? 'null', true) ?? [];
+            $submittedId = $individual && in_array($individual->status, [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED, Ipcr::STATUS_APPROVED], true)
+                ? ($context['submitted_mov_id'] ?? null) : null;
+            $currentFiles = $files->get($target->id, collect())->whereIn('office_id', $report instanceof Ipcr ? $fileOfficeIds : $target->offices->modelKeys())
+                ->groupBy(fn ($file) => $file->office_id.'-'.$file->user_id)->flatMap(function ($uploads) use ($submittedId) {
+                    $latest = $submittedId ? $uploads->firstWhere('id', $submittedId) : $uploads->last();
+                    if (! $latest) return [];
                     $batch = $latest->submission_context['batch_id'] ?? null;
 
                     return $batch ? $uploads->filter(fn ($file) => ($file->submission_context['batch_id'] ?? null) === $batch)->all() : [$latest];
                 });
-            $statements = $currentFiles->map(fn ($file) => $file->analysis?->isReady() && $file->analysis->statement
-                ? $file->analysis->statement : $file->accomplishment)->filter()->unique()->implode("\n\n");
-            if ($statements !== '') {
+            $statements = $currentFiles->map(function ($file) {
+                if ($file->analysis?->isReady() && filled($file->analysis->statement)) return $file->analysis->statement;
+
+                return ($file->submission_context['flow'] ?? null) !== 'files-first' ? $file->accomplishment : null;
+            })->filter()->unique()->implode("\n\n");
+            if ($report instanceof Ipcr && ! ($report->isApproved() && ! isset($context['submitted_mov_id']))) {
+                $actual = $submittedId && array_key_exists('submitted_accomplishment', $context)
+                    ? (string) $context['submitted_accomplishment'] : $statements;
+            } elseif ($statements !== '') {
                 $actual .= "\n".$statements;
             }
             $objective = $hierarchy['objective'] ?? $source['program'] ?? $target->title;
@@ -94,6 +115,11 @@ class PcrTargetMatrix
                     [$report->quality_rating, $report->efficiency_rating, $report->timeliness_rating, $report->average_rating]);
                 $ratings[4] = $report->rating_remarks ?? '';
             }
+            if ($report instanceof Ipcr) {
+                $notes = $submittedId && isset($context['submitted_evidence_remarks']) ? $context['submitted_evidence_remarks']
+                    : $currentFiles->map(fn ($file) => $file->analysis?->evidenceRemarks())->filter()->unique()->implode("\n");
+                if ($notes !== '') $ratings[4] = trim($ratings[4]."\nAI evidence note: ".$notes);
+            }
             $row = match ($type) {
                 'ipcr' => [$measure, '', $actual, ...$ratings],
                 'upcr' => [$objective, $measure, '', $accountable, $actual, ...$ratings],
@@ -101,7 +127,7 @@ class PcrTargetMatrix
             };
             $documents = $currentFiles->map(fn ($file) => [
                 'key' => 'target-mov-'.$file->id, 'name' => $file->original_name, 'description' => $file->accomplishment,
-                'url' => route('target-movs.download', $file),
+                'url' => route('target-movs.download', $file), 'preview_url' => route('target-movs.preview', $file), 'target_mov_id' => $file->id,
             ]);
             $lines->push($this->line($type, $target->title, $hierarchy, $row, $documents, $appendix, $target->weight));
         }
@@ -119,7 +145,7 @@ class PcrTargetMatrix
         }
         $office = $report instanceof Opcr ? $report->office : $report->responsibleOffice();
         $period = app(PcrCompliance::class)->cycle($report)?->id;
-        if (! $office || ! $period) {
+        if (! $office || (! $period && (! $report instanceof Ipcr || ! $report->office_target_id))) {
             return new \Illuminate\Database\Eloquent\Collection;
         }
         $ids = [$office->id];
@@ -134,11 +160,20 @@ class PcrTargetMatrix
             }
         }
         $inScope = fn ($offices) => $offices->whereIn('offices.id', $ids);
-        $query = OfficeTarget::where('evaluation_cycle_id', $period)->whereNull('performance_target_id')
-            ->whereHas('offices', $inScope)->with(['offices' => $inScope, 'assignedEmployees', 'strategicObjective.strategicGoal']);
+        $query = OfficeTarget::whereNull('performance_target_id')
+            ->with(['offices' => $inScope, 'assignedEmployees', 'strategicObjective.strategicGoal']);
         if ($report instanceof Ipcr) {
-            $query->where(fn ($assigned) => $assigned->whereKey($report->office_target_id)
-                ->orWhereHas('assignedEmployees', fn ($people) => $people->whereKey($report->employee_id)->where('users.office_id', $office->id)));
+            $query->where(function ($assigned) use ($report, $office, $period, $inScope) {
+                $assigned->where(fn ($linked) => $linked->whereKey($report->office_target_id)
+                    ->where(fn ($offices) => $offices->whereHas('offices', $inScope)->orWhereDoesntHave('offices')));
+                if ($period) {
+                    $assigned->orWhere(fn ($samePeriod) => $samePeriod->where('evaluation_cycle_id', $period)
+                        ->whereHas('offices', $inScope)
+                        ->whereHas('assignedEmployees', fn ($people) => $people->whereKey($report->employee_id)->where('users.office_id', $office->id)));
+                }
+            });
+        } else {
+            $query->where('evaluation_cycle_id', $period)->whereHas('offices', $inScope);
         }
 
         return $query->orderBy('id')->get();

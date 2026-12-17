@@ -168,6 +168,7 @@ class ReportController extends Controller
         if ($fontDirectory && is_file($fontDirectory.'/arial.ttf')) {
             $data['ipcrArial'] = str_replace('\\', '/', $fontDirectory);
         }
+        $data['ipcrEvidenceImages'] = app(\App\Services\IpcrPdfFormat::class)->evidenceImages($data['forms'], request()->user());
 
         $pdf = Pdf::loadView('reports.exports.ipcr', $data)->setPaper('legal', 'landscape');
         if (isset($data['ipcrArial'])) {
@@ -456,6 +457,8 @@ class ReportController extends Controller
             'heading' => $schoolPdf && $type === 'dpcr'
                 ? 'DEVELOPMENT PERFORMANCE COMMITMENT AND REVIEW (DPCR)' : $this->formHeading($type),
             'school_format' => $schoolFormat,
+            'approved' => $record->isApproved(),
+            'linked_pcrs' => $record instanceof Ipcr ? app(\App\Services\ReportTargetContext::class)->linkedPcrs($record->upcr) : [],
             'strategic_program' => app(\App\Services\ReportTargetContext::class)->display($record)['strategic_program'] ?? null,
             'program_outcome' => app(\App\Services\ReportTargetContext::class)->display($record)['program_outcome'] ?? null,
             'success_indicators' => $record->success_indicators,

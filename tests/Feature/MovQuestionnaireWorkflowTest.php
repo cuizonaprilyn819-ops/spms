@@ -55,6 +55,31 @@ class MovQuestionnaireWorkflowTest extends TestCase
             ->assertSee('AI could not prepare the questions. Please retry.');
     }
 
+    public function test_employee_can_generate_an_ipcr_draft_with_goals_and_targets_before_uploading_mov(): void
+    {
+        [$user, $target] = $this->fixture();
+        config(['spms.ai.enabled' => false]);
+        $cycle = \App\Models\EvaluationCycle::create(['year' => 2026, 'semester' => \App\Models\EvaluationCycle::SECOND_SEMESTER, 'status' => 'open']);
+        $target->update(['evaluation_cycle_id' => $cycle->id]);
+        $document = \App\Models\TargetDocument::create(['created_by' => $user->id, 'evaluation_cycle_id' => $cycle->id,
+            'original_name' => 'Planning.pdf', 'path' => 'planning.pdf', 'mime_type' => 'application/pdf']);
+        $document->drafts()->create(['office_target_id' => $target->id, 'proposal' => ['goal_hierarchy' => [
+            'category' => 'Core Functions', 'goal_title' => 'University communications', 'objective' => 'Publish campus updates',
+        ]]]);
+
+        $this->get(route('ipcrs.create', ['office_target_id' => $target->id]))->assertOk()
+            ->assertSee('University communications')->assertSee('Publish campus updates');
+        $this->post(route('ipcrs.store'), ['office_target_id' => $target->id, 'title' => 'My communication IPCR',
+            'success_indicators' => 'I will submit two campus updates.'])->assertSessionHasNoErrors()->assertRedirect();
+
+        $report = Ipcr::sole();
+        $this->assertSame(Ipcr::STATUS_DRAFT, $report->status);
+        $this->get(route('reports.show', 'ipcr'))->assertOk()->assertViewHas('forms', fn ($forms) =>
+            str_contains($forms[0]['rows'][0][0], 'Publish campus updates')
+            && str_contains($forms[0]['rows'][0][0], 'I will submit two campus updates.') && $forms[0]['rows'][0][2] === '');
+        $this->patch(route('report-workflow.submit', ['ipcr', $report]))->assertSessionHasErrors('mov');
+    }
+
     public function test_report_action_is_outside_mov_and_questions_open_through_browser_api(): void
     {
         [, $target] = $this->fixture();

@@ -12,7 +12,13 @@
                     @if($sourceTarget)
                         <input type="hidden" name="office_target_id" value="{{ $sourceTarget->id }}">
                         <p class="spms-alert rounded-lg bg-blue-50 p-4 text-sm" data-tone="info">Preparing an IPCR from your assigned target: {{ $sourceTarget->title }}</p>
-                        <p class="text-sm">Office: {{ auth()->user()->office?->name }} → UPCR: {{ $sourceUpcr?->title ?? 'Pending office UPCR link' }} → {{ auth()->user()->name }} (IPCR)</p>
+                        <x-document-goal-path :proposal="$planningSource" />
+                        @php($linkedPcrs = app(\App\Services\ReportTargetContext::class)->linkedPcrs($sourceUpcr))
+                        <div class="text-sm">
+                            <h3 class="font-semibold">Linked PCRs</h3>
+                            @forelse($linkedPcrs as $level => $title)<p>{{ $level }} · {{ $title }}</p>
+                            @empty<p>Pending office UPCR link</p>@endforelse
+                        </div>
                     @else
                     @if($upcrs->isEmpty())
                         <div class="spms-alert rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800" data-tone="warning">No approved UPCR is available for your office. Your Supervisor must submit and obtain approval for the UPCR first.</div>
@@ -62,7 +68,7 @@
 
                     <div class="flex items-center justify-end gap-3">
                         <a href="{{ route('ipcrs.index') }}" class="rounded-lg border border-gray-300 px-5 py-3 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Cancel</a>
-                        <x-primary-button>Create IPCR</x-primary-button>
+                        <x-primary-button>Save IPCR draft</x-primary-button>
                     </div>
                 </form>
             </div>

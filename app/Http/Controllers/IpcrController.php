@@ -42,6 +42,7 @@ class IpcrController extends Controller
         $sourceTarget = null;
         $sourceUpcr = null;
         $individualIndicator = null;
+        $planningSource = [];
         if (request()->filled('office_target_id')) {
             $sourceTarget = OfficeTarget::findOrFail(request()->integer('office_target_id'));
             $assignment = app(\App\Services\ReportTargetContext::class)->individualAssignment($sourceTarget->id, request()->user()->id, request()->user()->office_id);
@@ -52,12 +53,14 @@ class IpcrController extends Controller
                 $individualIndicator = 'I will complete my assigned share of '.$quantity.' '.$assignment['unit_of_measure'].' within the rating period.';
             }
             $sourceUpcr = app(\App\Services\TargetHierarchy::class)->findUpcr($sourceTarget, request()->user());
+            $planningSource = app(\App\Services\ReportTargetContext::class)->planningSource($sourceTarget);
         }
 
         return view('ipcrs.create', [
             'sourceTarget' => $sourceTarget,
             'sourceUpcr' => $sourceUpcr,
             'individualIndicator' => $individualIndicator,
+            'planningSource' => $planningSource,
             'upcrs' => Upcr::with(['dpcr.opcr.evaluationCycle', 'opcr.evaluationCycle', 'dpcr.opcr.office', 'opcr.office', 'employee'])
                 ->forReportOffices([request()->user()->office_id])
                 ->where('status', Upcr::STATUS_APPROVED)
@@ -149,8 +152,19 @@ class IpcrController extends Controller
         }
         abort_unless(Ipcr::legacyVisibleTo(request()->user())->whereKey($ipcr->id)->exists(), 403);
 
+        $review = app(\App\Services\TargetMovReview::class);
+        $mov = $ipcr->office_target_id ? $review->submittedFile($ipcr) : null;
+        $supportingFiles = $mov ? app(\App\Services\EvidenceFiles::class)->group($mov)
+            ->filter(fn ($file) => $review->canViewFile(request()->user(), $file)) : collect();
+        $context = json_decode($ipcr->getRawOriginal('target_context') ?? 'null', true) ?? [];
+        $submitted = in_array($ipcr->status, [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED, Ipcr::STATUS_APPROVED], true);
         return view('ipcrs.show', [
             'ipcr' => $ipcr->load(['upcr.dpcr.opcr.evaluationCycle', 'upcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'upcr.opcr.office', 'employee.office', 'preparedBy', 'approvedBy', 'statusHistories.actor']),
+            'supportingFiles' => $supportingFiles,
+            'actualAccomplishment' => $submitted && array_key_exists('submitted_accomplishment', $context)
+                ? $context['submitted_accomplishment'] : ($mov?->analysis?->isReady() ? $mov->analysis->statement : ''),
+            'evidenceRemarks' => $submitted && isset($context['submitted_evidence_remarks'])
+                ? $context['submitted_evidence_remarks'] : $mov?->analysis?->evidenceRemarks(),
         ]);
     }
 

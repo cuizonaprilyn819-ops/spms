@@ -22,6 +22,8 @@
             <x-report-attachments :report="$ipcr" type="ipcr" />
             @if($ipcr->office_target_id)
                 <div class="mt-6 rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+                    <h3 class="text-lg font-bold text-spms-ink">Supporting documents</h3>
+                    @foreach($supportingFiles as $file)<x-mov-preview :mov="$file" />@endforeach
                     <a href="{{ route('office-targets.show', $ipcr->office_target_id) }}#target-movs" class="font-semibold text-spms-navy underline">View Target MOV</a>
                 </div>
             @endif
@@ -67,10 +69,24 @@
                         <div class="mt-3 whitespace-pre-line rounded-lg border border-gray-200 bg-spms-surface p-4 text-sm leading-6 text-gray-700">{{ $ipcr->success_indicators ?: 'No success indicators encoded yet.' }}</div>
                     </section>
 
+                    @if($ipcr->office_target_id)
+                        <section>
+                            <h3 class="text-lg font-bold text-spms-ink">Actual accomplishment</h3>
+                            <div class="mt-3 whitespace-pre-line rounded-lg border border-gray-200 bg-spms-surface p-4 text-sm leading-6 text-gray-700">{{ $actualAccomplishment }}</div>
+                        </section>
+                        @if(filled($ipcr->rating_remarks) || filled($evidenceRemarks))
+                            <section>
+                                <h3 class="text-lg font-bold text-spms-ink">Remarks</h3>
+                                @if(filled($ipcr->rating_remarks))<p class="mt-1 whitespace-pre-line text-sm">{{ $ipcr->rating_remarks }}</p>@endif
+                                @if(filled($evidenceRemarks))<p class="mt-1 whitespace-pre-line text-sm">AI evidence note: {{ $evidenceRemarks }}</p>@endif
+                            </section>
+                        @endif
+                    @else
                     <section>
                         <h3 class="text-lg font-bold text-spms-ink">Targets</h3>
                         <div class="mt-3 whitespace-pre-line rounded-lg border border-gray-200 bg-spms-surface p-4 text-sm leading-6 text-gray-700">{{ $ipcr->targets ?: 'No targets encoded yet.' }}</div>
                     </section>
+                    @endif
                 </div>
             </div>
         </div>

@@ -21,6 +21,14 @@ class EvidenceAnalysis extends Model
         return $this->status === 'completed' && ! $this->isProcessing();
     }
 
+    public function evidenceRemarks(): string
+    {
+        if (! $this->isReady()) return '';
+
+        return collect([$this->findings['discrepancies'] ?? null, $this->findings['limitations'] ?? null])
+            ->filter(fn ($note) => filled($note))->unique()->implode("\n");
+    }
+
     public function processingFeedback(): array
     {
         $queued = $this->status === 'queued' && ($this->findings['processing']['state'] ?? null) !== 'running';

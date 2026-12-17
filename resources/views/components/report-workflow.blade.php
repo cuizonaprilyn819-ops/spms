@@ -18,10 +18,13 @@
     $ratingMov = $responsibleHead || ($requiresMovReview && $headApprovalOnly) ? $movReview->submittedFile($report, requireCompletion: true) : null;
     $readyToRate = $ratingMov !== null;
 @endphp
-@if(($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))
+@if(!empty(array_filter($reportContext['goal_hierarchy'] ?? [])) || ($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))
 <section class="mb-4 space-y-3 rounded-lg border bg-white p-4 text-sm">
-<div><h3 class="font-bold">Strategic Program</h3><p class="mt-1 whitespace-pre-line">{{ $reportContext['strategic_program'] ?? 'Not specified in source' }}</p></div>
-<div><h3 class="font-bold">Program Outcome</h3><p class="mt-1 whitespace-pre-line">{{ $reportContext['program_outcome'] ?? 'Not specified in source' }}</p></div>
+@foreach(['category' => 'Goal category', 'goal_title' => 'Strategic goal', 'objective' => 'Objective'] as $field => $label)
+    @if(filled($reportContext['goal_hierarchy'][$field] ?? null))<div><h3 class="font-bold">{{ $label }}</h3><p class="mt-1 whitespace-pre-line">{{ $reportContext['goal_hierarchy'][$field] }}</p></div>@endif
+@endforeach
+@if(filled($reportContext['strategic_program'] ?? null))<div><h3 class="font-bold">Strategic Program</h3><p class="mt-1 whitespace-pre-line">{{ $reportContext['strategic_program'] }}</p></div>@endif
+@if(filled($reportContext['program_outcome'] ?? null))<div><h3 class="font-bold">Program Outcome</h3><p class="mt-1 whitespace-pre-line">{{ $reportContext['program_outcome'] }}</p></div>@endif
 @if($reportContext['paraphrased_at'] ?? null)<p class="text-xs text-gray-500">AI wording prepared for review. Compare with the source before submission.</p>@endif
 </section>
 @endif
@@ -58,7 +61,7 @@
 
         </div>
     </div>
-    @if($canReview && !$requiresMovReview)
+    @if($requiresMovReview ? ($reviewable && ($responsibleHead || $headApprovalOnly)) : $canReview)
     <details id="return-corrections-{{ $type }}-{{ $report->id }}" class="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4" @if($errors->has('remarks')) open @endif>
         <summary class="cursor-pointer text-sm font-semibold text-amber-800">Return for correction</summary>
         <form method="POST" action="{{ route('report-workflow.return', [$type, $report]) }}" class="mt-4 space-y-3">@csrf @method('PATCH')

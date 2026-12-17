@@ -40,6 +40,18 @@ class TargetMovReview
         return $reviewer->hasRole('Planning Officer') && app(PlanningOrganization::class)->hasGrant($reviewer, $office);
     }
 
+    public function canViewFile(User $user, TargetMov $file): bool
+    {
+        if ((int) $file->user_id === $user->id) return true;
+
+        $target = $file->target;
+        if ($user->hasAnyRole(['Campus Director', 'Planning Officer']) && (int) $target->created_by === $user->id) return true;
+
+        $office = $target->offices()->find($file->office_id);
+        return $office && (in_array((int) $office->id, app(TargetHierarchy::class)->managedOfficeIds($user), true)
+            || $this->canReviewOffice($user, $office));
+    }
+
     public function canDecide(User $reviewer, TargetMov $file, Office $office): bool
     {
         return $reviewer->id !== (int) $file->user_id
@@ -134,7 +146,16 @@ class TargetMovReview
     public function submittedFile(Ipcr $report, bool $requireCompletion = false): ?TargetMov
     {
         $officeId = $report->responsibleOffice()?->id;
-        $file = $officeId ? $this->latest($report->office_target_id, $report->employee_id, $officeId) : null;
+        $context = json_decode($report->getRawOriginal('target_context') ?? 'null', true) ?? [];
+        $submittedId = in_array($report->status, [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED, Ipcr::STATUS_APPROVED], true)
+            ? ($context['submitted_mov_id'] ?? null) : null;
+        $file = null;
+        if ($officeId && $report->office_target_id) {
+            $file = $submittedId
+                ? TargetMov::where('office_id', $officeId)->where('office_target_id', $report->office_target_id)
+                    ->where('user_id', $report->employee_id)->find($submittedId)
+                : $this->latest($report->office_target_id, $report->employee_id, $officeId);
+        }
 
         if ($requireCompletion && ! $report->officeTarget?->assignedEmployees()
             ->whereKey($report->employee_id)->wherePivotNotNull('completed_at')->exists()) {

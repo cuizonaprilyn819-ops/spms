@@ -1,7 +1,7 @@
 <?php
 namespace Tests\Feature;
 
-use App\Models\{Office, OfficeTarget, User};
+use App\Models\{Ipcr, Office, OfficeTarget, User};
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -91,6 +91,7 @@ class OfficeTargetEmployeeTest extends TestCase
         $ratingLink = route('ipcrs.show', $report).'#ipcr-rating';
         $this->actingAs($employee)->patch(route('report-workflow.submit', ['ipcr', $report]))
             ->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertEquals($old->id, json_decode($report->fresh()->getRawOriginal('target_context'), true)['submitted_mov_id']);
         $this->get(route('office-targets.show', $target))->assertOk()->assertSee('View submitted IPCR');
         $approvedNotices = fn (User $user) => $user->notifications()->get()->filter(
             fn ($notice) => ($notice->data['title'] ?? null) === 'IPCR report approved',
@@ -99,7 +100,14 @@ class OfficeTargetEmployeeTest extends TestCase
         $this->actingAs($head)->get(route('office-targets.show', $target))->assertOk()
             ->assertSee('Rate it')->assertSee($ratingLink);
         $this->get(route('ipcrs.show', $report))->assertOk()->assertSee('Save rating')
-            ->assertSee('Suggest ratings with AI')->assertSee('id="ipcr-rating"', false);
+            ->assertSee('Return for correction')->assertSee('Suggest ratings with AI')->assertSee('id="ipcr-rating"', false);
+        $this->patch(route('report-workflow.return', ['ipcr', $report]), ['remarks' => 'Clarify the completion date.'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(Ipcr::STATUS_RETURNED, $report->fresh()->status);
+        $this->assertSame('Clarify the completion date.', $report->statusHistories()->latest('id')->first()->remarks);
+        $this->actingAs($employee)->patch(route('report-workflow.submit', ['ipcr', $report]))
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->actingAs($head);
         $this->postJson($suggestUrl)->assertUnprocessable()->assertJsonPath('message', 'AI ratings need readable findings from the submitted MOV. You can enter ratings manually.');
         $old->update(['submission_context' => ['reported_completed_value' => 2]]);
         $old->analysis()->create(['status' => 'completed', 'findings' => [

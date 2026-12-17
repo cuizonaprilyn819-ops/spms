@@ -44,6 +44,9 @@
     <div @class(['sheet' => !$loop->first])>
         <h1>INDIVIDUAL PERFORMANCE COMMITMENT AND REVIEW (IPCR)</h1>
         <p class="commitment">I, <strong><em><u>{{ $school['employee'] }}</u></em></strong>@if($school['office']), <em>{{ $school['office'] }}</em>@endif, commit to deliver to be rated and agree on the attainment of the following targets in accordance with the indicated measures for the period of <em>{{ $form['evaluation_period'] }}</em>.</p>
+        @if($form['linked_pcrs'])
+            <p style="margin: 6pt 0 0 36pt"><strong>Linked PCRs</strong> @foreach($form['linked_pcrs'] as $level => $title){{ $level }} · {{ $title }}@unless($loop->last) &nbsp; | &nbsp; @endunless @endforeach</p>
+        @endif
         <div class="signature"><strong>{{ mb_strtoupper($school['employee']) }}</strong><br><em>{{ $school['position'] }}</em><br>Date: ___________</div>
         <table class="opening">
             <colgroup><col style="width:269pt"><col style="width:341pt"><col style="width:260pt"></colgroup>
@@ -86,12 +89,17 @@
         </table>
         <p class="legend">Legend &nbsp;&nbsp;&nbsp; 1- Quality &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 2 – Efficiency &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 3 – Timeliness &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 4 - Average</p>
     </div>
+    @if($school['evidence'] || $form['approved'])
     <div class="sheet">
-        <h2 class="mov-title">MEANS OF VERIFICATION (MOV)</h2>
+        <h2 class="mov-title">SUPPORTING DOCUMENTS · MEANS OF VERIFICATION (MOV)</h2>
         @foreach($school['evidence'] as $evidence)
             <p class="evidence"><strong>{{ $evidence['reference'] }}. <a href="{{ $evidence['url'] }}">{{ $evidence['name'] }}</a></strong><br>{{ $evidence['description'] }}</p>
+            @if(isset($ipcrEvidenceImages[$evidence['target_mov_id'] ?? null]))
+                <img src="{{ $ipcrEvidenceImages[$evidence['target_mov_id']] }}" alt="{{ $evidence['name'] }}" style="max-width: 640pt; max-height: 320pt; margin-bottom: 12pt;">
+            @endif
         @endforeach
     </div>
+    @endif
 @empty
     <h1>INDIVIDUAL PERFORMANCE COMMITMENT AND REVIEW (IPCR)</h1>
     <p>No records available for this report.</p>
