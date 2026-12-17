@@ -15,10 +15,10 @@
             <p class="font-semibold {{ $sufficient ? 'text-green-800' : 'text-amber-800' }}">{{ $sufficient ? 'Evidence meets the target' : ($pendingQuestions ? 'A few details are needed' : 'More evidence is needed') }}</p>
             <p class="mt-2 text-sm leading-relaxed text-gray-700">{{ \Illuminate\Support\Str::limit($analysis->summary, 240) }}</p>
             @if(isset($evidence->submission_context['reported_completed_value']) && array_key_exists('reported_quantity_supported', $analysis->findings ?? []))
-                <p class="mt-2 text-sm">
-                    Reported total: <strong>{{ $evidence->submission_context['reported_completed_value'] }}</strong>
-                    · Quantity supported by MOV: <strong>{{ $analysis->findings['verified_completed_value'] ?? 'Not established' }}</strong>
-                </p>
+                <dl class="mt-3 flex flex-wrap gap-x-8 gap-y-2 text-sm">
+                    <div><dt class="text-gray-600">Reported total</dt><dd class="font-semibold">{{ $evidence->submission_context['reported_completed_value'] }}</dd></div>
+                    <div><dt class="text-gray-600">Quantity supported by MOV</dt><dd class="font-semibold">{{ $analysis->findings['verified_completed_value'] ?? 'Not established' }}</dd></div>
+                </dl>
                 @unless($analysis->findings['reported_quantity_supported'])
                     <p class="mt-1 text-sm font-semibold text-amber-800">The MOV does not yet verify the full reported quantity.</p>
                 @endunless
@@ -49,18 +49,47 @@
         </form>
         @endif
         <details class="mt-4 rounded-lg border border-gray-200 bg-white p-4">
-        <summary class="cursor-pointer text-sm font-semibold text-spms-navy">View full AI findings and references</summary>
-        @if($analysis->findings['mov_title'] ?? null)<h4 class="mt-4 text-sm font-bold">MOV title</h4><p class="mt-1 text-sm">{{ $analysis->findings['mov_title'] }}</p>@endif
-        @if($analysis->findings['mov_description'] ?? null)<p class="mt-2 whitespace-pre-line text-sm">{{ $analysis->findings['mov_description'] }}</p>@endif
-        @if($analysis->findings['user_data_summary'] ?? null)<h4 class="mt-4 text-sm font-bold">User-provided data</h4><p class="mt-1 whitespace-pre-line text-sm">{{ $analysis->findings['user_data_summary'] }}</p>@endif
-        @if($analysis->findings['file_findings_summary'] ?? null)<h4 class="mt-4 text-sm font-bold">Findings from uploaded files</h4><p class="mt-1 whitespace-pre-line text-sm">{{ $analysis->findings['file_findings_summary'] }}</p>@endif
-        @if($analysis->findings['discrepancies'] ?? null)<h4 class="mt-4 text-sm font-bold text-amber-800">Discrepancies or missing evidence</h4><p class="mt-1 whitespace-pre-line text-sm text-amber-800">{{ $analysis->findings['discrepancies'] }}</p>@endif
-        @if($analysis->findings['batch_evidence_ids'] ?? null)<p class="mt-2 text-xs text-gray-500">{{ count($analysis->findings['batch_evidence_ids']) }} uploaded files analyzed together. Repeated copies are not additional accomplishments.</p>@endif
-        @if($analysis->findings['source_excerpts'] ?? null)<details class="mt-3 text-sm"><summary class="cursor-pointer font-semibold">Evidence references</summary><ul class="mt-2 list-disc space-y-1 pl-5">@foreach($analysis->findings['source_excerpts'] as $excerpt)<li>{{ $excerpt }}</li>@endforeach</ul></details>@endif
-        <p class="mt-3 text-sm font-semibold">Target assessment: {{ $sufficient ? 'Evidence satisfies the target' : 'Not confirmed sufficient' }}</p>
-        @if($analysis->findings['target_assessment'] ?? null)<p class="mt-2 text-sm">{{ $analysis->findings['target_assessment'] }}</p>@endif
-        <p class="mt-3 whitespace-pre-line text-sm">{{ $analysis->summary }}</p>
-        @if($analysis->findings['limitations'] ?? null)<p class="mt-2 text-sm text-amber-800">{{ $analysis->findings['limitations'] }}</p>@endif
+            <summary class="cursor-pointer text-sm font-semibold text-spms-navy">View full AI findings and references</summary>
+            <div class="mt-3 divide-y divide-gray-200 text-gray-700">
+                @foreach([
+                    'target_assessment' => 'Target assessment',
+                    'file_findings_summary' => 'Findings from uploaded files',
+                    'discrepancies' => 'Discrepancies or missing evidence',
+                    'limitations' => 'Analysis limitations',
+                    'user_data_summary' => 'User-provided data',
+                ] as $field => $heading)
+                    @if(filled($analysis->findings[$field] ?? null))
+                        <div class="py-3">
+                            <h4 class="text-sm font-semibold text-spms-navy">{{ $heading }}</h4>
+                            <x-evidence-findings-text :text="$analysis->findings[$field]" class="mt-1" />
+                        </div>
+                    @endif
+                @endforeach
+                @if(filled($analysis->summary) && \Illuminate\Support\Str::length($analysis->summary) > 240)
+                    <div class="py-3">
+                        <h4 class="text-sm font-semibold text-spms-navy">Full summary</h4>
+                        <x-evidence-findings-text :text="$analysis->summary" class="mt-1" />
+                    </div>
+                @endif
+                @if(filled($analysis->findings['mov_title'] ?? null) || filled($analysis->findings['mov_description'] ?? null))
+                    <div class="py-3">
+                        <h4 class="text-sm font-semibold text-spms-navy">MOV details</h4>
+                        @if(filled($analysis->findings['mov_title'] ?? null))<p class="mt-1 text-sm font-medium">{{ $analysis->findings['mov_title'] }}</p>@endif
+                        @if(filled($analysis->findings['mov_description'] ?? null))<x-evidence-findings-text :text="$analysis->findings['mov_description']" class="mt-1" />@endif
+                    </div>
+                @endif
+                @if($analysis->findings['source_excerpts'] ?? null)
+                    <details class="py-3 text-sm">
+                        <summary class="cursor-pointer font-semibold text-spms-navy">Evidence references</summary>
+                        <ul class="mt-2 max-w-prose list-disc space-y-2 break-words pl-5 leading-relaxed">
+                            @foreach($analysis->findings['source_excerpts'] as $excerpt)<li>{{ $excerpt }}</li>@endforeach
+                        </ul>
+                    </details>
+                @endif
+                @if($analysis->findings['batch_evidence_ids'] ?? null)
+                    <p class="pt-3 text-xs text-gray-600">{{ count($analysis->findings['batch_evidence_ids']) }} uploaded files analyzed together. Repeated copies are not additional accomplishments.</p>
+                @endif
+            </div>
         </details>
         @if($analysis->statement && ! ($analysis->findings['followup_questions'] ?? []))
             <p class="mt-3 text-xs font-semibold uppercase">Statement used in reports</p>
