@@ -161,7 +161,8 @@ class MovQuestionnaireWorkflowTest extends TestCase
         $this->assertTrue($file->analysis->findings['reported_quantity_supported']);
         $this->assertTrue($file->analysis->findings['satisfies_target']);
         $this->assertNotNull($file->analysis->statement);
-        $this->get(route('office-targets.show', $target))->assertOk()->assertSee('Published article records')->assertDontSee('Save answers and recheck MOV');
+        $this->get(route('office-targets.show', $target))->assertOk()->assertSee('Published article records')
+            ->assertSee('Mark My Target Complete')->assertDontSee('Save answers and recheck MOV');
         $this->post(route('target-movs.complete', $target), ['_method' => 'PATCH'])->assertRedirect();
         $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'completed_value' => 10, 'target_ref' => 'office:'.$target->id,
             'files' => [$this->movImage('revised.png')]])->assertSessionHasNoErrors()->assertRedirect();
@@ -179,6 +180,7 @@ class MovQuestionnaireWorkflowTest extends TestCase
         Http::fakeSequence()->push($this->response([...$this->findings(true),
             'statement' => null, 'source_excerpts' => [], 'limitations' => 'This document contains simulated test evidence.',
             'mov_title' => 'Simulated maintenance evidence', 'mov_description' => 'A simulated test record.', 'followup_questions' => [], 'verified_completed_value' => null,
+            'recommended_evidence' => 'Upload a dated record for each completed output.',
         ]));
         $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'completed_value' => 2, 'target_ref' => 'office:'.$target->id,
             'files' => [$this->movImage('simulated.png')]])->assertSessionHasNoErrors();
@@ -187,10 +189,36 @@ class MovQuestionnaireWorkflowTest extends TestCase
         $this->assertFalse($file->analysis->findings['supported']);
         $this->assertFalse($file->analysis->findings['satisfies_target']);
         $this->assertNull($file->analysis->statement);
-        $this->get(route('office-targets.show', $target))->assertOk()->assertSee('This document contains simulated test evidence.')->assertSee('target remains unverified');
+        $this->get(route('office-targets.show', $target))->assertOk()->assertSee('This document contains simulated test evidence.')
+            ->assertSee('target remains unverified')->assertSee('Upload a dated record for each completed output.')
+            ->assertDontSee('Mark My Target Complete');
+        $this->patch(route('target-movs.complete', $target))->assertUnprocessable();
+        $this->assertNull($target->assignedEmployees()->first()->pivot->completed_at);
         $report = Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $user->id, 'prepared_by' => $user->id, 'title' => 'Test', 'status' => 'draft']);
         $this->assertNotEmpty(app(ReportEvidence::class)->issues($report));
         $this->putJson(route('evidence.statement', ['target-mov', $file->id]), ['statement' => 'Completed the target.'])->assertUnprocessable();
+    }
+
+    public function test_unreadable_mov_requests_a_clearer_image_and_blocks_completion(): void
+    {
+        [$user, $target] = $this->fixture();
+        Http::fakeSequence()->push($this->response([...$this->findings(true),
+            'mov_title' => 'Blurred record', 'mov_description' => 'Details are unreadable.',
+            'unreadable_evidence' => true, 'recommended_evidence' => 'Upload a sharp photo of the signed record.',
+            'followup_questions' => [['id' => 'q1', 'label' => 'What is the date?', 'type' => 'date', 'required' => true]],
+            'verified_completed_value' => 2,
+        ]));
+
+        $this->post(route('movs.store'), ['mov_flow' => 'files-first', 'completed_value' => 2,
+            'target_ref' => 'office:'.$target->id, 'files' => [$this->movImage('blurred.png')]])->assertSessionHasNoErrors();
+
+        $this->get(route('office-targets.show', $target))->assertOk()
+            ->assertSee('Provide a clearer image')->assertSee('Upload a sharp photo of the signed record.')
+            ->assertDontSee('Save answers and recheck MOV')->assertDontSee('Mark My Target Complete');
+        $this->patch(route('target-movs.complete', $target))->assertUnprocessable();
+        $findings = TargetMov::sole()->analysis->findings;
+        $this->assertFalse($findings['satisfies_target']);
+        $this->assertNull($findings['verified_completed_value']);
     }
 
     public function test_report_target_accepts_file_first_batch_and_denies_another_uploaders_target(): void

@@ -18,18 +18,22 @@ use Illuminate\Validation\ValidationException;
 
 class TargetMovController extends Controller
 {
-    public function complete(Request $request, OfficeTarget $officeTarget)
+    public function complete(Request $request, OfficeTarget $officeTarget, TargetMovReview $review)
     {
         CommitmentPlanning::legacyOnly($officeTarget->evaluationCycle);
         $user = $request->user();
         abort_unless($user->office_id && $officeTarget->offices()->whereKey($user->office_id)->exists(), 403);
-        DB::transaction(function () use ($user, $officeTarget) {
+        DB::transaction(function () use ($user, $officeTarget, $review) {
+            OfficeTarget::whereKey($officeTarget->id)->lockForUpdate()->firstOrFail();
             $assignment = DB::table('office_target_employee')->where('office_target_id', $officeTarget->id)->where('user_id', $user->id)->lockForUpdate()->first();
             abort_unless($assignment && $assignment->accepted_at, 403);
             if ($assignment->completed_at) {
                 return;
             }
-            abort_unless(TargetMov::where('office_target_id', $officeTarget->id)->where('user_id', $user->id)->exists(), 422, 'Submit MOV before marking this target complete.');
+            $file = $review->latest($officeTarget->id, $user->id, $user->office_id);
+            if ($issue = $review->completionIssue($file)) {
+                abort(422, $issue);
+            }
             DB::table('office_target_employee')->where('id', $assignment->id)->update(['completed_at' => now(), 'completed_value' => $assignment->completed_value ?? $assignment->allocated_target_value, 'updated_at' => now()]);
             $recipients = User::where('office_id', $user->office_id)->whereHas('roles', fn ($q) => $q->whereIn('name', ['Supervisor', 'Division Head', 'Unit Head', 'HR Head']))->get();
             if ($officeTarget->createdBy?->hasRole('Campus Director')) {

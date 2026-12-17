@@ -1,18 +1,34 @@
 @props(['evidence', 'poll' => true, 'actions' => true])
-@php($analysis = $evidence->analysis)
-@php($type = $evidence instanceof \App\Models\Mov ? 'mov' : ($evidence instanceof \App\Models\PlanningOutput ? 'planning-output' : 'target-mov'))
-@php($owner = $actions && (int) ($type === 'mov' ? $evidence->uploaded_by : ($type === 'planning-output' ? $evidence->submitted_by : $evidence->user_id)) === (int) Auth::id())
-@php($processing = $analysis?->isProcessing())
+@php
+    $analysis = $evidence->analysis;
+    $type = $evidence instanceof \App\Models\Mov ? 'mov' : ($evidence instanceof \App\Models\PlanningOutput ? 'planning-output' : 'target-mov');
+    $owner = $actions && (int) ($type === 'mov' ? $evidence->uploaded_by : ($type === 'planning-output' ? $evidence->submitted_by : $evidence->user_id)) === (int) Auth::id();
+    $processing = $analysis?->isProcessing();
+@endphp
 <section class="mt-5 rounded-lg border border-blue-200 bg-blue-50/40 p-4" @if($poll && $owner && $processing) data-evidence-status="{{ route('evidence.status', [$type, $evidence->id]) }}" data-processing-key="{{ $type }}:{{ $evidence->submission_context['batch_id'] ?? $evidence->id }}" @endif>
     <h3 class="font-bold text-spms-navy">Evidence review</h3>
     @if($evidence->submission_context['questions'] ?? null)
         <details class="mt-3 text-sm"><summary class="cursor-pointer font-semibold">Your submitted answers</summary><dl class="mt-3 space-y-3">@foreach($evidence->submission_context['questions'] as $question)<div><dt class="font-semibold">{{ $question['label'] }}</dt><dd class="mt-1 whitespace-pre-line">{{ $evidence->submission_context['answers'][$question['id']] ?? 'Not provided' }}</dd></div>@endforeach</dl></details>
     @endif
     @if($analysis?->status === 'completed' && !$processing)
-        @php($pendingQuestions = ! empty($analysis->findings['followup_questions']))
-        @php($sufficient = ! $pendingQuestions && ($analysis->findings['satisfies_target'] ?? false) && ($analysis->findings['supported'] ?? false))
+        @php
+            $pendingQuestions = ! empty($analysis->findings['followup_questions']);
+            $unreadable = ! empty($analysis->findings['unreadable_evidence']);
+            $sufficient = ! $unreadable && ! $pendingQuestions && ($analysis->findings['satisfies_target'] ?? false) && ($analysis->findings['supported'] ?? false);
+            $canComplete = false;
+            if ($sufficient && $owner && $type === 'target-mov' && (int) $evidence->office_id === (int) Auth::user()->office_id
+                && (config('spms.ai.enabled') || ($evidence->submission_context['flow'] ?? null) === 'files-first')) {
+                $target = $evidence->target;
+                $review = app(\App\Services\TargetMovReview::class);
+                $canComplete = $target && !$target->evaluationCycle?->planning_enabled
+                    && !$review->uploadsLocked($target->id, $evidence->user_id)
+                    && !$review->completionIssue($evidence)
+                    && $review->latest($target->id, $evidence->user_id, $evidence->office_id)?->is($evidence)
+                    && $target->assignedEmployees()->whereKey($evidence->user_id)->wherePivotNotNull('accepted_at')->wherePivotNull('completed_at')->exists();
+            }
+        @endphp
         <div class="mt-3 rounded-lg border p-4 {{ $sufficient ? 'border-green-200 bg-green-50' : 'border-amber-200 bg-amber-50' }}">
-            <p class="font-semibold {{ $sufficient ? 'text-green-800' : 'text-amber-800' }}">{{ $sufficient ? 'Evidence meets the target' : ($pendingQuestions ? 'A few details are needed' : 'More evidence is needed') }}</p>
+            <p @if($unreadable) role="alert" @endif class="font-semibold {{ $sufficient ? 'text-green-800' : 'text-amber-800' }}">{{ $unreadable ? 'AI could not read the MOV. Provide a clearer image.' : ($sufficient ? 'Evidence meets the target' : ($pendingQuestions ? 'A few details are needed' : 'More evidence is needed')) }}</p>
             <p class="mt-2 text-sm leading-relaxed text-gray-700">{{ \Illuminate\Support\Str::limit($analysis->summary, 240) }}</p>
             @if(isset($evidence->submission_context['reported_completed_value']) && array_key_exists('reported_quantity_supported', $analysis->findings ?? []))
                 <dl class="mt-3 flex flex-wrap gap-x-8 gap-y-2 text-sm">
@@ -23,7 +39,20 @@
                     <p class="mt-1 text-sm font-semibold text-amber-800">The MOV does not yet verify the full reported quantity.</p>
                 @endunless
             @endif
-            <p class="mt-3 text-sm font-semibold">{{ $sufficient ? 'Next: review your report summary. Your supervisor makes the final decision.' : ($pendingQuestions ? 'Next: answer the questions below.' : 'Next: provide clearer or additional supporting files. Retrying the same file may give the same result.') }}</p>
+            @if(! $sufficient && filled($analysis->findings['recommended_evidence'] ?? null))
+                <h4 class="mt-3 text-sm font-semibold">What to upload</h4>
+                <x-evidence-findings-text :text="$analysis->findings['recommended_evidence']" class="mt-1" />
+            @endif
+            @if($canComplete)
+                <form method="POST" action="{{ route('target-movs.complete', $target) }}" class="mt-3">
+                    @csrf @method('PATCH')
+                    <x-primary-button>Mark My Target Complete</x-primary-button>
+                </form>
+            @elseif(!$unreadable && !$sufficient)
+                <p class="mt-3 text-sm font-semibold">{{ $pendingQuestions ? 'Answer the questions below.' : 'Upload supporting files that show the target and reported quantity.' }}</p>
+            @elseif($sufficient && $type !== 'target-mov')
+                <p class="mt-3 text-sm font-semibold">Review your report summary before submitting.</p>
+            @endif
             @if($owner && ! $sufficient && ! $pendingQuestions && $type !== 'planning-output')
                 <a data-action-plain href="{{ route('movs.create', $type === 'mov' ? ['performance_target_id' => $evidence->performance_target_id] : ['office_target_id' => $evidence->office_target_id]) }}" class="mt-3 inline-flex rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-semibold text-amber-800">Upload revised MOV</a>
                 <p class="mt-1 text-xs text-gray-600">Include all supporting files in the new upload.</p>
@@ -110,7 +139,7 @@
             <p class="mt-3 text-sm text-amber-800">No supported report statement could be generated from this file.</p>
         @endif
     @elseif($analysis?->status === 'failed' && !$processing)
-        <p class="mt-3 text-sm text-amber-800">{{ $analysis->error }}</p>
+        <p role="alert" class="mt-3 text-sm text-amber-800">{{ $analysis->error }}</p>
     @elseif($processing)
         @php($feedback = $analysis->processingFeedback())
         <p role="status" data-processing-label class="mt-3 text-sm font-semibold">{{ $feedback['label'] }}</p>

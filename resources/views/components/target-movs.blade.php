@@ -31,8 +31,8 @@
     @elseif($canSubmit)
     @php
         $assignment = $assignments->get($user->id) ?? $target->assignedEmployees()->whereKey($user->id)->first();
-        $returned = $requiresMovReview && $assignment->pivot->accepted_at
-            && $movReview->latest($target->id, $user->id, $user->office_id)?->planningReview?->action === \App\Services\TargetMovReview::RETURNED;
+        $latestMov = $assignment->pivot->accepted_at ? $movReview->latest($target->id, $user->id, $user->office_id) : null;
+        $returned = $requiresMovReview && $latestMov?->planningReview?->action === \App\Services\TargetMovReview::RETURNED;
     @endphp
     @unless($assignment->pivot->accepted_at)<form method="POST" action="{{ route('office-targets.accept', $target) }}" class="mt-3">@csrf @method('PATCH')<button class="rounded-lg border px-4 py-2">Accept assignment</button></form>@endunless
     @if($assignment->pivot->completed_at)
@@ -43,7 +43,7 @@
         @else
             <p class="mt-3 text-sm text-green-700">You marked this target complete. The evaluator will rate your work afterward.</p>
         @endif
-    @elseif(\App\Models\TargetMov::where('office_target_id', $target->id)->where('user_id', $user->id)->exists())
+    @elseif($latestMov && !config('spms.ai.enabled') && ($latestMov->submission_context['flow'] ?? null) !== 'files-first')
         <form method="POST" action="{{ route('target-movs.complete', $target) }}" class="mt-4">
             @csrf @method('PATCH')
             <x-primary-button>Mark My Target Complete</x-primary-button>

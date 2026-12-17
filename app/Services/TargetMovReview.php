@@ -93,6 +93,39 @@ class TargetMovReview
         return $batch ? $files->where('submission_context->batch_id', $batch)->orderBy('id')->first() : $newest;
     }
 
+    public function completionIssue(?TargetMov $file): ?string
+    {
+        if (! $file) {
+            return 'Submit MOV before marking this target complete.';
+        }
+
+        $filesFirst = ($file->submission_context['flow'] ?? null) === 'files-first';
+        if (! $filesFirst && ! config('spms.ai.enabled')) {
+            return null;
+        }
+
+        $analysis = $file->analysis;
+        $findings = $analysis?->findings ?? [];
+        if ($analysis?->status === 'failed') {
+            return 'MOV analysis failed. Review the message below before marking this target complete.';
+        }
+        if (! $analysis?->isReady()) {
+            return 'Wait for MOV analysis before marking this target complete.';
+        }
+        if (! empty($findings['unreadable_evidence'])) {
+            return 'AI could not read the MOV. Upload a clearer image before marking this target complete.';
+        }
+        if (! empty($findings['followup_questions'])) {
+            return 'Answer the MOV follow-up questions before marking this target complete.';
+        }
+        if (empty($findings['supported']) || empty($findings['satisfies_target'])
+            || (isset($file->submission_context['reported_completed_value']) && empty($findings['reported_quantity_supported']))) {
+            return 'Upload evidence that supports the target and your reported quantity before marking it complete.';
+        }
+
+        return null;
+    }
+
     public function hasSubmittedEvidence(Ipcr $report, bool $requireCompletion = false): bool
     {
         return $this->submittedFile($report, $requireCompletion) !== null;
