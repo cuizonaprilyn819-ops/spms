@@ -49,18 +49,25 @@ class OpcrManagementTest extends TestCase
         $response->assertSee($opcr->title);
     }
 
-    public function test_campus_directors_can_approve_opcrs(): void
+    public function test_campus_directors_can_approve_opcrs_only_for_direct_child_offices(): void
     {
         $this->seed(RoleSeeder::class);
 
-        $approver = User::factory()->create();
+        $parent = Office::factory()->activeForCampus()->create();
+        $child = Office::factory()->activeForCampus()->create();
+        $approver = User::factory()->create(['office_id' => $parent->id]);
         $approver->assignRole('Campus Director');
-        $opcr = Opcr::factoryLike()->create(['status' => Opcr::STATUS_SUBMITTED]);
+        $parent->update(['head_id' => $approver->id]);
+        $opcr = Opcr::factoryLike()->create(['office' => $child, 'status' => Opcr::STATUS_SUBMITTED]);
+        $approve = route('report-workflow.approve', ['type' => 'opcr', 'report' => $opcr->id]);
 
+        $this->actingAs($approver)->patch($approve)->assertForbidden();
+        $this->assertSame(Opcr::STATUS_SUBMITTED, $opcr->fresh()->status);
+
+        $child->update(['parent_office_id' => $parent->id]);
         $response = $this
-            ->actingAs($approver)
             ->from(route('opcrs.show', $opcr))
-            ->patch(route('report-workflow.approve', ['type' => 'opcr', 'report' => $opcr->id]));
+            ->patch($approve);
 
         $response->assertRedirect(route('opcrs.show', $opcr));
 
