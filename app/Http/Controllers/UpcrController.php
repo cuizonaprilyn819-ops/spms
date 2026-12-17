@@ -4,10 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\Dpcr;
 use App\Models\Office;
+use App\Models\OfficeTarget;
 use App\Models\Upcr;
 use App\Models\User;
 use App\Services\CommitmentPlanning;
 use App\Services\PlanningOrganization;
+use App\Services\TargetDocumentAi;
+use App\Services\TargetHierarchy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -77,6 +80,38 @@ class UpcrController extends Controller
         }
 
         $dpcr->opcr->evaluationCycle->ensurePcrCreationOpen();
+        $office = $request->user()->office;
+        $assigned = OfficeTarget::where('evaluation_cycle_id', $dpcr->opcr->evaluation_cycle_id)
+            ->whereNull('performance_target_id')
+            ->whereHas('offices', fn ($offices) => $offices->whereKey($office->id))
+            ->with(['offices' => fn ($offices) => $offices->whereKey($office->id)])
+            ->orderBy('id')->get();
+        $sourceLines = $assigned->map(function (OfficeTarget $target) {
+            $quantity = $target->offices->first()->pivot->allocated_target_value;
+
+            return $target->title.' — '.$target->success_indicator
+                .($quantity === null ? '' : ' · Unit allocation '.$quantity.' '.$target->unit_of_measure);
+        })->implode("\n");
+        $sourceLines = \Illuminate\Support\Str::limit($sourceLines, 5000, '');
+        $status = 'UPCR created successfully.';
+        if ($sourceLines !== '') {
+            $data['targets'] = $data['targets'] ?? $sourceLines;
+            if (! filled($data['success_indicators'] ?? null)) {
+                $data['success_indicators'] = $sourceLines;
+                if (config('spms.ai.enabled') && config('spms.ai.api_key')) {
+                    try {
+                        $summary = app(TargetDocumentAi::class)->reportWording([
+                            'office' => $office->name,
+                            'success_indicators' => $sourceLines,
+                        ], officeSummary: true);
+                        $data['success_indicators'] = $summary['success_indicators'];
+                        $status = 'UPCR draft created with an AI summary of your unit’s targets.';
+                    } catch (\RuntimeException) {
+                        $status = 'UPCR draft created with the assigned target wording. AI could not prepare the summary.';
+                    }
+                }
+            }
+        }
         $upcr = Upcr::create([
             ...$data,
             'title' => Upcr::FORM_TITLE,
@@ -84,11 +119,11 @@ class UpcrController extends Controller
             'prepared_by' => $request->user()->id,
         ]);
 
-        \App\Models\OfficeTarget::where('evaluation_cycle_id', $dpcr->opcr->evaluation_cycle_id)->whereHas('offices', fn ($q) => $q->whereKey($request->user()->office_id))->each(fn ($target) => app(\App\Services\TargetHierarchy::class)->linkAvailableUpcrs($target));
+        $assigned->each(fn ($target) => app(TargetHierarchy::class)->linkAvailableUpcrs($target));
 
         return redirect()
             ->route('upcrs.show', $upcr)
-            ->with('status', 'UPCR created successfully.');
+            ->with('status', $status);
     }
 
     private function officeHead(Office $office): ?User

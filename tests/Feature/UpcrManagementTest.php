@@ -76,6 +76,44 @@ class UpcrManagementTest extends TestCase
         $response->assertSee($upcr->title);
     }
 
+    public function test_upcr_automatically_summarizes_only_the_units_assigned_targets(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $office = Office::factory()->activeForCampus()->create(['name' => 'CISA Unit']);
+        $other = Office::factory()->activeForCampus()->create();
+        $head = User::factory()->create(['office_id' => $office->id])->assignRole('Unit Head');
+        $office->update(['head_id' => $head->id]);
+        $opcr = Opcr::factoryLike()->create(['office' => $office, 'status' => Opcr::STATUS_APPROVED]);
+        $dpcr = Dpcr::factoryLike()->create(['opcr' => $opcr, 'employee' => $head, 'status' => Dpcr::STATUS_APPROVED]);
+        $attributes = ['title' => 'Maintain campus systems', 'success_indicator' => 'Complete preventive maintenance',
+            'target_value' => 10, 'unit_of_measure' => 'systems', 'weight' => 10, 'deadline' => '2026-06-30',
+            'priority' => 'medium', 'created_by' => $head->id, 'evaluation_cycle_id' => $opcr->evaluation_cycle_id];
+        $target = \App\Models\OfficeTarget::create($attributes);
+        $target->offices()->attach([$office->id => ['allocated_target_value' => 4], $other->id => ['allocated_target_value' => 6]]);
+        \App\Models\OfficeTarget::create([...$attributes, 'title' => 'Another office target'])->offices()
+            ->attach($other->id, ['allocated_target_value' => 10]);
+
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test']);
+        \Illuminate\Support\Facades\Http::fake(['api.openai.com/*' => \Illuminate\Support\Facades\Http::response([
+            'status' => 'completed', 'output' => [['type' => 'message', 'content' => [[
+                'type' => 'output_text', 'text' => json_encode([
+                    'strategic_program' => null, 'program_outcome' => null,
+                    'success_indicators' => 'The CISA Unit maintains reliable campus systems through preventive maintenance.',
+                ]),
+            ]]]],
+        ])]);
+
+        $this->actingAs($head)->post(route('upcrs.store'), ['dpcr_id' => $dpcr->id])->assertSessionHasNoErrors()->assertRedirect();
+        $report = Upcr::sole();
+        $this->assertSame(Upcr::FORM_TITLE, $report->title);
+        $this->assertStringStartsWith('The CISA Unit maintains reliable campus systems', $report->success_indicators);
+        $this->assertMatchesRegularExpression('/Unit allocation 4(?:\.00)? systems/', $report->targets);
+        $this->assertStringNotContainsString('Another office target', $report->targets);
+        \Illuminate\Support\Facades\Http::assertSent(fn ($request) => str_contains($request['instructions'], 'office-level summary')
+            && str_contains(json_encode($request['input']), 'CISA Unit')
+            && ! str_contains(json_encode($request['input']), 'Another office target'));
+    }
+
     public function test_upcr_is_unique_per_configured_head_and_dpcr(): void
     {
         $this->seed(RoleSeeder::class);

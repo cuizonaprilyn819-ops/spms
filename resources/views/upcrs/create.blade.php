@@ -32,17 +32,7 @@
                         <x-input-error :messages="$errors->get('office_head')" class="mt-2" />
                     </div>
 
-                    <div>
-                        <x-input-label for="success_indicators" :value="__('Success Indicators')" />
-                        <textarea id="success_indicators" name="success_indicators" rows="5" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" placeholder="List UPCR success indicators.">{{ old('success_indicators') }}</textarea>
-                        <x-input-error :messages="$errors->get('success_indicators')" class="mt-2" />
-                    </div>
-
-                    <div>
-                        <x-input-label for="targets" :value="__('Targets')" />
-                        <textarea id="targets" name="targets" rows="5" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" placeholder="List targets aligned with the DPCR.">{{ old('targets') }}</textarea>
-                        <x-input-error :messages="$errors->get('targets')" class="mt-2" />
-                    </div>
+                    <p class="text-sm text-gray-600">SPMS adds the unit’s assigned targets for this evaluation period and drafts an office-level summary. Review and edit the wording in the UPCR draft.</p>
 
                     <div class="flex items-center justify-end gap-3">
                         <a href="{{ route('upcrs.index') }}" class="rounded-lg border border-gray-300 px-5 py-3 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Cancel</a>

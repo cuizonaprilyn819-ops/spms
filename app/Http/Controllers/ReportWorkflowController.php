@@ -73,13 +73,13 @@ class ReportWorkflowController extends Controller
         $context = app(\App\Services\ReportTargetContext::class)->display($form);
         foreach (['strategic_program', 'program_outcome'] as $field) if (! trim($source[$field] ?? '')) $source[$field] = $context[$field] ?? null;
         try {
-            $wording = $ai->reportWording($source);
+            $wording = $ai->reportWording($source, officeSummary: $form instanceof Upcr);
             DB::transaction(function () use ($form, $source, $wording, $request) {
                 $locked = $form->newQuery()->whereKey($form->id)->lockForUpdate()->firstOrFail();
                 abort_unless($locked->isEditableBy($request->user()->id), 403);
                 abort_if($locked->updated_at->ne($form->updated_at), 409, 'The report changed during AI preparation. Reload and retry.');
                 $before = $locked->toArray();
-                $locked->forceFill(['success_indicators' => $wording['success_indicators'], 'targets' => $wording['success_indicators'], 'target_context' => json_encode([...$wording, 'source' => $source, 'paraphrased_at' => now()->toIso8601String()], JSON_THROW_ON_ERROR)])->save();
+                $locked->forceFill(['success_indicators' => $wording['success_indicators'], 'targets' => $locked instanceof Upcr ? $locked->targets : $wording['success_indicators'], 'target_context' => json_encode([...$wording, 'source' => $source, 'paraphrased_at' => now()->toIso8601String()], JSON_THROW_ON_ERROR)])->save();
                 \App\Models\WorkflowAudit::record($locked, 'AI report wording prepared for review', $before, $locked->toArray());
             });
         } catch (\RuntimeException $exception) {
