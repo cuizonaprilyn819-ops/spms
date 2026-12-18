@@ -61,6 +61,7 @@
                         <h3 class="text-lg font-bold text-spms-ink">Targets</h3>
                         <div class="mt-3 whitespace-pre-line rounded-lg border border-gray-200 bg-spms-surface p-4 text-sm leading-6 text-gray-700">{{ $opcr->targets ?: 'No targets encoded yet.' }}</div>
                     </section>
+                    <x-campus-pcr-overview :report="$opcr" />
                 </div>
             </div>
         </div>

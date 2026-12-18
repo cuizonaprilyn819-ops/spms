@@ -122,6 +122,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::get('report-workflow/{type}/{report}/edit', [ReportWorkflowController::class, 'edit'])->name('report-workflow.edit');
     Route::put('report-workflow/{type}/{report}', [ReportWorkflowController::class, 'update'])->name('report-workflow.update');
     Route::post('report-workflow/{type}/{report}/paraphrase', [ReportWorkflowController::class, 'paraphrase'])->middleware('throttle:5,1')->name('report-workflow.paraphrase');
+    Route::post('opcrs/{opcr}/campus-wording', [OpcrController::class, 'campusWording'])->middleware('throttle:5,1')->name('opcrs.campus-wording');
     Route::patch('report-workflow/{type}/{report}/submit', [ReportWorkflowController::class, 'submit'])->name('report-workflow.submit');
     Route::patch('report-workflow/{type}/{report}/return', [ReportWorkflowController::class, 'returnForCorrection'])->name('report-workflow.return');
     Route::patch('report-workflow/{type}/{report}/approve', [ReportWorkflowController::class, 'approve'])->name('report-workflow.approve');

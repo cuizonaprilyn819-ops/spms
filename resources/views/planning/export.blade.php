@@ -15,4 +15,16 @@
 @php($t=$row['target'])
 @php($s=$row['summary'])<tr><td>#{{ $t->id }} {{ $t->target }}<br>Root #{{ $t->root_target_id }} · Parent #{{ $t->parent_target_id }}<br>{{ $t->source_evidence }}@if($t->scope_metadata)<br>Coverage: {{ $t->scope_metadata['coverage'] }} · {{ $t->scope_metadata['quantity_basis'] }} · Entered {{ $t->scope_metadata['entered_quantity'] }} {{ $t->unit }}<br>Responsible departments: {{ \App\Models\Office::whereIn('id',$t->scope_metadata['recipient_ids'])->pluck('name')->join('; ') }}@endif</td><td>{{ $t->measurement }} · {{ $t->success_indicator }}<br>{{ $t->standards }}<br>Due {{ $t->deadline->format('M d, Y') }}</td><td>{{ $t->quantity }} {{ $t->unit }}</td><td>{{ $s['reported'] ?? 'Unavailable' }}</td><td>{{ $s['validated'] ?? 'Unavailable' }}</td><td>{{ $s['unallocated'] ?? 'Not applicable' }}</td><td>@foreach($s['outputs'] as $output)@if($output->analysis?->status === 'completed' && $output->analysis->statement)<p>{{ $output->analysis->statement }}</p>@endif @endforeach</td></tr>
 @endforeach</tbody></table>
+@if ($plan->report instanceof \App\Models\Opcr)
+    @php($rollup = app(\App\Services\CampusPcrOverview::class)->saved($plan->report))
+    @if (!empty($rollup['rows']))
+        <h2>Campus targets from child reports</h2>
+        <p>{{ $rollup['summary'] }}</p>
+        <table><thead><tr><th>Target</th><th>Campus success indicator</th></tr></thead><tbody>
+        @foreach ($rollup['rows'] as $row)
+            <tr><td>{{ $row['title'] }}</td><td>{{ $row['indicator'] }}</td></tr>
+        @endforeach
+        </tbody></table>
+    @endif
+@endif
 </body></html>

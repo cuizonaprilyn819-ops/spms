@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Opcr;
 use App\Notifications\ApprovalNotification;
+use App\Services\CampusPcrOverview;
 use App\Services\PlanningOrganization;
+use App\Services\TargetDocumentAi;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -64,10 +66,43 @@ class OpcrController extends Controller
             return redirect()->route('planning.show', $opcr->commitmentPlan);
         }
         $this->authorizeOfficeAccess(request(), $opcr);
-
         return view('opcrs.show', [
             'opcr' => $opcr->load(['evaluationCycle', 'office', 'preparedBy', 'approvedBy', 'statusHistories.actor']),
         ]);
+    }
+
+    public function campusWording(Request $request, Opcr $opcr, CampusPcrOverview $overview, TargetDocumentAi $ai): RedirectResponse
+    {
+        abort_unless($overview->canPrepare($opcr, $request->user()), 403);
+        abort_unless($opcr->evaluationCycle?->isOpen(), 422);
+        $sources = $overview->sources($opcr);
+        $draft = $overview->draftSource($opcr, $sources);
+        if (! $draft['target_rows']) return back()->withErrors(['campus_wording' => 'There are no approved child report targets to summarize yet.']);
+
+        try {
+            $wording = $ai->reportWording($draft, officeSummary: true);
+        } catch (\RuntimeException $exception) {
+            return back()->withErrors(['campus_wording' => $exception->getMessage()]);
+        }
+        $rows = collect($draft['target_rows'])->map(fn ($row) => [
+            'id' => $row['id'], 'title' => $row['title'],
+            'indicator' => $wording['target_wording'][$row['id']] ?? $row['indicator'],
+        ])->all();
+        $sourceKeys = $sources->map(fn ($child) => [$child->getMorphClass(), $child->id])->all();
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($overview, $opcr, $draft, $wording, $rows, $sourceKeys) {
+            $current = Opcr::whereKey($opcr->id)->lockForUpdate()->firstOrFail();
+            $sources = $overview->sources($current);
+            $currentKeys = $sources->map(fn ($child) => [$child->getMorphClass(), $child->id])->all();
+            abort_unless($current->evaluationCycle?->isOpen() && $currentKeys === $sourceKeys
+                && $overview->draftSource($current, $sources) === $draft, 422, 'The child reports changed. Generate the wording again.');
+            $context = json_decode($current->getRawOriginal('target_context') ?? 'null', true) ?? [];
+            $context['campus_rollup'] = ['summary' => $wording['success_indicators'], 'target_wording' => $wording['target_wording'] ?? [],
+                'rows' => $rows, 'sources' => $sourceKeys];
+            $current->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)])->save();
+        });
+
+        return back()->with('status', 'Campus target wording is ready for review.');
     }
 
     public function approve(Request $request, Opcr $opcr): RedirectResponse

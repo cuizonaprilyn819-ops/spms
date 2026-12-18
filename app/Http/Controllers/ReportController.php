@@ -468,6 +468,12 @@ class ReportController extends Controller
 
             return $row;
         })->all();
+        if ($record instanceof Opcr) {
+            foreach (app(\App\Services\CampusPcrOverview::class)->saved($record)['rows'] ?? [] as $campusRow) {
+                if (str_starts_with($campusRow['id'], 'office-') || str_starts_with($campusRow['id'], 'performance-')) continue;
+                $rows[] = [$campusRow['title'], '', $campusRow['indicator'], ...array_fill(0, 8, '')];
+            }
+        }
 
         $schoolFormat = $schoolPdf && $type === 'ipcr' ? app(\App\Services\IpcrPdfFormat::class)->data($record, $matrix, $ratedOnly) : [];
         if ($combined && $schoolFormat) {

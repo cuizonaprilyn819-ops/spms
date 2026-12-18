@@ -9,6 +9,7 @@
     $canApproveCommitment = auth()->id() === $plan->reviewer_id && $plan->state === 'submitted' && $canReviewOffice;
 @endphp
 <x-plan-lineage :plan="$plan" />
+@if ($plan->level === 'opcr')<x-campus-pcr-overview :report="$plan->report" />@endif
 @if($plan->state !== 'approved')<x-pcr-compliance :report="$plan->report" :type="$plan->level" />@endif
 <div class="flex flex-wrap items-center justify-between gap-3"><nav class="spms-plan-path" aria-label="Target reporting levels">@foreach($plan->cycle->planningLevels() as $level=>$levelLabel)<span @if(($plan->level_label==='University OPCR' ? 'university' : $plan->level)===$level) aria-current="step" @endif>{{ $levelLabel }}</span>@unless($loop->last)<span aria-hidden="true">→</span>@endunless @endforeach</nav><x-planning-status :state="$plan->state" /></div>
 <nav class="spms-section-nav" aria-label="Plan sections"><a href="#responsibility" aria-current="location">Commitments</a><a href="#plan-targets">Targets</a>@if($plan->state==='approved')<a href="#performance-review">Final review</a>@endif<a href="#planning-history">History</a></nav>

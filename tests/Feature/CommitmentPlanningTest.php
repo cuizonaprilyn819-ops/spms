@@ -128,6 +128,28 @@ class CommitmentPlanningTest extends TestCase
         $this->get(route('planning.export', [$root, 'excel']))->assertOk()->assertStreamedContent(view('planning.export', ['plan' => $root, 'lines' => $root->targets()->get()->map(fn ($t) => ['target' => $t, 'summary' => $this->engine->summary($t)])])->render());
     }
 
+    public function test_campus_wording_uses_approved_child_commitments_without_changing_the_plan(): void
+    {
+        [$campus, $opcr, $target] = $this->root();
+        [$division, $allocated] = $this->link($opcr, $target, $this->office('division', $campus), 'dpcr', 20);
+        $this->approve($division);
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test']);
+        $indicator = 'The campus will process eligible requests correctly and on time.';
+        Http::fake(['api.openai.com/*' => Http::response(['status' => 'completed', 'output' => [
+            ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode([
+                'strategic_program' => null, 'program_outcome' => null, 'success_indicators' => $indicator,
+                'target_wording' => ['performance-'.$target->id => $indicator],
+            ])]]],
+        ]])]);
+
+        $this->actingAs($campus->head)->from(route('planning.show', $opcr))
+            ->post(route('opcrs.campus-wording', $opcr->report))->assertRedirect()->assertSessionHasNoErrors();
+        $this->get(route('planning.show', $opcr))->assertOk()->assertSee($indicator)->assertSee('Campus PCR progress');
+        $this->get(route('planning.export', [$opcr, 'excel']))->assertOk();
+        $this->assertSame('approved', $opcr->fresh()->state);
+        $this->assertEquals(20, $allocated->fresh()->quantity);
+    }
+
     public function test_rate_aggregation_uses_underlying_counts_and_does_not_divide_standard(): void
     {
         [$office,$root,$source] = $this->root('rate', 95);

@@ -42,6 +42,10 @@ class PcrTargetMatrix
         $draftOnly = $organizational && in_array($report->status, ['draft', 'returned'], true);
         $childReports = $review && ! $draftOnly ? app(OrganizationalPcrReview::class)->childIpcrs($report)->groupBy('office_target_id') : collect();
         $officeWording = $organizational ? app(OrganizationalPcrReview::class)->context($report)['target_wording'] ?? [] : [];
+        $campusWording = [];
+        if ($report instanceof Opcr) {
+            $campusWording = app(CampusPcrOverview::class)->saved($report)['target_wording'] ?? [];
+        }
         $appendix = [];
         $lines = collect();
 
@@ -64,6 +68,9 @@ class PcrTargetMatrix
                     ]));
             }
             $row = $rows[$index];
+            if (isset($campusWording['performance-'.$target->id])) {
+                $row[2] = $campusWording['performance-'.$target->id];
+            }
             if ($draftOnly) {
                 $row = [...array_slice($row, 0, -6), ...array_fill(0, 6, '')];
                 $documents = collect();
@@ -96,7 +103,7 @@ class PcrTargetMatrix
             if ($report instanceof Ipcr && (int) $report->office_target_id === $target->id) {
                 $individual = $report;
             }
-            $measure = ($individual?->success_indicators ?: ($officeWording[$target->id] ?? $target->success_indicator))
+            $measure = ($individual?->success_indicators ?: ($campusWording['office-'.$target->id] ?? $officeWording[$target->id] ?? $target->success_indicator))
                 .($required === null ? '' : "\nAssigned: ".$this->number($required).' '.$unit);
             $actual = 'Reported: '.$this->number($progress['completed']).' '.$unit
                 .($required === null ? '' : ' of '.$this->number($required).' '.$unit);
