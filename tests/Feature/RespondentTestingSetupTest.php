@@ -6,7 +6,6 @@ use App\Models\CommitmentPlan;
 use App\Models\EvaluationCycle;
 use App\Models\Office;
 use App\Models\User;
-use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -18,15 +17,13 @@ class RespondentTestingSetupTest extends TestCase
 
     public function test_setup_creates_usable_roles_and_draft_targets_and_refuses_to_overwrite_a_run(): void
     {
-        $this->seed(RoleSeeder::class);
-        User::factory()->create()->assignRole('Administrator');
         $filename = 'respondent-qa-'.Str::uuid().'.json';
         $path = base_path('tmp/'.$filename);
         try {
             $this->artisan('spms:create-respondent-testing', ['--handout' => $filename])->assertSuccessful();
             $handout = json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
-            $this->assertCount(6, $handout['accounts']);
-            $this->assertEqualsCanonicalizing(['HR', 'Campus Director', 'Employee', 'Planning Officer', 'Unit Head', 'Division Head'], array_column($handout['accounts'], 'role'));
+            $this->assertCount(7, $handout['accounts']);
+            $this->assertEqualsCanonicalizing(['Administrator', 'HR', 'Campus Director', 'Employee', 'Planning Officer', 'Unit Head', 'Division Head'], array_column($handout['accounts'], 'role'));
             $this->assertFalse(User::role('HR Head')->exists());
             $this->assertSame(1, User::role('HR')->count());
             $this->assertSame(5, Office::count());

@@ -1,8 +1,8 @@
 # Respondent system testing
 
-The six respondent roles are HR, Campus Director, Employee, Planning Officer, Unit Head and Division Head. Administrator access is used to configure the system before testing.
+The seven testing roles are Administrator, HR, Campus Director, Employee, Planning Officer, Unit Head and Division Head. Administrator configures the system before respondents start.
 
-Run `php artisan spms:create-respondent-testing --administrator=EXISTING_ADMIN_EMAIL` once on a local or testing installation. The command creates an unused January–June 2027 period, six respondent accounts, five verified sample offices and three draft Campus OPCR targets. Use `--year=YYYY` for another unused first semester. It refuses duplicate sample identifiers and preserves existing records.
+Run `php artisan spms:create-respondent-testing` once on a local or testing installation. The command creates an unused January–June 2027 period, seven testing accounts, five verified sample offices and three draft Campus OPCR targets. Use `--year=YYYY` for another unused first semester. It refuses duplicate sample identifiers and preserves existing records.
 
 The private login handout is `tmp/respondent-testing-accounts.json`, excluded from Git. Each generated password uses lowercase letters and digits. The existing local sample accounts have the easy password requested by the operator, recorded in that handout. Credentials created in the local project database require separate provisioning in the Railway survey database before they work on the online site.
 
