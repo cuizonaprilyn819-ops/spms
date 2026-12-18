@@ -263,10 +263,17 @@ class TargetDocumentController extends Controller
             }
             $heading = $anchor->goalGroupHeading();
             $drafts = $allDrafts->filter(fn ($draft) => $draft->goalGroupHeading() === $heading);
-            if ($drafts->contains(fn ($draft) => $draft->office_target_id || $draft->performance_target_id)) {
-                throw ValidationException::withMessages(['goal_group' => 'This goal contains assigned or imported targets and cannot be renamed.']);
+            $hasLinkedTargets = $drafts->contains(fn ($draft) => $draft->office_target_id || $draft->performance_target_id);
+            $currentWeight = $anchor->proposal['goal_hierarchy']['category_weight'] ?? null;
+            $currentWeight = $currentWeight === null ? null : (float) $currentWeight;
+            $requestedWeight = isset($data['goal_category_weight']) ? (float) $data['goal_category_weight'] : null;
+            if ($hasLinkedTargets && ! array_key_exists('goal_category_weight', $data)) {
+                $requestedWeight = $currentWeight;
             }
-            $newHeading = TargetDocumentDraft::goalHeading($data['goal_category'], $data['goal_category_weight'] ?? null);
+            if ($hasLinkedTargets && $requestedWeight !== $currentWeight) {
+                throw ValidationException::withMessages(['goal_category_weight' => 'Goal weight cannot change after a target is assigned or imported.']);
+            }
+            $newHeading = TargetDocumentDraft::goalHeading($data['goal_category'], $requestedWeight);
             if ($allDrafts->contains(fn ($draft) => $draft->goalGroupHeading() !== $heading
                 && mb_strtolower($draft->goalGroupHeading()) === mb_strtolower($newHeading))) {
                 throw ValidationException::withMessages(['goal_category' => 'Another goal already has this name and weight.']);
@@ -280,7 +287,7 @@ class TargetDocumentController extends Controller
                 $proposal['goal_hierarchy'] = [
                     ...($proposal['goal_hierarchy'] ?? []),
                     'category' => $data['goal_category'],
-                    'category_weight' => isset($data['goal_category_weight']) ? (float) $data['goal_category_weight'] : null,
+                    'category_weight' => $requestedWeight,
                 ];
                 $proposal['goal_category_reviewed'] = true;
                 $draft->update(['proposal' => $proposal]);

@@ -55,6 +55,20 @@ class RespondentReadyScenarioTest extends TestCase
             $document = TargetDocument::sole();
             $this->assertSame('planner@respondents.spms.test', User::findOrFail($document->created_by)->email);
             $this->assertSame(3, $document->drafts()->whereNotNull('performance_target_id')->count());
+            $this->actingAs(User::findOrFail($document->created_by));
+            $this->get(route('target-documents.show', $document))->assertOk()->assertSee('Edit goal');
+            $goal = $document->drafts()->firstOrFail();
+            $this->patch(route('target-documents.goal', $document), [
+                'goal_group' => $goal->id, 'goal_category' => 'Respondent Testing Goals',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+            $this->assertSame(3, $document->drafts->filter(fn ($draft) => $draft->fresh()->goalGroupHeading() === 'Respondent Testing Goals')->count());
+            $this->patch(route('target-documents.goal', $document), [
+                'goal_group' => $goal->id, 'goal_category' => 'Changed weight', 'goal_category_weight' => 80,
+            ])->assertSessionHasErrors('goal_category_weight');
+            $this->assertSame('Respondent Testing Goals', $goal->fresh()->goalGroupHeading());
+            $this->assertSame('approved', $root->fresh()->state);
+            $this->assertEquals(100, $root->targets()->sum('weight'));
+            auth()->forgetGuards();
             Storage::disk('local')->assertExists($document->path);
             $this->assertSame(0, PlanningOutput::count());
             $engine = app(CommitmentPlanning::class);

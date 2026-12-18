@@ -219,6 +219,26 @@ class TargetHierarchyTest extends TestCase
         $this->assertDatabaseCount('office_targets', 0);
     }
 
+    public function test_assigned_goal_can_be_renamed_with_its_existing_weight_preserved(): void
+    {
+        $document = $this->source();
+        $document->update(['status' => 'review']);
+        $target = OfficeTarget::create(['title' => 'Existing assigned target', 'success_indicator' => 'One curriculum',
+            'target_value' => 1, 'unit_of_measure' => 'curricula', 'deadline' => '2026-12-31', 'weight' => 20, 'created_by' => $document->created_by]);
+        $proposal = [...$this->target(), 'goal_hierarchy' => ['category' => 'Original goal', 'category_weight' => 60]];
+        $draft = $document->drafts()->create(['office_target_id' => $target->id, 'proposal' => $proposal]);
+        $unassigned = $document->drafts()->create(['proposal' => $proposal]);
+        $data = ['goal_group' => $draft->id, 'goal_category' => 'Corrected goal'];
+        $this->get(route('target-documents.show', $document))->assertOk()->assertSee('Edit goal')->assertSee('Goal weight is fixed');
+        $this->patch(route('target-documents.goal', $document), $data)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Corrected goal (60%)', $draft->fresh()->goalGroupHeading());
+        $this->assertSame('Corrected goal (60%)', $unassigned->fresh()->goalGroupHeading());
+        $this->assertEquals(20, $target->fresh()->weight);
+        $this->assertSame($target->id, $draft->fresh()->office_target_id);
+        $this->patch(route('target-documents.goal', $document), [...$data, 'goal_category_weight' => 30])
+            ->assertSessionHasErrors('goal_category_weight');
+    }
+
     public function test_invalid_or_failed_hierarchy_read_preserves_previous_drafts(): void
     {
         $document = $this->source();

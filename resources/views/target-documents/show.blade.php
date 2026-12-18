@@ -61,13 +61,13 @@
         @endphp
         @foreach($goals as $goal => $goalDrafts)
         @php
-            $canEditGoal = !$goalDrafts->contains(fn ($draft) => $draft->office_target_id || $draft->performance_target_id);
+            $goalHasLinkedTargets = $goalDrafts->contains(fn ($draft) => $draft->office_target_id || $draft->performance_target_id);
             $goalGroupId = $goalDrafts->first()->id;
             $editingGoal = (string) old('goal_group') === (string) $goalGroupId;
             $goalHierarchy = $goalDrafts->first()->proposal['goal_hierarchy'] ?? [];
         @endphp
         <details class="rounded-xl border border-gray-200 bg-white p-6" @if($editingGoal) open @endif><summary class="cursor-pointer break-words text-lg font-bold"><span class="sr-only">Goal </span>{{ $goal }}</summary>
-            @if($document->status === 'review' && $canEditGoal)
+            @if($document->status === 'review')
                 <details class="mt-4 rounded-lg border border-gray-200 p-4" @if($editingGoal) open @endif>
                     <summary class="cursor-pointer font-semibold text-spms-navy">Edit goal</summary>
                     <form method="POST" action="{{ route('target-documents.goal', $document) }}" class="mt-4 space-y-4">
@@ -83,8 +83,8 @@
                             <div>
                                 <x-input-label for="goal-weight-{{ $goalGroupId }}" value="Goal weight (%)" />
                                 <x-text-input id="goal-weight-{{ $goalGroupId }}" name="goal_category_weight" type="number" min="0" max="100" step="0.01"
-                                    class="mt-1 block w-full" :value="$editingGoal ? old('goal_category_weight') : ($goalHierarchy['category_weight'] ?? '')" />
-                                <p class="mt-1 text-xs text-gray-600">Optional. Use the weight printed on the goal heading.</p>
+                                    class="mt-1 block w-full" :readonly="$goalHasLinkedTargets" :value="$editingGoal ? old('goal_category_weight') : ($goalHierarchy['category_weight'] ?? '')" />
+                                <p class="mt-1 text-xs text-gray-600">{{ $goalHasLinkedTargets ? 'Goal weight is fixed after assignment or import.' : 'Optional. Use the weight printed on the goal heading.' }}</p>
                             </div>
                         </div>
                         <x-primary-button>Save goal</x-primary-button>
