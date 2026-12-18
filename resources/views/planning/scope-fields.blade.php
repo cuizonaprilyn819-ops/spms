@@ -17,7 +17,7 @@
         <label class="spms-choice"><input type="checkbox" name="recipient_ids[]" value="{{ $office->id }}" @checked(in_array($office->id,old('recipient_ids',$scope['recipient_ids'] ?? [])))><span>{{ $office->name }} @if($office->campusRecord) · {{ $office->campusRecord->name }} @endif<small class="block text-slate-600">{{ $office->mandate ?: 'Mandate missing — verification required' }}</small></span></label>
         @if(isset($officeSuggestions[$office->id]))
             @php($suggestion = $officeSuggestions[$office->id])
-            <p class="ml-6 text-sm text-slate-600">AI suggestion@if(isset($suggestion['allocation_percentage'])) · {{ $suggestion['allocation_percentage'] }}%@endif @if(isset($suggestion['allocated_target_value'])) ({{ $suggestion['allocated_target_value'] }} of the total)@endif. {{ $suggestion['reason'] }}</p>
+            <p class="ml-6 text-sm text-slate-600">AI suggestion @if(isset($suggestion['allocation_percentage'])) · {{ $suggestion['allocation_percentage'] }}%@endif @if(isset($suggestion['allocated_target_value'])) ({{ $suggestion['allocated_target_value'] }} of the total)@endif. {{ $suggestion['reason'] }}</p>
         @endif
         @empty<p class="spms-alert" data-tone="warning">No department branches are configured. Verify their reporting relationships and mandates before confirming a target.</p>@endforelse
     </fieldset>
