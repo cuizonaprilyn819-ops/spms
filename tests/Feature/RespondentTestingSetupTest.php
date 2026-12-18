@@ -22,7 +22,9 @@ class RespondentTestingSetupTest extends TestCase
         try {
             $this->artisan('spms:create-respondent-testing', ['--handout' => $filename])->assertSuccessful();
             $handout = json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
-            $this->assertCount(10, $handout['accounts']);
+            $this->assertCount(9, $handout['accounts']);
+            $this->assertFalse(User::role('HR')->exists());
+            $this->assertSame(1, User::role('HR Head')->count());
             $this->assertSame(6, Office::count());
             foreach ($handout['accounts'] as $account) {
                 $user = User::where('email', $account['email'])->sole();
@@ -37,7 +39,7 @@ class RespondentTestingSetupTest extends TestCase
             $this->assertNull($plan->approved_at);
             $this->assertTrue(EvaluationCycle::sole()->planning_enabled);
             $this->artisan('spms:create-respondent-testing', ['--handout' => $filename])->assertFailed();
-            $this->assertSame(10, User::count());
+            $this->assertSame(9, User::count());
             $this->assertSame($handout, json_decode(file_get_contents($path), true));
         } finally {
             if (is_file($path)) {

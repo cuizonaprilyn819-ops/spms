@@ -82,7 +82,7 @@ class CreateRespondentTesting extends Command
                 }
                 $people = [];
                 $credentials = [];
-                foreach ([['admin', 'Administrator', 'campus'], ['planner', 'Planning Officer', 'planning'], ['hr', 'HR', 'hr'],
+                foreach ([['admin', 'Administrator', 'campus'], ['planner', 'Planning Officer', 'planning'],
                     ['hr-head', 'HR Head', 'hr'], ['hrm', 'HRM Office II', 'hr'], ['director', 'Campus Director', 'campus'],
                     ['supervisor', 'Supervisor', 'support'], ['division-head', 'Division Head', 'division'],
                     ['unit-head', 'Unit Head', 'unit'], ['employee', 'Employee', 'unit']] as [$key, $role, $office]) {
@@ -133,7 +133,7 @@ class CreateRespondentTesting extends Command
             unlink($path);
             throw $exception;
         }
-        $this->info('Created 10 sample accounts, 6 sample offices and 3 draft OPCR targets.');
+        $this->info('Created 9 sample accounts, 6 sample offices and 3 draft OPCR targets.');
         $this->line('Private login handout: '.$path);
         $this->line('Period: '.$result['period']);
         $this->line('Start with the Campus Director, then the Planning Officer for commitment review.');
