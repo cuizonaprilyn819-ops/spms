@@ -19,6 +19,25 @@
                 </div>
             @endif
 
+            @if($ratedTargets->isNotEmpty())
+                <section class="mb-6 rounded-lg border border-gray-200 bg-white p-5" aria-labelledby="rated-accomplishments">
+                    <h3 id="rated-accomplishments" class="text-lg font-semibold text-spms-ink">My rated targets</h3>
+                    <ul class="mt-3 divide-y divide-gray-200">
+                        @foreach($ratedTargets as $report)
+                            @php($context = json_decode($report->getRawOriginal('target_context') ?? 'null', true) ?? [])
+                            <li class="flex flex-wrap items-start justify-between gap-3 py-3">
+                                <div>
+                                    <a class="font-semibold text-spms-navy underline" href="{{ route('ipcrs.show', $report) }}">{{ $report->officeTarget->title }}</a>
+                                    <p class="text-sm text-gray-600">{{ $report->officeTarget->evaluationCycle?->label }}</p>
+                                    @if(filled($context['submitted_accomplishment'] ?? null))<p class="mt-1 whitespace-pre-line text-sm">{{ $context['submitted_accomplishment'] }}</p>@endif
+                                </div>
+                                <span class="text-sm font-semibold">Rating {{ number_format((float) $report->average_rating, 2) }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                    {{ $ratedTargets->links() }}
+                </section>
+            @endif
             <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
                 <div class="overflow-x-auto">
                     <table data-workspace-table class="min-w-full divide-y divide-gray-200">

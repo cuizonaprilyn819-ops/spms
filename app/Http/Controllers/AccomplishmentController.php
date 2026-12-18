@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Accomplishment;
+use App\Models\Ipcr;
 use App\Models\PerformanceTarget;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,7 +18,12 @@ class AccomplishmentController extends Controller
             ->latest()
             ->paginate(10);
 
-        return view('accomplishments.index', compact('accomplishments'));
+        $ratedTargets = Ipcr::with('officeTarget.evaluationCycle')
+            ->where('employee_id', request()->user()->id)->where('status', Ipcr::STATUS_APPROVED)
+            ->whereNotNull('average_rating')->whereHas('officeTarget')
+            ->orderByDesc('approved_at')->orderByDesc('id')->paginate(10, ['*'], 'rated_page')->withQueryString();
+
+        return view('accomplishments.index', compact('accomplishments', 'ratedTargets'));
     }
 
     public function create(): View

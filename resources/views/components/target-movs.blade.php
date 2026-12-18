@@ -4,7 +4,8 @@
     $canSubmit = $target->assignedEmployees()->whereKey($user->id)->exists() && $target->offices()->whereKey($user->office_id)->exists();
     $managed = app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user);
     $movReview = app(\App\Services\TargetMovReview::class);
-    $uploadsLocked = $canSubmit && $movReview->uploadsLocked($target->id, $user->id);
+    $uploadIssue = $canSubmit ? $movReview->uploadIssue($target->id, $user->id) : null;
+    $uploadsLocked = $uploadIssue !== null;
     $requiresMovReview = $movReview->required($target);
     $planningOffices = $requiresMovReview && $user->hasRole('Planning Officer')
         ? $target->offices->filter(fn ($office) => $movReview->canReviewOffice($user, $office))->modelKeys()
@@ -27,12 +28,17 @@
     @if(session('mov_status'))<p role="status" class="mt-3 text-sm text-green-700">{{ session('mov_status') }}</p>@endif
     @if($errors->any())<div role="alert" class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
     @if($uploadsLocked)
-        <p class="mt-3 text-sm text-green-800">{{ \App\Services\TargetMovReview::UPLOAD_LOCKED }}</p>
+        <p class="mt-3 text-sm text-gray-700">{{ $uploadIssue }}</p>
+        @if($ownReport && in_array($ownReport->status, [\App\Models\Ipcr::STATUS_SUBMITTED, \App\Models\Ipcr::STATUS_RESUBMITTED], true))
+            <a href="{{ route('ipcrs.show', $ownReport) }}" class="spms-button spms-button-secondary mt-2">View submitted IPCR</a>
+        @endif
     @elseif($canSubmit)
     @php
         $assignment = $assignments->get($user->id) ?? $target->assignedEmployees()->whereKey($user->id)->first();
         $latestMov = $assignment->pivot->accepted_at ? $movReview->latest($target->id, $user->id, $user->office_id) : null;
-        $returned = $requiresMovReview && $latestMov?->planningReview?->action === \App\Services\TargetMovReview::RETURNED;
+        $returned = $ownReport?->status === \App\Models\Ipcr::STATUS_RETURNED
+            || ($requiresMovReview && $latestMov?->planningReview?->action === \App\Services\TargetMovReview::RETURNED);
+        $completionIssue = $latestMov && !$assignment->pivot->completed_at ? $movReview->completionIssue($latestMov) : null;
     @endphp
     @unless($assignment->pivot->accepted_at)<form method="POST" action="{{ route('office-targets.accept', $target) }}" class="mt-3">@csrf @method('PATCH')<button class="rounded-lg border px-4 py-2">Accept assignment</button></form>@endunless
     @if($requiresMovReview && $assignment->pivot->accepted_at && !$assignment->pivot->completed_at)
@@ -46,13 +52,14 @@
         @else
             <p class="mt-3 text-sm text-green-700">You marked this target complete. The evaluator will rate your work afterward.</p>
         @endif
-    @elseif($latestMov && !config('spms.ai.enabled') && ($latestMov->submission_context['flow'] ?? null) !== 'files-first')
+    @elseif($latestMov && !$completionIssue && !config('spms.ai.enabled') && ($latestMov->submission_context['flow'] ?? null) !== 'files-first')
         <form method="POST" action="{{ route('target-movs.complete', $target) }}" class="mt-4">
             @csrf @method('PATCH')
             <x-primary-button>Mark My Target Complete</x-primary-button>
             <p class="mt-2 text-xs text-gray-500">Reports your completion to your supervisor and the assigning Campus Director.</p>
         </form>
     @endif
+    @if($returned && $completionIssue)<p class="mt-3 text-sm text-amber-800">{{ $completionIssue }}</p>@endif
     @if($assignment->pivot->accepted_at)
     @if(config('spms.ai.enabled'))
     <a href="{{ route('movs.create', ['office_target_id' => $target->id]) }}" class="mt-4 inline-flex min-h-11 items-center rounded-lg bg-spms-navy px-4 py-2 text-sm font-semibold text-white">{{ $returned ? 'Upload revised MOV' : 'Upload MOV files' }}</a>

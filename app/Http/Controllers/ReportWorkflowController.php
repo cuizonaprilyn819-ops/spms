@@ -239,7 +239,7 @@ class ReportWorkflowController extends Controller
     {
         DB::transaction(function () use ($form, $to, $actor, $remarks, $extra): void {
             $movReview = app(\App\Services\TargetMovReview::class);
-            $reviewTarget = in_array($to, ['submitted', 'resubmitted', 'approved'], true) && $form instanceof Ipcr && $form->office_target_id
+            $reviewTarget = in_array($to, ['submitted', 'resubmitted', 'approved', 'returned'], true) && $form instanceof Ipcr && $form->office_target_id
                 ? \App\Models\OfficeTarget::whereKey($form->office_target_id)->lockForUpdate()->firstOrFail() : null;
             $current = $form->newQuery()->whereKey($form->id)->lockForUpdate()->firstOrFail();
             if (in_array($to, ['submitted', 'resubmitted'])) {
@@ -249,7 +249,16 @@ class ReportWorkflowController extends Controller
             } elseif (in_array($to, ['approved', 'returned'])) {
                 abort_unless(in_array($current->status, ['submitted', 'resubmitted']), 422);
             }
-            if ($movReview->required($reviewTarget)) {
+            if ($movReview->required($reviewTarget) && $to === 'returned') {
+                $context = json_decode($current->getRawOriginal('target_context') ?? 'null', true) ?? [];
+                $officeId = $current->responsibleOffice()?->id;
+                if (! isset($context['submitted_mov_id']) && $officeId) {
+                    $context['submitted_mov_id'] = $movReview->latest($reviewTarget->id, $current->employee_id, $officeId)?->id;
+                    $current->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)])->save();
+                }
+                DB::table('office_target_employee')->where('office_target_id', $reviewTarget->id)
+                    ->where('user_id', $current->employee_id)->update(['completed_at' => null, 'updated_at' => now()]);
+            } elseif ($movReview->required($reviewTarget)) {
                 $submittedMov = $movReview->submittedFile($current, requireCompletion: true);
                 abort_unless($submittedMov, 422, 'Upload MOV and mark the target complete before sending this IPCR for approval.');
                 if ($to !== 'approved') {

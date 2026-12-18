@@ -8,6 +8,7 @@ use App\Models\PlanningOutput;
 use App\Models\TargetMov;
 use App\Models\WorkflowAudit;
 use App\Services\EvidenceAi;
+use App\Services\TargetMovReview;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -24,6 +25,7 @@ class EvidenceAnalysisController extends Controller
     public function analyze(Request $request, string $type, int $id)
     {
         $evidence = $this->evidence($request, $type, $id);
+        $this->ensureEditable($evidence);
         app(\App\Services\EvidenceProcessing::class)->queue($evidence);
         return back()->with('mov_status', 'MOV saved for background processing. Results will appear here when ready.');
     }
@@ -35,14 +37,16 @@ class EvidenceAnalysisController extends Controller
         $running = $analysis?->isProcessing();
         $terminal = ! $running && in_array($analysis?->status, ['completed', 'failed'], true);
         $feedback = $running ? $analysis->processingFeedback() : [];
+        $actions = ! $evidence instanceof TargetMov || ! app(TargetMovReview::class)->uploadsLocked($evidence->office_target_id, $evidence->user_id);
         return response()->json([...$feedback, 'status' => $running ? $feedback['status'] : ($analysis?->status ?? 'not-analyzed'),
-            'html' => $terminal ? view('components.evidence-analysis', compact('evidence'))->render() : null,
+            'html' => $terminal ? view('components.evidence-analysis', compact('evidence', 'actions'))->render() : null,
         ])->header('Cache-Control', 'private, no-store');
     }
 
     public function update(Request $request, string $type, int $id)
     {
         $evidence = $this->evidence($request, $type, $id);
+        $this->ensureEditable($evidence);
         $data = $request->validate(['statement' => ['required', 'string', 'max:5000']]);
         DB::transaction(function () use ($evidence, $data) {
             $analysis = $evidence->analysis()->lockForUpdate()->firstOrFail();
@@ -57,6 +61,7 @@ class EvidenceAnalysisController extends Controller
     public function answers(Request $request, string $type, int $id)
     {
         $evidence = $this->evidence($request, $type, $id);
+        $this->ensureEditable($evidence);
         abort_if($evidence instanceof PlanningOutput, 404);
         DB::transaction(function () use ($request, $evidence) {
             $files = app(\App\Services\EvidenceFiles::class)->group($evidence);
@@ -87,5 +92,12 @@ class EvidenceAnalysisController extends Controller
         });
         app(\App\Services\EvidenceProcessing::class)->queue($evidence->fresh());
         return back()->with('mov_status', 'Answers saved. AI will recheck them against your original files and prepare the summary.');
+    }
+
+    private function ensureEditable(Mov|TargetMov|PlanningOutput $evidence): void
+    {
+        if ($evidence instanceof TargetMov && ($issue = app(TargetMovReview::class)->uploadIssue($evidence->office_target_id, $evidence->user_id))) {
+            abort(422, $issue);
+        }
     }
 }

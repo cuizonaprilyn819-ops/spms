@@ -16,17 +16,29 @@ class TargetMovReview
     public const REVIEWED = 'Planning Officer completed MOV review';
     public const RETURNED = 'Planning Officer returned MOV';
     public const UPLOAD_LOCKED = 'The rating is finalized. MOV uploads are closed for this assignment.';
+    public const UPLOAD_IN_REVIEW = 'This IPCR is awaiting review. You can upload revised MOV if your head returns it.';
 
-    public function finalizedTargetsFor(int $employeeId): Builder
+    public function lockedTargetsFor(int $employeeId): Builder
     {
         return Ipcr::query()->select('office_target_id')
-            ->where('employee_id', $employeeId)->where('status', Ipcr::STATUS_APPROVED)
+            ->where('employee_id', $employeeId)->whereIn('status', [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED, Ipcr::STATUS_APPROVED])
             ->whereNotNull('office_target_id');
     }
 
     public function uploadsLocked(int $targetId, int $employeeId): bool
     {
-        return $this->finalizedTargetsFor($employeeId)->where('office_target_id', $targetId)->exists();
+        return $this->lockedTargetsFor($employeeId)->where('office_target_id', $targetId)->exists();
+    }
+
+    public function uploadIssue(int $targetId, int $employeeId): ?string
+    {
+        $status = $this->lockedTargetsFor($employeeId)->where('office_target_id', $targetId)->select('status')->value('status');
+
+        return match ($status) {
+            Ipcr::STATUS_APPROVED => self::UPLOAD_LOCKED,
+            Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED => self::UPLOAD_IN_REVIEW,
+            default => null,
+        };
     }
 
     public function required(?OfficeTarget $target): bool
@@ -109,6 +121,16 @@ class TargetMovReview
     {
         if (! $file) {
             return 'Submit MOV before marking this target complete.';
+        }
+
+        $returned = Ipcr::where('office_target_id', $file->office_target_id)->where('employee_id', $file->user_id)
+            ->where('status', Ipcr::STATUS_RETURNED)->first(['target_context', 'returned_at']);
+        if ($returned) {
+            $context = json_decode($returned->getRawOriginal('target_context') ?? 'null', true) ?? [];
+            $previousId = $context['submitted_mov_id'] ?? null;
+            if ($previousId ? $file->id <= $previousId : $file->created_at->lt($returned->returned_at ?? $file->created_at)) {
+                return 'Upload revised MOV with your updated total before marking this target complete.';
+            }
         }
 
         $filesFirst = ($file->submission_context['flow'] ?? null) === 'files-first';
