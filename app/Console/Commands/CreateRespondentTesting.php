@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
 
 class CreateRespondentTesting extends Command
 {
-    protected $signature = 'spms:create-respondent-testing {--year=2027 : Unused first-semester testing year} {--handout=respondent-testing-accounts.json : Private JSON filename inside tmp}';
+    protected $signature = 'spms:create-respondent-testing {--year=2027 : Unused first-semester testing year} {--handout=respondent-testing-accounts.json : Private JSON filename inside tmp} {--administrator= : Existing administrator email for the setup audit}';
 
     protected $description = 'Create synthetic respondent accounts, verified sample offices and an unapproved OPCR draft.';
 
@@ -37,6 +37,14 @@ class CreateRespondentTesting extends Command
         }
         if (! Schema::hasColumn('evaluation_cycles', 'planning_root_level')) {
             $this->error('Apply the existing campus planning root migration before creating the testing scenario.');
+
+            return self::FAILURE;
+        }
+        $administrator = User::role('Administrator')
+            ->when($this->option('administrator'), fn ($query) => $query->where('email', $this->option('administrator')))
+            ->orderBy('id')->first();
+        if (! $administrator) {
+            $this->error('Configure an administrator before creating respondent accounts.');
 
             return self::FAILURE;
         }
@@ -63,7 +71,7 @@ class CreateRespondentTesting extends Command
             return self::FAILURE;
         }
         try {
-            $result = DB::transaction(function () use ($year, $planning, $guided, $organization, $handout) {
+            $result = DB::transaction(function () use ($year, $planning, $guided, $organization, $handout, $administrator) {
                 if (EvaluationCycle::where('year', $year)->where('semester', EvaluationCycle::FIRST_SEMESTER)->exists()
                     || Campus::where('code', 'RESP-TEST')->exists()
                     || Office::where('code', 'like', 'RESP-%')->exists()
@@ -74,7 +82,7 @@ class CreateRespondentTesting extends Command
                 $campus = Campus::create(['name' => 'SAMPLE Respondent Testing Campus', 'code' => 'RESP-TEST', 'is_active' => true]);
                 $offices = [];
                 foreach ([['campus', 'office', null], ['division', 'division', 'campus'], ['unit', 'unit', 'division'],
-                    ['hr', 'unit', 'division'], ['planning', 'unit', 'division'], ['support', 'unit', 'division']] as [$key, $level, $parent]) {
+                    ['hr', 'unit', 'division'], ['planning', 'unit', 'division']] as [$key, $level, $parent]) {
                     $offices[$key] = Office::create(['name' => 'SAMPLE '.ucfirst($key).' Office', 'code' => 'RESP-'.strtoupper($key),
                         'campus' => config('hinunangan.campus_id'), 'campus_id' => $campus->id, 'organization_scope' => 'campus',
                         'planning_level' => $level, 'parent_office_id' => $parent ? $offices[$parent]->id : null,
@@ -82,11 +90,10 @@ class CreateRespondentTesting extends Command
                 }
                 $people = [];
                 $credentials = [];
-                foreach ([['admin', 'Administrator', 'campus'], ['planner', 'Planning Officer', 'planning'],
-                    ['hr-head', 'HR Head', 'hr'], ['hrm', 'HRM Office II', 'hr'], ['director', 'Campus Director', 'campus'],
-                    ['supervisor', 'Supervisor', 'support'], ['division-head', 'Division Head', 'division'],
+                foreach ([['planner', 'Planning Officer', 'planning'],
+                    ['hr', 'HR', 'hr'], ['director', 'Campus Director', 'campus'], ['division-head', 'Division Head', 'division'],
                     ['unit-head', 'Unit Head', 'unit'], ['employee', 'Employee', 'unit']] as [$key, $role, $office]) {
-                    $password = Str::password(20);
+                    $password = Str::lower(Str::random(12));
                     $person = new User;
                     $person->forceFill(['name' => 'SAMPLE '.$role, 'email' => $key.'@respondents.spms.test',
                         'office_id' => $offices[$office]->id, 'planning_duties' => 'Synthetic testing duties. Prepare training sessions, process service requests and write monitoring reports.',
@@ -96,16 +103,16 @@ class CreateRespondentTesting extends Command
                     $credentials[] = ['role' => $role, 'email' => $person->email, 'password' => $password, 'office' => $offices[$office]->name];
                 }
                 foreach (['campus' => ['director', 'planner'], 'division' => ['division-head', 'director'],
-                    'unit' => ['unit-head', 'division-head'], 'hr' => ['hr-head', 'division-head'],
-                    'planning' => ['planner', 'division-head'], 'support' => ['supervisor', 'division-head']] as $key => [$head, $reviewer]) {
+                    'unit' => ['unit-head', 'division-head'], 'hr' => ['hr', 'division-head'],
+                    'planning' => ['planner', 'division-head']] as $key => [$head, $reviewer]) {
                     $offices[$key]->update(['head_id' => $people[$head]->id, 'planning_reviewer_id' => $people[$reviewer]->id, 'hierarchy_verified_at' => now()]);
                     $organization->verify($offices[$key]->fresh());
                 }
                 PlanningGrant::create(['user_id' => $people['planner']->id, 'scope' => 'campus', 'campus_id' => $campus->id,
-                    'reason' => 'Synthetic respondent testing campus planning access.', 'granted_by' => $people['admin']->id]);
+                    'reason' => 'Synthetic respondent testing campus planning access.', 'granted_by' => $administrator->id]);
                 $cycle = EvaluationCycle::create(['year' => $year, 'semester' => EvaluationCycle::FIRST_SEMESTER,
                     'status' => 'open', 'opened_at' => now(), 'planning_enabled' => true, 'multi_campus_enabled' => true,
-                    'planning_root_level' => 'campus', 'planning_readiness' => 'SYNTHETIC respondent testing only. All six sample office hierarchies, mandates, heads, separate reviewers and sample duties verified by the setup command.']);
+                    'planning_root_level' => 'campus', 'planning_readiness' => 'SYNTHETIC respondent testing only. All five sample office hierarchies, mandates, heads, separate reviewers and sample duties verified by the setup command.']);
                 $plan = $planning->createPlan($people['director'], $cycle, $offices['campus']->fresh(), 'opcr', null);
                 foreach ([['Deliver sample training sessions', 4, 'sessions', 40], ['Process sample service requests', 12, 'requests', 30],
                     ['Prepare sample monitoring reports', 2, 'reports', 30]] as [$title, $quantity, $unit, $weight]) {
@@ -133,7 +140,7 @@ class CreateRespondentTesting extends Command
             unlink($path);
             throw $exception;
         }
-        $this->info('Created 9 sample accounts, 6 sample offices and 3 draft OPCR targets.');
+        $this->info('Created 6 respondent accounts, 5 sample offices and 3 draft OPCR targets.');
         $this->line('Private login handout: '.$path);
         $this->line('Period: '.$result['period']);
         $this->line('Start with the Campus Director, then the Planning Officer for commitment review.');
