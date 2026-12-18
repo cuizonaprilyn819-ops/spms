@@ -18,14 +18,16 @@ use Illuminate\Support\Str;
 
 class CreateRespondentTesting extends Command
 {
-    protected $signature = 'spms:create-respondent-testing {--year=2027 : Unused first-semester testing year} {--handout=respondent-testing-accounts.json : Private JSON filename inside tmp}';
+    protected $signature = 'spms:create-respondent-testing {--year=2027 : Unused first-semester testing year} {--handout=respondent-testing-accounts.json : Private JSON filename inside tmp} {--survey : Use the isolated Railway survey SQLite installation} {--reuse-empty-period : Activate an existing closed period only when it has no records}';
 
     protected $description = 'Create synthetic respondent accounts, verified sample offices and an unapproved OPCR draft.';
 
     public function handle(CommitmentPlanning $planning, GuidedTargetPlanning $guided, PlanningOrganization $organization): int
     {
-        if (! app()->environment(['local', 'testing'])) {
-            $this->error('Use a local or testing installation.');
+        $survey = $this->option('survey') && config('database.default') === 'sqlite'
+            && config('database.connections.sqlite.database') === '/data/survey.sqlite';
+        if (! app()->environment(['local', 'testing']) && ! $survey) {
+            $this->error('Use a local/test installation or explicitly select the isolated Railway survey database.');
 
             return self::FAILURE;
         }
@@ -64,8 +66,18 @@ class CreateRespondentTesting extends Command
         }
         try {
             $result = DB::transaction(function () use ($year, $planning, $guided, $organization, $handout) {
-                if (EvaluationCycle::where('year', $year)->where('semester', EvaluationCycle::FIRST_SEMESTER)->exists()
-                    || Campus::where('code', 'RESP-TEST')->exists()
+                $existingCycle = EvaluationCycle::where('year', $year)->where('semester', EvaluationCycle::FIRST_SEMESTER)->lockForUpdate()->first();
+                if ($existingCycle) {
+                    if (! $this->option('reuse-empty-period') || $existingCycle->isOpen() || $existingCycle->planning_enabled) {
+                        throw new \RuntimeException('The requested period already exists. Use an unused period or explicitly select an empty closed period.');
+                    }
+                    foreach (['opcrs', 'office_targets', 'target_documents', 'commitment_plans', 'target_proposals', 'historical_pcrs'] as $table) {
+                        if (DB::table($table)->where('evaluation_cycle_id', $existingCycle->id)->exists()) {
+                            throw new \RuntimeException('The requested period contains records and cannot be reused for sample setup.');
+                        }
+                    }
+                }
+                if (Campus::where('code', 'RESP-TEST')->exists()
                     || Office::where('code', 'like', 'RESP-%')->exists()
                     || User::where('email', 'like', '%@respondents.spms.test')->exists()) {
                     throw new \RuntimeException('Sample identifiers or the requested period already exist. Existing records were preserved.');
@@ -102,9 +114,10 @@ class CreateRespondentTesting extends Command
                 }
                 PlanningGrant::create(['user_id' => $people['planner']->id, 'scope' => 'campus', 'campus_id' => $campus->id,
                     'reason' => 'Synthetic respondent testing campus planning access.', 'granted_by' => $people['admin']->id]);
-                $cycle = EvaluationCycle::create(['year' => $year, 'semester' => EvaluationCycle::FIRST_SEMESTER,
+                $cycle = $existingCycle ?? new EvaluationCycle;
+                $cycle->fill(['year' => $year, 'semester' => EvaluationCycle::FIRST_SEMESTER,
                     'status' => 'open', 'opened_at' => now(), 'planning_enabled' => true, 'multi_campus_enabled' => true,
-                    'planning_root_level' => 'campus', 'planning_readiness' => 'SYNTHETIC respondent testing only. All five sample office hierarchies, mandates, heads, separate reviewers and sample duties verified by the setup command.']);
+                    'planning_root_level' => 'campus', 'planning_readiness' => 'SYNTHETIC respondent testing only. All five sample office hierarchies, mandates, heads, separate reviewers and sample duties verified by the setup command.'])->save();
                 $plan = $planning->createPlan($people['director'], $cycle, $offices['campus']->fresh(), 'opcr', null);
                 foreach ([['Deliver sample training sessions', 4, 'sessions', 40], ['Process sample service requests', 12, 'requests', 30],
                     ['Prepare sample monitoring reports', 2, 'reports', 30]] as [$title, $quantity, $unit, $weight]) {
