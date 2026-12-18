@@ -391,6 +391,35 @@ class TargetDocumentAi
             'file_data' => 'data:'.$document->mime_type.';base64,'.base64_encode(Storage::disk('local')->get($document->path))]];
     }
 
+    public function explainIpcrRating(array $facts): string
+    {
+        $result = $this->request(
+            'Explain an existing reviewer-recorded IPCR score to HR in one short paragraph. Use only the supplied numeric facts. '
+            .'A weighted score is the sum of the supplied weighted contributions. Compare quality, efficiency and timeliness only when their scores are supplied. '
+            .'For a target score, describe just that target. A null score dimension was not recorded. Never invent work performance, causes, accomplishments, reviewer reasons, or recommendations. '
+            .'Give the exact existing score. Return JSON with one string field, explanation.',
+            [['type' => 'input_text', 'text' => json_encode($facts, JSON_THROW_ON_ERROR)]],
+            maxTokens: 350,
+            timeout: 20,
+        );
+        $validator = Validator::make($result, ['explanation' => ['required', 'string', 'max:800']]);
+        if ($validator->fails()) {
+            throw new RuntimeException('AI returned an incomplete rating explanation. Try again.');
+        }
+
+        $explanation = trim($validator->validated()['explanation']);
+        preg_match_all('/(?<![\w.])-?\d+(?:\.\d+)?/', $explanation, $numbers);
+        $recordedNumbers = collect($facts)->flatten()->filter(fn ($value) => is_numeric($value))
+            ->map(fn ($value) => (float) $value)->push(100.0, (float) count($facts['targets'] ?? []));
+        $hasNumber = fn (float $number) => $recordedNumbers->contains(fn ($recorded) => abs($number - $recorded) < 0.001);
+        $mentioned = collect($numbers[0])->map(fn ($number) => (float) $number);
+        if (! $mentioned->contains(fn ($number) => abs($number - $facts['score']) < 0.001) || ! $mentioned->every($hasNumber)) {
+            throw new RuntimeException('AI remarks did not match the recorded rating data. Try again.');
+        }
+
+        return $explanation;
+    }
+
     private function request(string $instructions, array $content, ?string $model = null, int $maxTokens = 16000, int $timeout = 120): array
     {
         $model ??= config('spms.ai.model');

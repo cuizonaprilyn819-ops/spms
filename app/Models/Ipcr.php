@@ -67,6 +67,11 @@ class Ipcr extends Model
 
     public function officeTarget(): BelongsTo { return $this->belongsTo(OfficeTarget::class); }
 
+    public function ratingEvaluation(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(Evaluation::class);
+    }
+
     public function employee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'employee_id');

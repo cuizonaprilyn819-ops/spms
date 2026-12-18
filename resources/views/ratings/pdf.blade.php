@@ -41,18 +41,22 @@
 
     <h2>Rated IPCR reviews</h2>
     <table>
-        <thead><tr><th>Personnel</th><th>Office</th><th>IPCR</th><th>Q</th><th>E</th><th>T</th><th>Average</th><th>Reviewed by</th></tr></thead>
+        <thead><tr><th>Personnel</th><th>Office</th><th>IPCR</th><th>Q</th><th>E</th><th>T</th><th>IPCR rating</th><th>Reviewed by</th></tr></thead>
         <tbody>
             @forelse ($ipcrRatings as $ipcr)
+                @php($details = $ipcrDetails[$ipcr->id])
+                @php($facts = $details['facts'])
                 <tr>
                     <td>{{ $ipcr->employee?->name }}</td>
                     <td>{{ $ipcr->employee?->office?->name ?? 'No office' }}</td>
-                    <td>{{ $ipcr->title }}</td>
-                    <td>{{ number_format((float) $ipcr->quality_rating, 2) }}</td>
-                    <td>{{ number_format((float) $ipcr->efficiency_rating, 2) }}</td>
-                    <td>{{ number_format((float) $ipcr->timeliness_rating, 2) }}</td>
-                    <td>{{ number_format((float) $ipcr->average_rating, 2) }}</td>
-                    <td>{{ $ipcr->approvedBy?->name ?? 'Unknown' }}</td>
+                    <td>{{ $ipcr->title }}<br>{{ $details['period'] ?? 'Period unavailable' }}</td>
+                    @foreach ($details['dimensions'] as $dimension)
+                        <td>{{ $dimension === null ? '—' : number_format((float) $dimension, 2) }}</td>
+                    @endforeach
+                    <td>{{ number_format($facts['score'], 2) }}<br>{{ match ($facts['kind']) {
+                        'weighted' => 'Weighted overall', 'target' => 'Target score', default => 'Recorded overall',
+                    } }}</td>
+                    <td>{{ $details['reviewer'] ?? 'Unknown' }}</td>
                 </tr>
             @empty
                 <tr><td colspan="8">No rated IPCR reviews found.</td></tr>

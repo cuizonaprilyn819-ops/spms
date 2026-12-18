@@ -117,6 +117,8 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     });
     Route::get('ratings', HrHeadRatingController::class)->middleware('role:HR|HR Head')->name('ratings.index');
     Route::get('ratings/pdf', [HrHeadRatingController::class, 'pdf'])->middleware('role:HR|HR Head')->name('ratings.pdf');
+    Route::post('ratings/ipcr/{ipcr}/explanation', [HrHeadRatingController::class, 'explain'])
+        ->middleware(['role:HR Head', 'throttle:8,1'])->name('ratings.explain');
     Route::post('report-attachments/{type}/{report}', [ReportAttachmentController::class, 'store'])->middleware('role:Supervisor|Division Head|Unit Head')->name('report-attachments.store');
     Route::get('report-attachments/{attachment}/download', [ReportAttachmentController::class, 'download'])->middleware('role:Supervisor|Division Head|Unit Head')->name('report-attachments.download');
     Route::get('report-workflow/{type}/{report}/edit', [ReportWorkflowController::class, 'edit'])->name('report-workflow.edit');

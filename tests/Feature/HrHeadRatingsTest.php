@@ -3,12 +3,15 @@
 namespace Tests\Feature;
 
 use App\Models\Evaluation;
+use App\Models\EvaluationCycle;
 use App\Models\Ipcr;
 use App\Models\Office;
+use App\Models\OfficeTarget;
 use App\Models\PerformanceTarget;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class HrHeadRatingsTest extends TestCase
@@ -128,5 +131,59 @@ class HrHeadRatingsTest extends TestCase
         $employee->assignRole('Employee');
         $this->actingAs($employee)->get(route('ratings.index'))->assertForbidden();
         $this->get(route('ratings.pdf'))->assertForbidden();
+    }
+
+    public function test_hr_head_explains_weighted_ipcr_ratings_for_office_heads(): void
+    {
+        $this->seed(RoleSeeder::class);
+        $hrHead = User::factory()->create()->assignRole('HR Head');
+        $unit = User::factory()->create(['name' => 'Unit Head Sample'])->assignRole('Unit Head');
+        $division = User::factory()->create(['name' => 'Division Head Sample'])->assignRole('Division Head');
+        $cycle = EvaluationCycle::create(['year' => 2026, 'semester' => EvaluationCycle::SECOND_SEMESTER, 'status' => 'open']);
+        $ipcrs = collect([60 => 4, 40 => 5])->map(function ($score, $weight) use ($hrHead, $unit, $cycle) {
+            $target = OfficeTarget::create([
+                'title' => 'Sample target', 'success_indicator' => 'Sample indicator', 'evaluation_cycle_id' => $cycle->id,
+                'target_value' => 1, 'unit_of_measure' => 'item', 'weight' => $weight, 'deadline' => '2026-12-30',
+                'priority' => 'medium', 'created_by' => $hrHead->id,
+            ]);
+
+            return Ipcr::create([
+                'title' => 'Unit head rated IPCR', 'employee_id' => $unit->id, 'prepared_by' => $unit->id,
+                'status' => Ipcr::STATUS_APPROVED, 'approved_by' => $hrHead->id, 'approved_at' => now(),
+                'office_target_id' => $target->id, 'average_rating' => $score, 'rating_remarks' => 'Reviewer observation.',
+            ]);
+        })->values();
+        $director = User::factory()->create()->assignRole('Campus Director');
+        $ipcrs[1]->update(['average_rating' => null, 'rating_remarks' => null]);
+        Evaluation::create([
+            'ipcr_id' => $ipcrs[1]->id, 'employee_id' => $unit->id, 'rated_by' => $director->id,
+            'quality_rating' => 5, 'efficiency_rating' => 5, 'timeliness_rating' => 5,
+            'rating' => 5, 'computed_rating' => 2, 'adjectival_rating' => 'Outstanding',
+            'remarks' => 'Campus reviewer observation.',
+        ]);
+        $divisionIpcr = Ipcr::create([
+            'title' => 'Division head rated IPCR', 'employee_id' => $division->id, 'prepared_by' => $division->id,
+            'status' => Ipcr::STATUS_APPROVED, 'approved_by' => $hrHead->id, 'approved_at' => now(), 'average_rating' => 4.67,
+        ]);
+        $text = 'The weighted overall rating is 4.40. The two approved target scores contributed 2.40 and 2.00.';
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test']);
+        Http::fake(['api.openai.com/*' => Http::response(['status' => 'completed', 'output' => [
+            ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode(['explanation' => $text])]]],
+        ]])]);
+
+        $route = route('ratings.explain', $ipcrs[0]);
+        $this->actingAs($unit)->post($route)->assertForbidden();
+        $this->actingAs($hrHead)->get(route('ratings.index'))->assertOk()
+            ->assertSee('4.40')->assertSee('Weighted overall')->assertSee('Division Head Sample')->assertSee('4.67');
+        $this->from(route('ratings.index'))->post($route)->assertRedirect()->assertSessionHasNoErrors();
+        Http::assertSent(fn ($request) => str_contains($request->body(), '4.4')
+            && ! str_contains($request->body(), 'Unit Head Sample') && ! str_contains($request->body(), 'Reviewer observation'));
+        $this->get(route('ratings.index', ['role' => 'Unit Head']))->assertOk()->assertSee($text)
+            ->assertSee('Reviewer observation.')->assertSee('Campus reviewer observation.')->assertDontSee('Division Head Sample');
+        $this->assertEquals(4, $ipcrs[0]->fresh()->average_rating);
+        $this->assertEquals(4.67, $divisionIpcr->fresh()->average_rating);
+        $ipcrs[1]->update(['status' => Ipcr::STATUS_RETURNED]);
+        $this->get(route('ratings.index', ['role' => 'Unit Head']))->assertOk()->assertDontSee($text)
+            ->assertSee('Target score');
     }
 }

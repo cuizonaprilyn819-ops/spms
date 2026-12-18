@@ -2,12 +2,18 @@
     <x-slot name="header">
         <div>
             <h2 class="text-xl font-bold leading-tight text-spms-ink">All Ratings</h2>
-            <p class="mt-1 text-sm text-gray-500">Review rated work for employees and supervisors across all offices.</p>
+            <p class="mt-1 text-sm text-gray-500">Review IPCR ratings for employees, supervisors, unit heads, and division heads.</p>
         </div>
     </x-slot>
 
     <div class="py-8">
         <div class="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
+            @if (session('status'))
+                <p class="rounded-lg bg-green-50 p-4 text-sm text-green-800" role="status">{{ session('status') }}</p>
+            @endif
+            @error('rating_explanation')
+                <p class="rounded-lg bg-red-50 p-4 text-sm text-red-800" role="alert">{{ $message }}</p>
+            @enderror
             <div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-spms-line bg-white px-5 py-4 shadow-sm">
                 <div>
                     <p class="text-xs font-bold uppercase tracking-widest text-spms-navy">University wide</p>
@@ -25,6 +31,7 @@
                     <button type="submit" class="rounded-lg bg-spms-navy px-4 py-2 text-sm font-semibold text-white">Apply</button>
                 </form>
                 <a href="{{ route('ratings.pdf', $role ? ['role' => $role] : []) }}" class="rounded-lg border border-spms-navy px-4 py-2 text-sm font-semibold text-spms-navy hover:bg-spms-tint">Export ratings PDF</a>
+                <a href="#ipcr-ratings-heading" class="text-sm font-semibold text-spms-navy underline">Go to IPCR ratings</a>
             </div>
 
             <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm" aria-labelledby="evaluation-ratings-heading">
@@ -70,8 +77,8 @@
 
             <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm" aria-labelledby="ipcr-ratings-heading">
                 <div class="border-b border-gray-200 px-6 py-5">
-                    <h3 id="ipcr-ratings-heading" class="text-lg font-bold text-spms-ink">IPCR reviews</h3>
-                    <p class="mt-1 text-sm text-gray-500">Approved IPCRs, including records whose reviewer scores have not been saved.</p>
+                    <h3 id="ipcr-ratings-heading" class="scroll-mt-28 text-lg font-bold text-spms-ink">IPCR ratings and remarks</h3>
+                    <p class="mt-1 text-sm text-gray-500">Overall ratings use the recorded IPCR average or approved target scores covering 100% of the rating weight.</p>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-gray-200 text-sm">
@@ -80,26 +87,53 @@
                                 <th class="px-6 py-3">Personnel</th>
                                 <th class="px-6 py-3">IPCR</th>
                                 <th class="px-6 py-3">Q / E / T</th>
-                                <th class="px-6 py-3">Average</th>
+                                <th class="px-6 py-3">IPCR rating</th>
                                 <th class="px-6 py-3">Reviewed by</th>
+                                <th class="px-6 py-3">Remarks</th>
                                 <th class="px-6 py-3 text-right">Details</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">
                             @forelse ($ipcrRatings as $ipcr)
+                                @php($details = $ipcrDetails[$ipcr->id])
+                                @php($facts = $details['facts'])
                                 <tr>
                                     <td class="px-6 py-4">
                                         <p class="font-semibold text-spms-ink">{{ $ipcr->employee?->name }}</p>
                                         <p class="text-xs text-gray-500">{{ $ipcr->employee?->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head']) ? ($ipcr->employee?->roles->first(fn ($role) => in_array($role->name, ['Supervisor', 'Division Head', 'Unit Head']))?->name ?? 'Office head') : 'Employee' }} · {{ $ipcr->employee?->office?->name ?? 'No office' }}</p>
                                     </td>
-                                    <td class="px-6 py-4 text-gray-700">{{ $ipcr->title }}</td>
-                                    <td class="whitespace-nowrap px-6 py-4 text-gray-700">@if ($ipcr->average_rating !== null){{ number_format((float) $ipcr->quality_rating, 2) }} / {{ number_format((float) $ipcr->efficiency_rating, 2) }} / {{ number_format((float) $ipcr->timeliness_rating, 2) }}@else<span class="text-gray-400">—</span>@endif</td>
-                                    <td class="px-6 py-4 font-bold text-spms-navy">@if ($ipcr->average_rating !== null){{ number_format((float) $ipcr->average_rating, 2) }}@else<span class="spms-badge rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800" data-tone="warning">Not rated</span>@endif</td>
-                                    <td class="px-6 py-4 text-gray-600">{{ $ipcr->approvedBy?->name ?? 'Unknown' }}</td>
+                                    <td class="px-6 py-4 text-gray-700">{{ $ipcr->title }}<span class="block text-xs text-gray-500">{{ $details['period'] ?? 'Period unavailable' }}</span></td>
+                                    <td class="whitespace-nowrap px-6 py-4 text-gray-700">{{ collect($details['dimensions'])->map(fn ($value) => $value === null ? '—' : number_format((float) $value, 2))->implode(' / ') }}</td>
+                                    <td class="px-6 py-4 font-bold text-spms-navy">
+                                        @if ($facts)
+                                            {{ number_format($facts['score'], 2) }}
+                                            <span class="block text-xs font-medium text-gray-500">{{ match ($facts['kind']) {
+                                                'weighted' => 'Weighted overall', 'target' => 'Target score · Overall pending', default => 'Recorded overall',
+                                            } }}</span>
+                                        @else
+                                            <span class="spms-badge rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800" data-tone="warning">Not rated</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-6 py-4 text-gray-600">{{ $details['reviewer'] ?? 'Unknown' }}</td>
+                                    <td class="min-w-56 px-6 py-4 text-gray-700">
+                                        @if (filled($details['remarks']))
+                                            <p class="whitespace-pre-line"><span class="font-semibold">Reviewer</span><br>{{ $details['remarks'] }}</p>
+                                        @endif
+                                        @if (auth()->user()->hasRole('HR Head') && $facts)
+                                            @if ($details['explanation'])
+                                                <p class="mt-2 whitespace-pre-line"><span class="font-semibold">AI rating explanation</span><br>{{ $details['explanation'] }}</p>
+                                            @else
+                                                <form method="post" action="{{ route('ratings.explain', $ipcr) }}" class="mt-2">
+                                                    @csrf
+                                                    <button class="text-left font-semibold text-spms-navy underline">Generate AI remarks</button>
+                                                </form>
+                                            @endif
+                                        @endif
+                                    </td>
                                     <td class="px-6 py-4 text-right"><a class="font-semibold text-spms-navy hover:underline" href="{{ route('ipcrs.show', $ipcr) }}">View</a></td>
                                 </tr>
                             @empty
-                                <tr><td colspan="6" class="px-6 py-10 text-center text-gray-500">No approved IPCRs found.</td></tr>
+                                <tr><td colspan="7" class="px-6 py-10 text-center text-gray-500">No approved IPCRs found.</td></tr>
                             @endforelse
                         </tbody>
                     </table>
