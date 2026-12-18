@@ -76,13 +76,18 @@ class ReportWorkflowController extends Controller
         $context = app(\App\Services\ReportTargetContext::class)->display($form);
         foreach (['strategic_program', 'program_outcome'] as $field) if (! trim($source[$field] ?? '')) $source[$field] = $context[$field] ?? null;
         try {
-            $wording = $ai->reportWording($source, officeSummary: $form instanceof Upcr);
+            if ($form instanceof Upcr || $form instanceof Dpcr) {
+                $source = app(\App\Services\OrganizationalPcrReview::class)->draftSource($form, app(\App\Services\PcrTargetMatrix::class)->legacyTargets($form)) + $source;
+                if (! filled($source['success_indicators'])) $source['success_indicators'] = $form->success_indicators;
+            }
+            $wording = $ai->reportWording($source, officeSummary: $form instanceof Upcr || $form instanceof Dpcr);
             DB::transaction(function () use ($form, $source, $wording, $request) {
                 $locked = $form->newQuery()->whereKey($form->id)->lockForUpdate()->firstOrFail();
                 abort_unless($locked->isEditableBy($request->user()->id), 403);
                 abort_if($locked->updated_at->ne($form->updated_at), 409, 'The report changed during AI preparation. Reload and retry.');
                 $before = $locked->toArray();
-                $locked->forceFill(['success_indicators' => $wording['success_indicators'], 'targets' => $locked instanceof Upcr ? $locked->targets : $wording['success_indicators'], 'target_context' => json_encode([...$wording, 'source' => $source, 'paraphrased_at' => now()->toIso8601String()], JSON_THROW_ON_ERROR)])->save();
+                $saved = json_decode($locked->getRawOriginal('target_context') ?? 'null', true) ?? [];
+                $locked->forceFill(['success_indicators' => $wording['success_indicators'], 'targets' => $locked instanceof Ipcr ? $wording['success_indicators'] : $locked->targets, 'target_context' => json_encode([...$saved, ...$wording, 'source' => $source, 'paraphrased_at' => now()->toIso8601String()], JSON_THROW_ON_ERROR)])->save();
                 \App\Models\WorkflowAudit::record($locked, 'AI report wording prepared for review', $before, $locked->toArray());
             });
         } catch (\RuntimeException $exception) {
@@ -126,8 +131,12 @@ class ReportWorkflowController extends Controller
             $this->authorizeReviewer($request, $form);
         }
         abort_unless(in_array($form->status, [$form::STATUS_SUBMITTED, $form::STATUS_RESUBMITTED], true), 422);
-        $data = $request->validate(['remarks' => ['required', 'string', 'max:5000']]);
-        $this->transition($form, $form::STATUS_RETURNED, $request->user()->id, $data['remarks'], ['returned_at' => now()]);
+        $organization = app(\App\Services\OrganizationalPcrReview::class);
+        $organizational = ($form instanceof Dpcr || $form instanceof Upcr) && isset($organization->context($form)['organizational_review']);
+        if ($organizational) abort_unless($organization->canReview($form, $request->user()), 403);
+        $data = $request->validate(['remarks' => ['required', 'string', 'max:5000'], 'revision_ipcr_id' => ['nullable', 'integer', 'min:1']]);
+        abort_if(isset($data['revision_ipcr_id']) && ! $organizational, 422);
+        $this->transition($form, $form::STATUS_RETURNED, $request->user()->id, $data['remarks'], ['returned_at' => now(), '_revision_ipcr_id' => $data['revision_ipcr_id'] ?? null]);
         $form->preparedBy?->notify(new ReportWorkflowNotification(strtoupper($type), $form, 'returned for correction', $data['remarks']));
 
         return back()->with('status', strtoupper($type).' returned to the employee for correction.');
@@ -152,6 +161,19 @@ class ReportWorkflowController extends Controller
         }
         abort_unless(in_array($form->status, [$form::STATUS_SUBMITTED, $form::STATUS_RESUBMITTED], true), 422);
         $ratings = [];
+        $organization = app(\App\Services\OrganizationalPcrReview::class);
+        if (($form instanceof Dpcr || $form instanceof Upcr) && isset($organization->context($form)['organizational_review'])) {
+            abort_unless($organization->canReview($form, $request->user()), 403);
+            $targets = $organization->sources($form)->pluck('office_target_id')->unique()->values();
+            abort_if($targets->isEmpty(), 422, 'The child reports need to be submitted again before rating.');
+            $input = $request->validate(['target_ratings' => ['required', 'array:'.$targets->implode(',')],
+                'target_ratings.*.q' => ['required', 'numeric', 'min:0', 'max:5'], 'target_ratings.*.e' => ['required', 'numeric', 'min:0', 'max:5'],
+                'target_ratings.*.t' => ['required', 'numeric', 'min:0', 'max:5'], 'target_ratings.*.remarks' => ['nullable', 'string', 'max:5000']]);
+            abort_unless($targets->diff(array_keys($input['target_ratings']))->isEmpty(), 422, 'Rate every target with an approved child accomplishment.');
+            $ratings['_organizational_ratings'] = collect($input['target_ratings'])->map(fn ($rating) => [
+                ...$rating, 'average' => round(($rating['q'] + $rating['e'] + $rating['t']) / 3, 2),
+            ])->all();
+        }
         $pcrCycle = app(PcrCompliance::class)->cycle($form);
         if (! $headApprovalOnly && $form instanceof Ipcr && ($form->office_target_id || $pcrCycle?->pcr_submission_due_at)) {
             abort_if($request->user()->hasRole('Campus Director'), 403, 'Rate office heads through Evaluations after approval.');
@@ -249,6 +271,29 @@ class ReportWorkflowController extends Controller
             } elseif (in_array($to, ['approved', 'returned'])) {
                 abort_unless(in_array($current->status, ['submitted', 'resubmitted']), 422);
             }
+            $revision = $extra['_revision_ipcr_id'] ?? null;
+            $organizationalRatings = $extra['_organizational_ratings'] ?? null;
+            unset($extra['_revision_ipcr_id'], $extra['_organizational_ratings']);
+            if (($current instanceof Dpcr || $current instanceof Upcr) && ! $current->commitmentPlan) {
+                $organization = app(\App\Services\OrganizationalPcrReview::class);
+                $context = $organization->context($current);
+                if (in_array($to, ['submitted', 'resubmitted'], true) && app(\App\Services\PcrTargetMatrix::class)->legacyTargets($current)->isNotEmpty()) {
+                    $context['organizational_review'] = ['source_ipcr_ids' => $organization->sources($current, useSnapshot: false)->modelKeys()];
+                    $current->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)])->save();
+                }
+                if ($revision) {
+                    $organization->reopenMov($current, $revision, $actor, $remarks);
+                    $context['organizational_review']['revision_ipcr_id'] = $revision;
+                    $current->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)])->save();
+                }
+                if ($organizationalRatings !== null) {
+                    $targets = $organization->sources($current)->pluck('office_target_id')->unique();
+                    $ratedTargetIds = collect(array_keys($organizationalRatings));
+                    abort_unless($targets->diff($ratedTargetIds)->isEmpty() && $ratedTargetIds->diff($targets)->isEmpty(), 422, 'The child reports changed. Reopen the review to refresh the target list.');
+                    $context['organizational_review']['ratings'] = $organizationalRatings;
+                    $current->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)])->save();
+                }
+            }
             if ($movReview->required($reviewTarget) && $to === 'returned') {
                 $context = json_decode($current->getRawOriginal('target_context') ?? 'null', true) ?? [];
                 $officeId = $current->responsibleOffice()?->id;
@@ -323,7 +368,7 @@ class ReportWorkflowController extends Controller
             if ($officeId) {
                 $query->where(fn ($q) => $q->withRoleAtOffice($officeId, ['Supervisor', 'Division Head', 'Unit Head']));
             }
-            if ($form instanceof Ipcr && $form->office_target_id && $officeId) {
+            if ($officeId && ($form instanceof Dpcr || $form instanceof Upcr || ($form instanceof Ipcr && $form->office_target_id))) {
                 $query->orWhereIn('users.id', Office::whereKey($officeId)->select('head_id'));
             }
             $query->orWhere(fn ($q) => $q->whereHas('roles', fn ($r) => $r->where('name', 'Campus Director'))

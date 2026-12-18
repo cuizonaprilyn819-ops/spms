@@ -63,7 +63,7 @@
                     </tbody>
                 </table>
             </div>
-            @include('reports.exports.mov-appendix', ['showMovPreviews' => $type === 'ipcr'])
+            @include('reports.exports.mov-appendix', ['showMovPreviews' => in_array($type, ['ipcr', 'upcr', 'dpcr'], true)])
         </section>
     @empty
         <div class="rounded-lg border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-500 shadow-sm">

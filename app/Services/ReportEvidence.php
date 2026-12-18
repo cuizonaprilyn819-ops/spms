@@ -11,6 +11,14 @@ class ReportEvidence
 {
     public function issues(Model $report): array
     {
+        if (($report instanceof \App\Models\Upcr || $report instanceof \App\Models\Dpcr) && ! $report->commitmentPlan
+            && app(PcrTargetMatrix::class)->legacyTargets($report)->isNotEmpty()) {
+            $organization = app(OrganizationalPcrReview::class);
+            $sources = $organization->sources($report, useSnapshot: false);
+            $revision = $organization->context($report)['organizational_review']['revision_ipcr_id'] ?? null;
+            if ($revision && ! $sources->contains('id', $revision)) return ['Wait until the corrected child report has been rated and approved.'];
+            return $sources->isNotEmpty() ? [] : ['An approved child report with a rated accomplishment is needed before submission.'];
+        }
         if ($report instanceof Ipcr && $report->office_target_id) {
             $review = app(TargetMovReview::class);
             if ($review->required($report->officeTarget)) {

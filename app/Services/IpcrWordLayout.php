@@ -44,7 +44,7 @@ class IpcrWordLayout
         return $body ?: $this->paragraph('INDIVIDUAL PERFORMANCE COMMITMENT AND REVIEW (IPCR)', 10, true, 'center');
     }
 
-    private function image(array $image, int $id): string
+    public function image(array $image, int $id): string
     {
         $scale = min(640 * 12700 / $image['width'], 320 * 12700 / $image['height']);
         $width = (int) round($image['width'] * $scale);

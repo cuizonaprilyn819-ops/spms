@@ -158,6 +158,7 @@ class ReportController extends Controller
     private function pdfDocument(string $type, array $data): \Barryvdh\DomPDF\PDF
     {
         if (in_array($type, ['upcr', 'dpcr'], true)) {
+            $data['ipcrEvidenceImages'] = app(\App\Services\IpcrPdfFormat::class)->evidenceImages($data['forms'], request()->user());
             return Pdf::loadView('reports.exports.organizational', $data)->setPaper('legal', 'landscape');
         }
         if ($type !== 'ipcr') {
@@ -208,7 +209,7 @@ class ReportController extends Controller
     private function wordDownload(string $type, ?int $finishedId = null): Response
     {
         $report = $this->reportData($type, true, $finishedId, true);
-        if ($type === 'ipcr') {
+        if (in_array($type, ['ipcr', 'upcr', 'dpcr'], true)) {
             $report['evidence_images'] = app(\App\Services\IpcrPdfFormat::class)->evidenceImages($report['forms'], request()->user());
         }
         return response(app(\App\Services\WordReport::class)->generate($report), 200, [
@@ -235,6 +236,7 @@ class ReportController extends Controller
         $records = $records->filter(fn ($record) => ! $record->commitmentPlan || app(PlanningOrganization::class)->canView(request()->user(), $record->commitmentPlan));
         abort_if($finishedId !== null && $records->isEmpty(), 404);
         $combineAssignedTargets = $type === 'ipcr' && $finishedId === null;
+        $ratedOnly = $combineAssignedTargets && request()->query('mode') === 'final';
         $formRecords = $combineAssignedTargets ? $records->unique(function (Ipcr $report) {
             $periodId = app(\App\Services\PcrCompliance::class)->cycle($report)?->id;
             $officeId = $report->responsibleOffice()?->id;
@@ -242,6 +244,11 @@ class ReportController extends Controller
             return $report->office_target_id && ! $report->commitmentPlan && $periodId && $officeId
                 ? "assigned:{$report->employee_id}:{$officeId}:{$periodId}" : "report:{$report->id}";
         }) : $records;
+        $forms = $formRecords->map(fn ($record): array => $this->form($type, $record, $schoolPdf, $combineAssignedTargets, $ratedOnly));
+        if ($ratedOnly) {
+            $forms = $forms->filter(fn (array $form) => $form['rows'] !== []);
+            $formRecords = $formRecords->filter(fn ($record, $key) => $forms->has($key));
+        }
         $data = [
             'type' => $type,
             'canExport' => $finishedId !== null || $this->canExport(),
@@ -250,8 +257,9 @@ class ReportController extends Controller
             'generatedAt' => now(),
             'headers' => $this->headers(),
             'rows' => $formRecords->map(fn ($record): array => $this->row($type, $record))->values()->all(),
-            'forms' => $formRecords->map(fn ($record): array => $this->form($type, $record, $schoolPdf, $combineAssignedTargets))->values()->all(),
+            'forms' => $forms->values()->all(),
             'formHeaders' => $this->formHeaders($type),
+            'ratedOnly' => $ratedOnly,
         ];
 
         ReportGeneration::create([
@@ -444,14 +452,15 @@ class ReportController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function form(string $type, object $record, bool $schoolPdf, bool $combineAssignedTargets): array
+    private function form(string $type, object $record, bool $schoolPdf, bool $combineAssignedTargets, bool $ratedOnly): array
     {
         $targetLines = ($record->commitmentPlan ? $record->commitmentPlan->targets()->get() : $record->performanceTargets)
             ->loadMissing(['movs.analysis', 'accomplishments', 'evaluations']);
+        if ($ratedOnly) $targetLines = $targetLines->filter(fn ($target) => $record->isApproved() && $target->evaluations->isNotEmpty())->values();
         $summaries = $targetLines->whereNotNull('commitment_plan_id')
             ->mapWithKeys(fn ($target) => [$target->id => app(CommitmentPlanning::class)->summary($target)]);
         $rows = $targetLines->map(fn ($target): array => $this->formRow($type, $record, $target, $summaries->get($target->id)))->values()->all();
-        $matrix = app(\App\Services\PcrTargetMatrix::class)->data($type, $record, $targetLines, $rows, $summaries, $combineAssignedTargets);
+        $matrix = app(\App\Services\PcrTargetMatrix::class)->data($type, $record, $targetLines, $rows, $summaries, $combineAssignedTargets, $ratedOnly);
         $combined = $combineAssignedTargets && $record instanceof Ipcr && $record->office_target_id && $matrix['lines']->count() > 1;
         $rows = $matrix['lines']->map(function ($line) use ($type) {
             $row = $line['row'];
@@ -460,7 +469,7 @@ class ReportController extends Controller
             return $row;
         })->all();
 
-        $schoolFormat = $schoolPdf && $type === 'ipcr' ? app(\App\Services\IpcrPdfFormat::class)->data($record, $matrix) : [];
+        $schoolFormat = $schoolPdf && $type === 'ipcr' ? app(\App\Services\IpcrPdfFormat::class)->data($record, $matrix, $ratedOnly) : [];
         if ($combined && $schoolFormat) {
             $schoolFormat = array_replace($schoolFormat, ['approval_date' => '', 'average' => '', 'comments' => '']);
         }
@@ -476,7 +485,7 @@ class ReportController extends Controller
             'linked_pcrs' => $record instanceof Ipcr ? app(\App\Services\ReportTargetContext::class)->linkedPcrs($record->upcr) : [],
             'strategic_program' => app(\App\Services\ReportTargetContext::class)->display($record)['strategic_program'] ?? null,
             'program_outcome' => app(\App\Services\ReportTargetContext::class)->display($record)['program_outcome'] ?? null,
-            'success_indicators' => $record->success_indicators,
+            'success_indicators' => $ratedOnly ? null : $record->success_indicators,
             'commitment' => $this->commitmentStatement($type, $record),
             'evaluation_period' => $this->periodLabel($type, $record),
             'prepared_name' => (string) ($record->preparedBy?->name ?? $this->employeeLabel($type, $record)),
@@ -488,6 +497,12 @@ class ReportController extends Controller
             'rows' => $rows,
             'mov_appendix' => $matrix['appendix'],
         ];
+    }
+
+    public function organizationalWorksheet(Upcr|Dpcr $report): array
+    {
+        $type = $report instanceof Dpcr ? 'dpcr' : 'upcr';
+        return ['forms' => [$this->form($type, $report, false, false, false)], 'formHeaders' => $this->formHeaders($type), 'type' => $type];
     }
 
     /**

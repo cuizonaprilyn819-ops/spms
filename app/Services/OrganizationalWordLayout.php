@@ -11,7 +11,7 @@ class OrganizationalWordLayout
 {
     private const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
-    public function body(string $type, array $forms): string
+    public function body(string $type, array $forms, array $images = []): string
     {
         $division = $type === 'dpcr';
         if (! $forms) {
@@ -21,6 +21,7 @@ class OrganizationalWordLayout
         }
 
         $body = [];
+        $drawingId = 0;
         foreach ($forms as $form) {
             $document = new DOMDocument;
             $template = $division ? 'dpcr.xml' : 'upcr.xml';
@@ -104,6 +105,12 @@ class OrganizationalWordLayout
                 $paragraph->appendChild($document->createElementNS(self::WORD, 'w:r'));
                 $this->write($xpath, $paragraph, $file['reference'].'. '.$file['name'].(filled($file['description']) ? "\n".$file['description'] : ''));
                 $root->appendChild($paragraph);
+                if (isset($images[$file['target_mov_id'] ?? null])) {
+                    $drawing = new DOMDocument;
+                    $xml = app(IpcrWordLayout::class)->image($images[$file['target_mov_id']], ++$drawingId);
+                    $drawing->loadXML('<w:body xmlns:w="'.self::WORD.'">'.$xml.'</w:body>', LIBXML_NONET);
+                    $root->appendChild($document->importNode($drawing->documentElement->firstChild, true));
+                }
             }
 
             $body[] = implode('', array_map($document->saveXML(...), iterator_to_array($root->childNodes)));

@@ -27,6 +27,7 @@
             </section>
             <x-report-lineage :report="$upcr" type="upcr" />
             <x-report-workflow :report="$upcr" type="upcr" />
+            @include('reports.partials.form-report', app(\App\Http\Controllers\ReportController::class)->organizationalWorksheet($upcr))
             <x-report-attachments :report="$upcr" type="upcr" />
             <div class="mt-6 rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
                 <div class="border-b border-gray-200 pb-6">

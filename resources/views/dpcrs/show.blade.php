@@ -19,6 +19,7 @@
 
             <x-report-lineage :report="$dpcr" type="dpcr" />
             <x-report-workflow :report="$dpcr" type="dpcr" />
+            @include('reports.partials.form-report', app(\App\Http\Controllers\ReportController::class)->organizationalWorksheet($dpcr))
             <x-report-attachments :report="$dpcr" type="dpcr" />
             <div class="mt-6 rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
                 <div class="flex flex-col gap-4 border-b border-gray-200 pb-6 sm:flex-row sm:items-start sm:justify-between">

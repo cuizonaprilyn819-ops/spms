@@ -74,6 +74,21 @@ class DpcrController extends Controller
             'status' => Dpcr::STATUS_DRAFT,
             'prepared_by' => $request->user()->id,
         ]);
+        $targets = app(\App\Services\PcrTargetMatrix::class)->legacyTargets($dpcr);
+        if (! filled($dpcr->success_indicators) && $targets->isNotEmpty()) {
+            $source = app(\App\Services\OrganizationalPcrReview::class)->draftSource($dpcr, $targets);
+            $wording = [];
+            if (config('spms.ai.enabled') && config('spms.ai.api_key')) {
+                try {
+                    $wording = app(\App\Services\TargetDocumentAi::class)->reportWording($source, officeSummary: true);
+                    $wording['paraphrased_at'] = now()->toIso8601String();
+                } catch (\RuntimeException) {
+                    // The source target wording is still available for review.
+                }
+            }
+            $dpcr->forceFill(['success_indicators' => $wording['success_indicators'] ?? $source['success_indicators'],
+                'target_context' => json_encode([...$wording, 'source' => $source], JSON_THROW_ON_ERROR)])->save();
+        }
 
         return redirect()
             ->route('dpcrs.show', $dpcr)

@@ -6,7 +6,7 @@ use App\Models\{Ipcr, TargetMov, User};
 
 class IpcrPdfFormat
 {
-    public function data(Ipcr $report, array $matrix): array
+    public function data(Ipcr $report, array $matrix, bool $ratedOnly = false): array
     {
         $employee = $report->employee;
         $office = $report->responsibleOffice();
@@ -25,7 +25,7 @@ class IpcrPdfFormat
             }
             $sections[$section][] = $row;
         }
-        if ($matrix['lines']->isEmpty() && filled($report->success_indicators)) {
+        if (! $ratedOnly && $matrix['lines']->isEmpty() && filled($report->success_indicators)) {
             $sections[''][] = [$report->success_indicators];
         }
         return [

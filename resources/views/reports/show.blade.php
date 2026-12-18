@@ -6,10 +6,14 @@
                 <p class="mt-1 text-sm text-gray-500">{{ $archiveId ? 'Approved report archived in Reports.' : 'Preview generated '.$generatedAt->format('F d, Y h:i A').'.' }}</p>
             </div>
             <div class="flex flex-wrap gap-2">
+                @php($exportParams = $ratedOnly ? ['type' => $type, 'mode' => 'final'] : $type)
+                @if($type === 'ipcr' && !$archiveId)
+                    <a class="spms-button spms-button-secondary" href="{{ $ratedOnly ? route('reports.show', 'ipcr') : route('reports.show', ['type' => 'ipcr', 'mode' => 'final']) }}">{{ $ratedOnly ? 'View IPCR draft' : 'View final IPCR · Rated targets' }}</a>
+                @endif
                 @if($canExport)
-                <a href="{{ $archiveId ? route('reports.finished.pdf', [$type, $archiveId]) : route('reports.pdf', $type) }}" class="rounded-lg bg-spms-navy px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-spms-navy-hover">Export PDF</a>
-                <a href="{{ $archiveId ? route('reports.finished.excel', [$type, $archiveId]) : route('reports.excel', $type) }}" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Export Excel</a>
-                <a download href="{{ $archiveId ? route('reports.finished.word', [$type, $archiveId]) : route('reports.word', $type) }}" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Export Word (.docx)</a>
+                <a href="{{ $archiveId ? route('reports.finished.pdf', [$type, $archiveId]) : route('reports.pdf', $exportParams) }}" class="rounded-lg bg-spms-navy px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-spms-navy-hover">Export PDF</a>
+                <a href="{{ $archiveId ? route('reports.finished.excel', [$type, $archiveId]) : route('reports.excel', $exportParams) }}" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Export Excel</a>
+                <a download href="{{ $archiveId ? route('reports.finished.word', [$type, $archiveId]) : route('reports.word', $exportParams) }}" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Export Word (.docx)</a>
                 @endif
                 <p class="text-xs text-gray-500">Generate anytime. Unrecorded accomplishments remain blank. Each generation is logged.</p>
             </div>

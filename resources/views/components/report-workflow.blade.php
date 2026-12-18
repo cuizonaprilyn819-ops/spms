@@ -17,6 +17,11 @@
     $responsibleHead = $requiresMovReview && !$report->isApproved() && ! Auth::user()->hasRole('Planning Officer') && $movReview->canRate(Auth::user(), $report);
     $ratingMov = $responsibleHead || ($requiresMovReview && $headApprovalOnly) ? $movReview->submittedFile($report, requireCompletion: true) : null;
     $readyToRate = $ratingMov !== null;
+    $organization = app(\App\Services\OrganizationalPcrReview::class);
+    $organizationalReview = ($report instanceof \App\Models\Dpcr || $report instanceof \App\Models\Upcr)
+        && isset($organization->context($report)['organizational_review']);
+    $canReviewOrganization = $organizationalReview && $reviewable && $organization->canReview($report, Auth::user());
+    $reviewSources = $canReviewOrganization ? $organization->sources($report) : collect();
 @endphp
 @if(!empty(array_filter($reportContext['goal_hierarchy'] ?? [])) || ($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))
 <section class="mb-4 space-y-3 rounded-lg border bg-white p-4 text-sm">
@@ -61,13 +66,23 @@
 
         </div>
     </div>
-    @if($requiresMovReview ? ($reviewable && ($responsibleHead || $headApprovalOnly)) : $canReview)
+    @if($organizationalReview ? $canReviewOrganization : ($requiresMovReview ? ($reviewable && ($responsibleHead || $headApprovalOnly)) : $canReview))
     <details id="return-corrections-{{ $type }}-{{ $report->id }}" class="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4" @if($errors->has('remarks')) open @endif>
         <summary class="cursor-pointer text-sm font-semibold text-amber-800">Return for correction</summary>
         <form method="POST" action="{{ route('report-workflow.return', [$type, $report]) }}" class="mt-4 space-y-3">@csrf @method('PATCH')
             <x-input-label for="remarks-{{ $type }}-{{ $report->id }}" value="Required corrections"/>
             <textarea id="remarks-{{ $type }}-{{ $report->id }}" name="remarks" required rows="3" maxlength="5000" class="block w-full rounded-md border-gray-300" placeholder="Explain the missing or incorrect information.">{{ old('remarks') }}</textarea>
             <x-input-error :messages="$errors->get('remarks')" />
+            @if($canReviewOrganization && $reviewSources->isNotEmpty())
+                <label class="block text-sm font-semibold">MOV to revise
+                    <select name="revision_ipcr_id" class="mt-1 block w-full rounded-md border-gray-300">
+                        <option value="">Report correction only</option>
+                        @foreach($reviewSources as $source)
+                            <option value="{{ $source->id }}">{{ $source->officeTarget->title }} · {{ $source->employee?->name }}</option>
+                        @endforeach
+                    </select>
+                </label>
+            @endif
             <button type="submit" class="inline-flex rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white">Confirm return</button>
         </form>
     </details>
@@ -81,7 +96,24 @@
             <a class="font-semibold underline" href="{{ route('office-targets.show', $report->office_target_id) }}#target-movs">Review the submitted MOV</a> before rating.
         </p>
     @endif
-    @if($requiresMovReview ? ($reviewable && $readyToRate) : $canReview)
+    @if($canReviewOrganization && $reviewSources->isNotEmpty())
+        <form method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">
+            @csrf @method('PATCH')
+            @foreach($reviewSources->unique('office_target_id') as $source)
+                <fieldset class="rounded-lg border p-3">
+                    <legend class="font-semibold">{{ $source->officeTarget->title }}</legend>
+                    <div class="grid gap-2 sm:grid-cols-3">
+                        @foreach(['q' => 'Quality', 'e' => 'Efficiency', 't' => 'Timeliness'] as $key => $label)
+                            <label class="text-sm">{{ $label }}<input name="target_ratings[{{ $source->office_target_id }}][{{ $key }}]" type="number" min="0" max="5" step="0.01" required class="block w-full rounded-md border-gray-300"></label>
+                        @endforeach
+                    </div>
+                    <label class="mt-2 block text-sm">Remarks<textarea name="target_ratings[{{ $source->office_target_id }}][remarks]" maxlength="5000" class="block w-full rounded-md border-gray-300"></textarea></label>
+                </fieldset>
+            @endforeach
+            <x-input-error :messages="$errors->get('target_ratings')" />
+            <x-primary-button>Save ratings and approve</x-primary-button>
+        </form>
+    @elseif(!$organizationalReview && ($requiresMovReview ? ($reviewable && $readyToRate) : $canReview))
         <form @if($requiresMovReview) id="ipcr-rating" @endif method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')
             @if(!$headApprovalOnly && $type === 'ipcr' && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at))
                 <fieldset class="space-y-4"

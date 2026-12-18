@@ -96,16 +96,21 @@ class UpcrController extends Controller
         })->implode("\n");
         $sourceLines = \Illuminate\Support\Str::limit($sourceLines, 5000, '');
         $status = 'UPCR created successfully.';
+        $wordingContext = [];
         if ($sourceLines !== '') {
             $data['targets'] = $data['targets'] ?? $sourceLines;
             if (! filled($data['success_indicators'] ?? null)) {
                 $data['success_indicators'] = $sourceLines;
                 if (config('spms.ai.enabled') && config('spms.ai.api_key')) {
                     try {
-                        $summary = app(TargetDocumentAi::class)->reportWording([
+                        $source = [
                             'office' => $office->name,
+                            'report_level' => 'unit',
                             'success_indicators' => $sourceLines,
-                        ], officeSummary: true);
+                            'target_rows' => $assigned->map(fn ($target) => ['id' => $target->id, 'indicator' => $target->success_indicator])->all(),
+                        ];
+                        $summary = app(TargetDocumentAi::class)->reportWording($source, officeSummary: true);
+                        $wordingContext = [...$summary, 'source' => $source, 'paraphrased_at' => now()->toIso8601String()];
                         $data['success_indicators'] = $summary['success_indicators'];
                         $status = 'UPCR draft created with an AI summary of your unit’s targets.';
                     } catch (\RuntimeException) {
@@ -121,6 +126,7 @@ class UpcrController extends Controller
             'employee_id' => $officeHead->id,
             'prepared_by' => $request->user()->id,
         ]);
+        if ($wordingContext) $upcr->forceFill(['target_context' => json_encode($wordingContext, JSON_THROW_ON_ERROR)])->save();
 
         $assigned->each(fn ($target) => app(TargetHierarchy::class)->linkAvailableUpcrs($target));
 

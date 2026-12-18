@@ -20,7 +20,7 @@ class WordReport
         }
         $body = match ($report['type']) {
             'ipcr' => app(IpcrWordLayout::class)->body($report['forms'], $images),
-            'upcr', 'dpcr' => app(OrganizationalWordLayout::class)->body($report['type'], $report['forms']),
+            'upcr', 'dpcr' => app(OrganizationalWordLayout::class)->body($report['type'], $report['forms'], $images),
             default => $this->genericBody($report),
         };
         $width = in_array($report['type'], ['ipcr', 'upcr', 'dpcr'], true) ? 20160 : 15840;
