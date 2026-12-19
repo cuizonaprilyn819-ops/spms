@@ -3,12 +3,55 @@
 namespace App\Services;
 
 use App\Models\Evaluation;
+use App\Models\EvaluationCycle;
 use App\Models\Ipcr;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class HrIpcrRating
 {
+    public const PERSONNEL = ['Employee', 'Supervisor', 'Division Head', 'Unit Head'];
+
+    public function overview(?string $role = null): array
+    {
+        abort_unless(auth()->user()?->hasAnyRole(['HR', 'HR Head']), 403);
+        $periods = EvaluationCycle::orderByDesc('year')->orderByDesc('semester')->get();
+        $current = EvaluationCycle::where('status', EvaluationCycle::STATUS_OPEN)->latest('opened_at')->latest('id')->first();
+        $period = $periods->find(request()->integer('rating_period')) ?? $current ?? $periods->first();
+        $people = User::with('office:id,name')->whereHas('roles', fn ($q) => $q->whereIn('name', $role ? [$role] : self::PERSONNEL))
+            ->orderBy('name')->orderBy('id')->paginate(10, ['id', 'name', 'office_id'], 'ratings_page')
+            ->withQueryString()->fragment('employee-ratings');
+        $scores = [];
+        if ($period && $people->isNotEmpty()) {
+            // HR receives university-wide final scores only. Report and MOV routes retain their own access checks.
+            $reports = Ipcr::withoutGlobalScope('campusPlanningAccess')
+                ->where('status', Ipcr::STATUS_APPROVED)->whereIn('employee_id', $people->pluck('id'))
+                ->where(fn ($q) => $q->whereHas('commitmentPlan', fn ($p) => $p->where('evaluation_cycle_id', $period->id))
+                    ->orWhere(fn ($legacy) => $legacy->whereDoesntHave('commitmentPlan')
+                        ->where(fn ($sources) => $sources->whereHas('officeTarget', fn ($t) => $t->withoutGlobalScope('campusPlanningAccess')->where('evaluation_cycle_id', $period->id))
+                            ->orWhere(fn ($unit) => $unit->whereNull('office_target_id')->whereHas('upcr', fn ($u) => $u->underOpcr(fn ($o) => $o->where('evaluation_cycle_id', $period->id)))))))
+                ->with(['commitmentPlan:id,report_type,report_id,revision', 'performanceTargets.evaluations', 'ratingEvaluation',
+                    'officeTarget' => fn ($q) => $q->withoutGlobalScope('campusPlanningAccess')->select('id', 'weight')])
+                ->latest('approved_at')->latest('id')->get(['id','employee_id','office_target_id','average_rating']);
+            foreach ($reports->groupBy('employee_id') as $id => $group) {
+                $parts = $group->whereNotNull('office_target_id')->filter(fn ($r) => $r->average_rating !== null || $this->linkedEvaluation($r)?->rating !== null);
+                foreach ($group as $report) {
+                    if ($report->office_target_id && ! $parts->contains('id', $report->id)) {
+                        continue;
+                    }
+                    $facts = $this->rating($report, $parts);
+                    if ($facts && $facts['kind'] !== 'target') {
+                        $scores[$id] = $facts['score'];
+                        break;
+                    }
+                }
+            }
+        }
+
+        return compact('periods', 'period', 'people', 'scores');
+    }
+
     public const RELATIONS = [
         'officeTarget.evaluationCycle', 'upcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.evaluationCycle',
         'commitmentPlan.cycle', 'performanceTargets.evaluations', 'ratingEvaluation.ratedBy',

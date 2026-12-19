@@ -34,6 +34,7 @@
                 <a href="#ipcr-ratings-heading" class="text-sm font-semibold text-spms-navy underline">Go to IPCR ratings</a>
             </div>
 
+            <x-employee-ratings :role="$role" />
             <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm" aria-labelledby="evaluation-ratings-heading">
                 <div class="border-b border-gray-200 px-6 py-5">
                     <h3 id="evaluation-ratings-heading" class="text-lg font-bold text-spms-ink">Target evaluations</h3>

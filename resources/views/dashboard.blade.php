@@ -34,6 +34,9 @@
 
     <div class="py-8">
         <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+            @hasanyrole('HR|HR Head')
+                <x-employee-ratings />
+            @endhasanyrole
             <x-workspace-shortcuts />
             @include('planning.dashboard')
             @role('Administrator')

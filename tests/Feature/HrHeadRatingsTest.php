@@ -18,6 +18,37 @@ class HrHeadRatingsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_hr_overview_shows_only_final_scores_for_the_selected_period_across_campuses(): void
+    {
+        $this->withoutVite();
+        $this->seed(RoleSeeder::class);
+        $person = User::factory()->create(['name' => 'Employee with approved plan'])->assignRole('Employee');
+        $pending = User::factory()->create(['name' => 'Employee awaiting review'])->assignRole('Employee');
+        $hr = User::factory()->create()->assignRole('HR');
+        $head = User::factory()->create()->assignRole('HR Head');
+        $office = Office::factory()->create();
+        $period = EvaluationCycle::create(['year' => 2027, 'semester' => EvaluationCycle::FIRST_SEMESTER, 'status' => 'open', 'multi_campus_enabled' => true]);
+        $past = EvaluationCycle::create(['year' => 2026, 'semester' => EvaluationCycle::SECOND_SEMESTER, 'status' => 'closed']);
+        $report = Ipcr::create(['employee_id' => $person->id, 'prepared_by' => $person->id,
+            'title' => 'Approved personal plan', 'status' => 'approved', 'approved_at' => now()]);
+        $plan = $report->commitmentPlan()->create(['evaluation_cycle_id' => $period->id, 'office_id' => $office->id,
+            'employee_id' => $person->id, 'prepared_by' => $person->id, 'reviewer_id' => $head->id,
+            'level' => 'ipcr', 'state' => 'approved', 'revision' => 1]);
+        $target = PerformanceTarget::factoryLike()->create(['targetable' => $report]);
+        $target->update(['commitment_plan_id' => $plan->id, 'plan_revision' => 1, 'weight' => 100]);
+        Evaluation::create(['employee_id' => $person->id, 'performance_target_id' => $target->id, 'rated_by' => $head->id,
+            'rating' => 4.83, 'computed_rating' => 4.83, 'adjectival_rating' => 'Outstanding']);
+        foreach ([$hr, $head] as $viewer) {
+            $this->actingAs($viewer)->get(route('dashboard'))->assertOk()->assertSee('Employee overall ratings')
+                ->assertSee($person->name)->assertSee('4.83')->assertSee('Outstanding')->assertSee($pending->name)->assertSee('Pending');
+            $this->get(route('ratings.index'))->assertOk()->assertSee('4.83');
+            $this->get(route('dashboard', ['rating_period' => $past->id]))->assertOk()->assertDontSee('4.83');
+        }
+        $report->update(['status' => 'returned']);
+        $this->get(route('dashboard'))->assertOk()->assertDontSee('4.83');
+        $this->actingAs($pending)->get(route('dashboard'))->assertOk()->assertDontSee('Employee overall ratings');
+    }
+
     public function test_hr_head_sees_employee_and_supervisor_ratings_across_offices(): void
     {
         $this->seed(RoleSeeder::class);
@@ -175,6 +206,7 @@ class HrHeadRatingsTest extends TestCase
         $this->actingAs($unit)->post($route)->assertForbidden();
         $this->actingAs($hrHead)->get(route('ratings.index'))->assertOk()
             ->assertSee('4.40')->assertSee('Weighted overall')->assertSee('Division Head Sample')->assertSee('4.67');
+        $this->get(route('dashboard'))->assertOk()->assertSee('4.40')->assertSee('Very Satisfactory');
         $this->from(route('ratings.index'))->post($route)->assertRedirect()->assertSessionHasNoErrors();
         Http::assertSent(fn ($request) => str_contains($request->body(), '4.4')
             && ! str_contains($request->body(), 'Unit Head Sample') && ! str_contains($request->body(), 'Reviewer observation'));
@@ -183,6 +215,7 @@ class HrHeadRatingsTest extends TestCase
         $this->assertEquals(4, $ipcrs[0]->fresh()->average_rating);
         $this->assertEquals(4.67, $divisionIpcr->fresh()->average_rating);
         $ipcrs[1]->update(['status' => Ipcr::STATUS_RETURNED]);
+        $this->get(route('dashboard'))->assertOk()->assertDontSee('4.40')->assertSee('Pending');
         $this->get(route('ratings.index', ['role' => 'Unit Head']))->assertOk()->assertDontSee($text)
             ->assertSee('Target score');
     }
