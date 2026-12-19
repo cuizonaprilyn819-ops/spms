@@ -135,11 +135,26 @@ class TargetDocumentController extends Controller
             ->whereNull('parent_id')->where(fn ($q) => $q->where('state', 'draft')->orWhere(fn ($published) => $published->where('state', 'approved')->where('approval_method', 'planning_officer_assignment')))->with('office')->get()
             ->filter(fn ($plan) => $document->evaluationCycle->isOpen() && app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
         $assignmentPlan = $this->documentPlan($request, $document, $assignmentPlans);
+        $actor = $request->user();
+        $assignment = app(\App\Services\DocumentTargetAssignment::class);
+        $assignmentPeople = $assignment->recipients($actor);
+        $assignmentOffices = $assignmentPlan ? $assignment->offices($actor, $assignmentPlan) : collect();
+        if ($assignmentPlan) {
+            $assignmentPeople = $assignmentPeople->whereIn('office_id', $actor->is_demo
+                ? $assignmentPeople->filter(fn ($person) => in_array($assignmentPlan->office_id, app(PlanningOrganization::class)->ancestors($person->office), true))->pluck('office_id')
+                : $assignmentOffices->pluck('id'))->values();
+        }
+        $previewOnly = !$assignmentPlan || ($assignmentPeople->isEmpty() && $assignmentOffices->isEmpty());
+        if ($previewOnly && !$actor->is_demo && $document->evaluationCycle->planning_enabled) {
+            $assignmentOffices = Office::forCampus()->whereIn('id', app(PlanningOrganization::class)->ownedOfficeIds($actor))->orderBy('name')->get();
+            $assignmentPeople = User::with(['office', 'roles'])->whereIn('office_id', $assignmentOffices->pluck('id'))
+                ->where('is_demo', false)->orderBy('name')->get();
+        }
 
         return view('target-documents.show', ['document' => $document, 'assignmentPlans' => $assignmentPlans,
             'assignmentPlan' => $assignmentPlan,
             'pendingAssignmentApproval' => app(\App\Services\AssignmentApproval::class)->plansForDocument($document)->where('state', 'draft')->exists(),
-            'assignmentPeople' => app(\App\Services\DocumentTargetAssignment::class)->recipients($request->user())]);
+            ...compact('assignmentPeople', 'assignmentOffices', 'previewOnly')]);
     }
 
     public function approveAssignments(Request $request, TargetDocument $document, \App\Services\AssignmentApproval $approval)
@@ -181,10 +196,13 @@ class TargetDocumentController extends Controller
             }
             $request->merge(['plan_id' => $resolved->id]);
         }
+        $byOffice = $request->input('recipient_type') === 'office';
+        $field = $byOffice ? 'office_shares' : 'person_shares';
         $data = $request->validate(CommitmentPlanningController::targetRules() + [
             'plan_id' => ['required', 'integer', Rule::exists('commitment_plans', 'id')],
-            'person_shares' => ['required', 'array', 'min:1', 'max:100'],
-            'person_shares.*' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'],
+            'recipient_type' => ['sometimes', Rule::in(['office', 'individual'])],
+            $field => ['required', 'array', 'min:1', 'max:100'],
+            $field.'.*' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'],
             'confirmed' => ['accepted'],
             'review_hierarchy' => ['sometimes', 'array:category,category_weight,goal_title,goal_weight,objective'],
             'review_hierarchy.category' => ['nullable', 'string', 'max:1000'],
@@ -196,13 +214,13 @@ class TargetDocumentController extends Controller
             'review_program_outcome' => ['nullable', 'string', 'max:5000'],
         ]);
         $plan = CommitmentPlan::findOrFail($data['plan_id']);
-        $shares = $data['person_shares'];
-        unset($data['plan_id'], $data['person_shares'], $data['confirmed']);
-        $assignment->assign($draft, $plan, $request->user(), $data, $shares);
+        $shares = $data[$field];
+        unset($data['plan_id'], $data[$field], $data['confirmed'], $data['recipient_type']);
+        $assignment->assign($draft, $plan, $request->user(), $data, $shares, $byOffice);
         $next = $draft->document->drafts()->whereNull('performance_target_id')->whereNull('office_target_id')->orderBy('id')->value('id');
 
         return redirect(route('target-documents.show', $draft->document).($next ? '#assign-target-'.$next : '#assignment-complete'))
-            ->with('status', $next ? 'Target assigned and approved. The employee accepts it before reporting work. Continue with the next target.' : 'Targets assigned and approved. Employees can accept, report actual accomplishments and upload MOV. Final performance review remains separate.');
+            ->with('status', $byOffice ? 'Office target assigned and approved. No individual IPCR was created.' : ($next ? 'Target assigned and approved. The employee accepts it before reporting work. Continue with the next target.' : 'Targets assigned and approved. Employees can accept, report actual accomplishments and upload MOV. Final performance review remains separate.'));
     }
 
     public function destroy(Request $request, TargetDocument $document)

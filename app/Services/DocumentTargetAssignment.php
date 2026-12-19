@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\CommitmentPlan;
+use App\Models\Office;
 use App\Models\PerformanceTarget;
 use App\Models\TargetDocumentDraft;
 use App\Models\User;
@@ -24,9 +25,23 @@ class DocumentTargetAssignment
         })->values();
     }
 
-    public function assign(TargetDocumentDraft $draft, CommitmentPlan $root, User $actor, array $data, array $shares): PerformanceTarget
+    public function offices(User $actor, CommitmentPlan $root): \Illuminate\Support\Collection
     {
-        return DB::transaction(function () use ($draft, $root, $actor, $data, $shares) {
+        if ($actor->is_demo) {
+            return collect();
+        }
+        return Office::whereIn('id', $this->planning->organization->ownedOfficeIds($actor))
+            ->where('is_active', true)->whereNotNull('hierarchy_verified_at')
+            ->whereIn('planning_level', ['division', 'unit'])->with('parentOffice.parentOffice')->orderBy('name')->get()
+            ->filter(function ($office) use ($root) {
+                $division = $office->planning_level === 'unit' ? $office->parentOffice : $office;
+                return $division?->planning_level === 'division' && $division->parent_office_id === $root->office_id;
+            })->values();
+    }
+
+    public function assign(TargetDocumentDraft $draft, CommitmentPlan $root, User $actor, array $data, array $shares, bool $byOffice = false): PerformanceTarget
+    {
+        return DB::transaction(function () use ($draft, $root, $actor, $data, $shares, $byOffice) {
             $this->planning->lockRoot($root);
             $draft = TargetDocumentDraft::whereKey($draft->id)->lockForUpdate()->firstOrFail();
             abort_unless($root->level === 'opcr' && ! $root->parent_id
@@ -43,19 +58,19 @@ class DocumentTargetAssignment
             }
             $shares = collect($shares)->filter(fn ($value) => $value !== null && $value !== '');
             if ($shares->keys()->contains(fn ($id) => ! ctype_digit((string) $id) || (string) (int) $id !== (string) $id)) {
-                throw ValidationException::withMessages(['assignment' => 'Choose registered personnel from the displayed list.']);
+                throw ValidationException::withMessages(['assignment' => 'Choose recipients from the displayed list.']);
             }
-            $people = $this->recipients($actor)->whereIn('id', $shares->keys());
-            if ($shares->isEmpty() || $people->count() !== $shares->count()
+            $recipients = ($byOffice ? $this->offices($actor, $root) : $this->recipients($actor))->whereIn('id', $shares->keys());
+            if ($shares->isEmpty() || $recipients->count() !== $shares->count()
                 || ($data['measurement'] === 'count' && (int) round($shares->sum() * 100) !== (int) round($data['quantity'] * 100))
                 || ($data['measurement'] === 'rate' && $shares->contains(fn ($value) => (float) $value !== (float) $data['quantity']))) {
-                throw ValidationException::withMessages(['assignment' => 'Choose eligible personnel. Count shares must equal the total; each rate recipient inherits the unchanged percentage standard.']);
+                throw ValidationException::withMessages(['assignment' => 'Choose eligible recipients. Count shares must equal the total; each rate recipient inherits the unchanged percentage standard.']);
             }
             $branches = [];
             $paths = [];
-            foreach ($people as $person) {
+            foreach ($recipients as $recipient) {
                 $path = [];
-                $office = $person->office;
+                $office = $byOffice ? $recipient : $recipient->office;
                 while (! $office->is($root->office)) {
                     abort_if(isset($path[$office->id]) || ! $office->parentOffice, 422, 'Recipient must belong below this OPCR.');
                     $this->planning->organization->verify($office);
@@ -65,12 +80,17 @@ class DocumentTargetAssignment
                 $path = array_reverse($path, true);
                 abort_unless($path && reset($path)->planning_level === 'division', 422, 'Choose a division or unit recipient beneath this OPCR.');
                 foreach ($path as $office) {
-                    $branches[$office->id] = ($branches[$office->id] ?? 0) + (float) $shares[$person->id];
+                    if ($byOffice && $recipient->id !== $office->id && $shares->has($office->id)) {
+                        throw ValidationException::withMessages(['assignment' => 'Choose either the division or its units to avoid double counting.']);
+                    }
+                    $branches[$office->id] = $data['measurement'] === 'rate' ? $data['quantity']
+                        : ($branches[$office->id] ?? 0) + (float) $shares[$recipient->id];
                 }
-                $paths[$person->id] = $path;
+                $paths[$recipient->id] = $path;
             }
             $departments = collect($paths)->map(fn ($path) => reset($path))->unique('id');
-            $reason = 'Planning Officer reviewed document responsibility and personnel duties on the document assignment page.';
+            $reason = $byOffice ? 'Planning Officer confirmed office responsibility from the document.'
+                : 'Planning Officer reviewed document responsibility and personnel duties on the document assignment page.';
             $normalized = $this->guided->normalize($root, [...$data, 'coverage' => 'departments',
                 'campus_ids' => $departments->pluck('campus_id')->filter()->unique()->values()->all(),
                 'recipient_ids' => $departments->pluck('id')->all(), 'quantity_basis' => 'total', 'matching_reason' => $reason]);
@@ -78,10 +98,10 @@ class DocumentTargetAssignment
             $approval->publish($root, $actor);
             $targets = [$root->office_id => $source];
             $plans = [$root->office_id => $root];
-            foreach ($people as $person) {
+            foreach ($recipients as $recipient) {
                 $parent = $root;
                 $parentTarget = $source;
-                foreach ($paths[$person->id] as $office) {
+                foreach ($paths[$recipient->id] as $office) {
                     if (! isset($plans[$office->id])) {
                         $this->eligibility($parentTarget, $office->id, null, $actor, $reason);
                         $level = ['division' => 'dpcr', 'unit' => 'upcr'][$office->planning_level] ?? abort(422);
@@ -97,6 +117,10 @@ class DocumentTargetAssignment
                     $parent = $plans[$office->id];
                     $parentTarget = $targets[$office->id];
                 }
+                if ($byOffice) {
+                    continue;
+                }
+                $person = $recipient;
                 $this->eligibility($parentTarget, $person->office_id, $person->id, $actor, $reason);
                 $personal = $this->planning->createPlan($actor, $root->cycle, $person->office, 'ipcr', $parent, $person,
                     $person->office->head_id === $person->id ? 'Personal deliverable assigned from the uploaded source at the head’s actual office level.' : null);
@@ -118,7 +142,7 @@ class DocumentTargetAssignment
             }
             $draft->forceFill(['performance_target_id' => $source->id, 'proposal' => $reviewed])->save();
             $this->planning->event($root, $actor, 'Document target assigned and approved', ['document_draft_id' => $draft->id,
-                'reviewed_target' => $data, 'reviewed_hierarchy' => $review, 'shares' => $shares->all()]);
+                'reviewed_target' => $data, 'reviewed_hierarchy' => $review, 'recipient_type' => $byOffice ? 'office' : 'individual', 'shares' => $shares->all()]);
 
             return $source;
         });

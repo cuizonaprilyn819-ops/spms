@@ -15,7 +15,6 @@
         <button>Approve existing assigned commitments</button>
     </form>
     @endif
-    @if(!$assignmentPlan && $pending->isNotEmpty())<p role="status" class="spms-alert mt-3" data-tone="warning">Administrator setup is needed before assignment. Your uploaded document is safe. Existing periods and approved plans have not been changed.</p>@endif
     @if($pending->isEmpty())<p class="mt-3 font-semibold text-green-800">All targets have been assigned / imported. Existing targets are preserved.</p>@endif
     <div class="mt-4 flex flex-wrap gap-2" aria-label="Targets">
     @foreach($document->drafts as $item)
@@ -34,18 +33,11 @@
         @csrf
         <input type="hidden" name="inline_draft" value="{{ $draft->id }}">
         @include('target-documents.assignment-fields')
-        <fieldset><legend class="font-semibold">Suggested recipients and quantities — editable</legend>
-        <p class="text-sm">AI recommendations need your review. For counts, shares add up to the total; for rates, each recipient keeps the same percentage standard. Blank means not selected.</p>
-        @foreach($assignmentPeople as $person)
-        @php($personSuggestion = collect($draft->proposal['suggested_people'] ?? [])->firstWhere('user_id', $person->id))
-        <label>{{ $person->name }} · {{ $person->roles->pluck('name')->join(', ') }} · {{ $person->office->name }}
-            <input name="person_shares[{{ $person->id }}]" type="number" min="0.01" step="0.01" value="{{ $allowOld ? old('person_shares.'.$person->id) : ($personSuggestion['quantity'] ?? '') }}" placeholder="Not selected / needs AI source review">
-            @if($personSuggestion)<small>AI recommendation: {{ $personSuggestion['reason'] }}</small>@endif
-        </label>
-        @endforeach
-        </fieldset>
-        <label><input type="checkbox" name="confirmed" value="1" required> I reviewed these details and recipient quantities.</label>
-        <button @disabled(!$assignmentPlan || ($draft->proposal['cd_only'] ?? false))>Assign and next target</button>
+        @if(!($draft->proposal['cd_only'] ?? false))
+        @include('target-documents.recipient-fields')
+        <label><input type="checkbox" name="confirmed" value="1" required @disabled($previewOnly)> I reviewed these details and recipient quantities.</label>
+        <button @disabled($previewOnly)>Assign and next target</button>
+        @endif
     </form>
 </section>
 @endforeach

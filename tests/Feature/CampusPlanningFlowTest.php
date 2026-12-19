@@ -282,6 +282,29 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertEqualsCanonicalizing([$this->employee->id, $this->unit->head_id], $recipients->modelKeys());
     }
 
+    public function test_document_office_assignment_requires_a_root_and_stops_at_the_selected_unit(): void
+    {
+        $planner = User::factory()->create(['office_id' => $this->campus->id]);
+        $planner->assignRole('Planning Officer');
+        PlanningGrant::create(['user_id' => $planner->id, 'scope' => 'campus', 'campus_id' => $this->campus->campus_id,
+            'granted_by' => $this->admin->id, 'reason' => 'Document assignment']);
+        $doc = \App\Models\TargetDocument::create(['created_by' => $planner->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'original_name' => 'targets.pdf', 'path' => 'targets.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
+        $draft = $doc->drafts()->create(['proposal' => ['title' => 'Two deployments', 'target_value' => 2,
+            'suggested_offices' => [['office_id' => $this->unit->id, 'allocated_target_value' => 2, 'reason' => 'Source unit match']]]]);
+        $this->actingAs($planner)->get(route('target-documents.show', $doc))->assertOk()->assertSee('Preview only');
+        $this->root();
+        $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('Source unit match')->assertDontSee('Preview only');
+        $payload = [...$this->data(), 'recipient_type' => 'office', 'confirmed' => 1];
+        $url = route('target-drafts.assign-inline', $draft);
+        $this->post($url, [...$payload, 'office_shares' => [$this->campus->id => 2]])->assertSessionHasErrors('assignment');
+        $this->post($url, [...$payload, 'office_shares' => [$this->unit->id => 1, $this->department->id => 1]])->assertSessionHasErrors('assignment');
+        $this->post($url, [...$payload, 'office_shares' => [$this->unit->id => 2]])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertDatabaseCount('commitment_plans', 3);
+        $this->assertDatabaseMissing('commitment_plans', ['level' => 'ipcr']);
+        $this->assertEquals(2, CommitmentPlan::where('level', 'upcr')->sole()->targets()->sole()->quantity);
+    }
+
     public function test_inline_rate_assignment_inherits_the_standard_without_summing_percentages(): void
     {
         $root = $this->root();
