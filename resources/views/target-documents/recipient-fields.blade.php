@@ -81,7 +81,7 @@
                 <template x-for="(row, i) in rows.{{ $kind }}" :key="i">
                     <div class="mt-3">
                         <label>{{ ucfirst($kind) }}
-                            <select x-model="row.id" @change="row.reason = ''" required :disabled="mode !== '{{ $kind }}'">
+                            <select x-model="row.id" @change="row.reason = ''" :required="i === 0" :disabled="mode !== '{{ $kind }}'">
                                 <option value="">Choose {{ $kind === 'office' ? 'an office' : 'a person' }}</option>
                                 @foreach($choices[$kind] as $id => $label)
                                     <option value="{{ $id }}" :disabled="rows.{{ $kind }}.some(other => other !== row && other.id === '{{ $id }}')">{{ $label }}</option>
@@ -90,12 +90,21 @@
                         </label>
                         @if($kind === 'individual')<small x-text="row.reason"></small>@endif
                         <label>Allocation ({{ $p['unit_of_measure'] ?? 'quantity' }})
-                            <input type="number" min="0.01" step="0.01" required x-model="row.qty" :name="'{{ $key }}[' + row.id + ']'" :disabled="mode !== '{{ $kind }}'">
+                            <input type="number" min="0.01" step="0.01" required x-model="row.qty" :name="'{{ $key }}[' + row.id + ']'" :disabled="mode !== '{{ $kind }}' || !row.id">
                         </label>
                         <button type="button" x-show="rows.{{ $kind }}.length > 1" @click="rows.{{ $kind }}.splice(i, 1)">Remove recipient</button>
                     </div>
                 </template>
-                <button type="button" x-show="rows.{{ $kind }}.length < {{ min(100, $choices[$kind]->count()) }}" @click="rows.{{ $kind }}.push({id:'',qty: $el.form.elements.measurement.value === 'rate' ? $el.form.elements.quantity.value : '',reason:''})">Add recipient</button>
+                <div class="mt-3">
+                    <button type="button" class="disabled:cursor-not-allowed disabled:opacity-50"
+                        :disabled="rows.{{ $kind }}.length >= {{ min(100, $choices[$kind]->count()) }} || rows.{{ $kind }}.some(row => !row.id)"
+                        @click="rows.{{ $kind }}.push({id:'',qty: $el.form.elements.measurement.value === 'rate' ? $el.form.elements.quantity.value : '',reason:''})">+ Add recipient (optional)</button>
+                    @if($choices[$kind]->count() === 1)
+                        <p class="mt-2 text-sm">Only one {{ $kind }} is available. You can assign the full target to this {{ $kind }}.</p>
+                    @else
+                        <p class="mt-2 text-sm">One recipient is enough. Extra rows without a selected recipient are ignored.</p>
+                    @endif
+                </div>
             @endif
         </div>
     @endforeach

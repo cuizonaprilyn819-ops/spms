@@ -317,6 +317,10 @@ class CampusPlanningFlowTest extends TestCase
         $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('will create the campus OPCR');
         $this->assertDatabaseCount('commitment_plans', 0);
         $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('Source unit match')->assertDontSee('Preview only');
+        $this->unit->update(['hierarchy_verified_at' => null]);
+        $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('Add recipient (optional)')
+            ->assertSee('Only one office is available')->assertSee('rows.office.length >= 1', false);
+        $this->unit->update(['hierarchy_verified_at' => now()]);
         $payload = [...$this->data(), 'recipient_type' => 'office', 'confirmed' => 1];
         $url = route('target-drafts.assign-inline', $draft);
         $this->post($url, [...$payload, 'office_shares' => [$this->campus->id => 2]])->assertSessionHasErrors('assignment');
