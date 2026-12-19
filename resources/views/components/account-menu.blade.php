@@ -6,7 +6,7 @@
         this.loadingNotifications = true;
         this.notificationsError = false;
         try {
-            const response = await fetch(url, { headers: { Accept: 'text/html' }, cache: 'no-store' });
+            const response = await fetch(url, { headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store' });
             if (!response.ok || response.redirected) throw new Error();
             this.notificationsHtml = await response.text();
         } catch {

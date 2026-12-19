@@ -29,9 +29,13 @@ class NotificationController extends Controller
         ]);
     }
 
-    public function recent(Request $request): Response
+    public function recent(Request $request): Response|RedirectResponse
     {
-        $notifications = $request->user()->notifications()->orderByDesc('id')->limit(6)->get();
+        if (!$request->ajax()) {
+            return redirect()->route('notifications.index')->header('Cache-Control', 'private, no-store');
+        }
+
+        $notifications = $request->user()->notifications()->latest()->orderByDesc('id')->limit(6)->get();
 
         return response()->view('notifications.recent', compact('notifications'))
             ->header('Cache-Control', 'private, no-store');

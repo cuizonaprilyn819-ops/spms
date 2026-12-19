@@ -150,7 +150,8 @@ class NotificationSystemTest extends TestCase
         ]);
 
         $this->get(route('notifications.recent'))->assertRedirect(route('login'));
-        $response = $this->actingAs($viewer)->get(route('notifications.recent'));
+        $this->actingAs($viewer)->get(route('notifications.recent'))->assertRedirect(route('notifications.index'));
+        $response = $this->get(route('notifications.recent'), ['X-Requested-With' => 'XMLHttpRequest']);
         $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
         $response->assertOk()
             ->assertSeeInOrder(['Preview item 8', 'Preview item 7', 'Preview item 6', 'Preview item 5', 'Preview item 4', 'Preview item 3'])
