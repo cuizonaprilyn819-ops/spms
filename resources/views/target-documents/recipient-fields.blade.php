@@ -23,6 +23,9 @@
             $exact = ($individual ? $assignmentPeople : $assignmentOffices)->filter(fn ($item) =>
                 !strcasecmp($item->name, $source) || ($individual && $item->roles->contains(fn ($role) =>
                     !strcasecmp($role->name, $source) || ($source === 'HR' && $role->name === 'HR Head'))));
+            if ($individual && $exact->count() > 1) {
+                $exact = $exact->reject(fn ($person) => isset($recipientIssues[$person->id]));
+            }
             if ($exact->count() === 1) {
                 $matches->put($exact->first()->id, ['reason' => 'Unique name or role match from the document. Verify before assigning.']);
             }
@@ -36,7 +39,8 @@
             return ['id' => (string)$id, 'qty' => $rate ? $total : ($qty ?? ($suggestions->count() <= 1 ? $total : null)), 'reason' => $suggestion['reason'] ?? ''];
         })->values()->all();
     }
-    $mode = auth()->user()->is_demo || (!$rows['office'] && $assignmentPeople->isNotEmpty()) ? 'individual' : 'office';
+    $matchedPerson = collect($rows['individual'])->contains(fn ($row) => !isset($recipientIssues[$row['id']]));
+    $mode = auth()->user()->is_demo || $matchedPerson || (!$rows['office'] && $assignmentPeople->isNotEmpty()) ? 'individual' : 'office';
     if ($allowOld && in_array(old('recipient_type'), ['office', 'individual'], true)) $mode = old('recipient_type');
     $unmatched = !$rows['individual'] && !$rows['office'];
     foreach ($rows as &$list) {

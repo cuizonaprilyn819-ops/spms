@@ -305,6 +305,40 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertDatabaseCount('performance_targets', 0);
     }
 
+    public function test_inline_director_and_direct_division_employee_assignments(): void
+    {
+        $planner = User::factory()->create(['office_id' => $this->campus->id]);
+        $planner->assignRole('Planning Officer');
+        PlanningGrant::create(['user_id' => $planner->id, 'scope' => 'campus', 'campus_id' => $this->campus->campus_id,
+            'granted_by' => $this->admin->id, 'reason' => 'Document assignment']);
+        $this->campus->update(['planning_reviewer_id' => $planner->id]);
+        $this->root();
+        $doc = \App\Models\TargetDocument::create(['created_by' => $planner->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'original_name' => 'targets.pdf', 'path' => 'targets.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
+        $draft = $doc->drafts()->create(['proposal' => ['title' => 'Meetings', 'target_value' => 6, 'cd_only' => true]]);
+        $this->actingAs($planner)->get(route('target-documents.show', $doc))->assertOk()
+            ->assertSee('Campus Director only')->assertSee($this->campus->head->name)->assertSee('Assign and next target');
+        $url = route('target-drafts.assign-inline', $draft);
+        $data = [...$this->data(), 'recipient_type' => 'individual', 'quantity' => 6, 'confirmed' => 1];
+        $this->post($url, [...$data, 'director_id' => $this->employee->id])->assertSessionHasErrors('assignment');
+        $this->assertDatabaseCount('performance_targets', 0);
+        $this->post($url, [...$data, 'director_id' => $this->campus->head_id])->assertSessionHasNoErrors()->assertRedirect();
+        $rate = $doc->drafts()->create(['proposal' => ['title' => 'Reviews', 'cd_only' => true]]);
+        $this->post(route('target-drafts.assign-inline', $rate), [...$data, 'target' => 'Reviews', 'measurement' => 'rate',
+            'quantity' => 100, 'unit' => '%', 'director_id' => $this->campus->head_id])->assertSessionHasNoErrors();
+        $personal = CommitmentPlan::where('level', 'ipcr')->sole();
+        $this->assertSame($this->campus->head_id, $personal->employee_id);
+        $this->assertSame($planner->id, $personal->reviewer_id);
+        $this->assertSame('opcr', $personal->parent->level);
+        $this->assertEquals([6, 100], $personal->targets()->orderBy('id')->pluck('quantity')->all());
+        $this->assertDatabaseCount('commitment_plans', 2);
+        $this->employee->update(['office_id' => $this->department->id]);
+        $ordinary = $doc->drafts()->create(['proposal' => ['title' => 'ICT assistance']]);
+        $this->post(route('target-drafts.assign-inline', $ordinary), [...$data, 'target' => 'ICT assistance',
+            'person_shares' => [$this->employee->id => 6]])->assertSessionHasNoErrors();
+        $this->assertSame('dpcr', CommitmentPlan::where('employee_id', $this->employee->id)->sole()->parent->level);
+    }
+
     public function test_document_office_assignment_requires_a_root_and_stops_at_the_selected_unit(): void
     {
         $planner = User::factory()->create(['office_id' => $this->campus->id]);

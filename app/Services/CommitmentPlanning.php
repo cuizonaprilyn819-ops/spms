@@ -69,7 +69,12 @@ class CommitmentPlanning
         }
         $reviewOnAssignment = $documentAssignment && DB::transactionLevel() > 0 && $level === 'opcr' && !$parent
             && $office->organization_scope === 'campus' && $actor->hasRole('Planning Officer');
-        return DB::transaction(function () use ($actor, $cycle, $office, $level, $parent, $employee, $reason, $reviewOnAssignment) {
+        $directIpcr = $documentAssignment && DB::transactionLevel() > 0 && $level === 'ipcr'
+            && $actor->hasAnyRole(['Administrator', 'Planning Officer']) && $parent?->office_id === $office->id
+            && $parent->isPlannerAssigned() && $office->organization_scope === 'campus';
+        $directorIpcr = $directIpcr && $parent->level === 'opcr' && $office->head_id === $employee?->id
+            && $employee?->hasRole('Campus Director') && $actor->hasRole('Planning Officer');
+        return DB::transaction(function () use ($actor, $cycle, $office, $level, $parent, $employee, $reason, $reviewOnAssignment, $directIpcr, $directorIpcr) {
             $cycle = EvaluationCycle::whereKey($cycle->id)->lockForUpdate()->firstOrFail();
             if (! $cycle->planning_enabled || ! $cycle->isOpen()) {
                 $this->fail('Choose an open period with commitment planning enabled.');
@@ -86,7 +91,7 @@ class CommitmentPlanning
             }
             abort_unless($this->organization->isOwner($actor, $office) || ($level === 'ipcr' && $employee?->is($actor)), 403);
             $reviewerId = $office->planning_reviewer_id;
-            if (($reviewerId === $actor->id && !$reviewOnAssignment) || ($employee && $reviewerId === $employee->id)) {
+            if (($reviewerId === $actor->id && !$reviewOnAssignment && !$directorIpcr) || ($employee && $reviewerId === $employee->id)) {
                 $this->fail('Assign a reviewer who is separate from the preparer and ratee.');
             }
             if ($level === 'opcr') {
@@ -117,6 +122,10 @@ class CommitmentPlanning
                         $this->fail('Record the employee’s office and verified duties first.');
                     }
                     $ordinary = $parent->level === 'upcr' && $parent->office_id === $office->id;
+                    if ($directIpcr && $parent->level === 'dpcr' && $office->planning_level === 'division'
+                        && $employee->hasRole('Employee') && $office->head_id !== $employee->id) {
+                        $ordinary = true;
+                    }
                     $head = $office->head_id === $employee->id && $parent->office_id === $office->id && $parent->level === ['office' => 'opcr', 'division' => 'dpcr', 'unit' => 'upcr'][$office->planning_level];
                     if (! $ordinary && (! $head || ! trim($reason ?? ''))) {
                         $this->fail('An employee needs their unit UPCR; a head’s actual-level IPCR needs an explanation.');
@@ -222,6 +231,10 @@ class CommitmentPlanning
 
     public function eligible(PerformanceTarget $source, CommitmentPlan $destination): bool
     {
+        if (isset($source->scope_metadata['director_id']) && ($destination->level !== 'ipcr'
+            || $destination->employee_id !== $source->scope_metadata['director_id'] || $destination->office_id !== $source->plan->office_id)) {
+            return false;
+        }
         if ($source->scope_metadata) {
             $recipients = Office::whereIn('id', $source->scope_metadata['recipient_ids'])->get();
             $branch = $this->organization->ancestors($destination->office);

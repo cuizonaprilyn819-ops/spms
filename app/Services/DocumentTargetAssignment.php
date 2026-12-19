@@ -19,10 +19,22 @@ class DocumentTargetAssignment
         return User::with(['office', 'roles'])->whereNotNull('office_id')->get()->filter(function ($person) use ($actor) {
             return $person->office->is_active && $person->office->hierarchy_verified_at && trim($person->planning_duties ?? '') !== ''
                 && ($person->office->planning_level === 'unit'
-                    || ($person->office->planning_level === 'division' && $person->office->head_id === $person->id))
+                    || ($person->office->planning_level === 'division' && ($person->office->head_id === $person->id
+                        || (!$actor->is_demo && $person->hasRole('Employee')))))
                 && $this->planning->organization->isOwner($actor, $person->office)
                 && (! $actor->is_demo || ($person->is_demo && $person->hasAnyRole(['Division Head', 'Unit Head', 'Employee'])));
         })->values();
+    }
+
+    public function director(User $actor, Office $root): ?User
+    {
+        if ($actor->is_demo || $root->organization_scope !== 'campus' || $root->planning_level !== 'office'
+            || !$root->is_active || !$root->hierarchy_verified_at || !$this->planning->organization->isOwner($actor, $root)) {
+            return null;
+        }
+        $head = $root->head;
+        return $head && $head->office_id === $root->id && $head->hasRole('Campus Director')
+            && filled($head->planning_duties) ? $head : null;
     }
 
     public function offices(User $actor, Office $root): \Illuminate\Support\Collection
@@ -52,7 +64,7 @@ class DocumentTargetAssignment
             $review = \Illuminate\Support\Arr::only($data, ['review_hierarchy', 'review_program', 'review_program_outcome']);
             $data = \Illuminate\Support\Arr::except($data, array_keys($review));
             abort_if($draft->performance_target_id || $draft->office_target_id, 422, 'This target was already assigned.');
-            abort_if($draft->proposal['cd_only'] ?? false, 422, 'A Campus Director-only target cannot be assigned through this personnel list.');
+            $exclusive = $draft->proposal['cd_only'] ?? false;
             if (! in_array($data['measurement'], ['count', 'rate'], true)) {
                 throw ValidationException::withMessages(['assignment' => 'Shared outputs and narrative targets require their existing accountability review; this form supports counts and percentage standards.']);
             }
@@ -60,7 +72,16 @@ class DocumentTargetAssignment
             if ($shares->keys()->contains(fn ($id) => ! ctype_digit((string) $id) || (string) (int) $id !== (string) $id)) {
                 throw ValidationException::withMessages(['assignment' => 'Choose recipients from the displayed list.']);
             }
-            $recipients = ($byOffice ? $this->offices($actor, $root->office) : $this->recipients($actor))->whereIn('id', $shares->keys());
+            if ($exclusive) {
+                $director = $this->director($actor, $root->office);
+                if ($byOffice || !$director || $shares->count() !== 1 || !$shares->has($director->id)) {
+                    throw ValidationException::withMessages(['assignment' => 'Only the verified Campus Director can receive this target.']);
+                }
+                $this->planning->organization->verify($root->office);
+                $recipients = collect([$director]);
+            } else {
+                $recipients = ($byOffice ? $this->offices($actor, $root->office) : $this->recipients($actor))->whereIn('id', $shares->keys());
+            }
             if ($shares->isEmpty() || $recipients->count() !== $shares->count()
                 || ($data['measurement'] === 'count' && (int) round($shares->sum() * 100) !== (int) round($data['quantity'] * 100))
                 || ($data['measurement'] === 'rate' && $shares->contains(fn ($value) => (float) $value !== (float) $data['quantity']))) {
@@ -78,7 +99,9 @@ class DocumentTargetAssignment
                     $office = $office->parentOffice;
                 }
                 $path = array_reverse($path, true);
-                abort_unless($path && reset($path)->planning_level === 'division', 422, 'Choose a division or unit recipient beneath this OPCR.');
+                if (!$exclusive && (!$path || reset($path)->planning_level !== 'division')) {
+                    throw ValidationException::withMessages(['assignment' => 'Choose a division or unit recipient beneath this OPCR.']);
+                }
                 foreach ($path as $office) {
                     if ($byOffice && $recipient->id !== $office->id && $shares->has($office->id)) {
                         throw ValidationException::withMessages(['assignment' => 'Choose either the division or its units to avoid double counting.']);
@@ -88,10 +111,14 @@ class DocumentTargetAssignment
                 }
                 $paths[$recipient->id] = $path;
             }
-            $departments = collect($paths)->map(fn ($path) => reset($path))->unique('id');
+            $departments = collect($paths)->filter()->map(fn ($path) => reset($path))->unique('id');
             $reason = $byOffice ? 'Planning Officer confirmed office responsibility from the document.'
                 : 'Planning Officer reviewed document responsibility and personnel duties on the document assignment page.';
-            $normalized = $this->guided->normalize($root, [...$data, 'coverage' => 'departments',
+            $normalized = $exclusive ? [...$data, 'scope_metadata' => [
+                'coverage' => 'campus', 'campus_ids' => [$root->office->campus_id], 'recipient_ids' => [$root->office_id],
+                'director_id' => $director->id, 'entered_quantity' => $data['quantity'], 'quantity_basis' => 'total',
+                'matching_reason' => 'Exclusive Campus Director responsibility confirmed from the document.',
+            ]] : $this->guided->normalize($root, [...$data, 'coverage' => 'departments',
                 'campus_ids' => $departments->pluck('campus_id')->filter()->unique()->values()->all(),
                 'recipient_ids' => $departments->pluck('id')->all(), 'quantity_basis' => 'total', 'matching_reason' => $reason]);
             $source = $this->planning->addTarget($root, $actor, $normalized);
@@ -123,7 +150,8 @@ class DocumentTargetAssignment
                 $person = $recipient;
                 $this->eligibility($parentTarget, $person->office_id, $person->id, $actor, $reason);
                 $personal = $this->planning->createPlan($actor, $root->cycle, $person->office, 'ipcr', $parent, $person,
-                    $person->office->head_id === $person->id ? 'Personal deliverable assigned from the uploaded source at the head’s actual office level.' : null);
+                    $person->office->head_id === $person->id ? 'Personal deliverable assigned from the uploaded source at the head’s actual office level.' : null,
+                    documentAssignment: true);
                 $personal->refresh();
                 $approval->openForAssignment($personal, $actor);
                 abort_unless($personal->parent_id === $parent->id, 422);

@@ -211,6 +211,7 @@ class TargetDocumentController extends Controller
         }
         $root = $assignmentPlan?->office ?? $newRoot;
         $assignment = app(\App\Services\DocumentTargetAssignment::class);
+        $director = $root ? $assignment->director($actor, $root) : null;
         $assignmentPeople = $assignment->recipients($actor);
         $assignmentOffices = $root ? $assignment->offices($actor, $root) : collect();
         if ($root) {
@@ -218,14 +219,14 @@ class TargetDocumentController extends Controller
                 ? $assignmentPeople->filter(fn ($person) => in_array($root->id, app(PlanningOrganization::class)->ancestors($person->office), true))->pluck('office_id')
                 : $assignmentOffices->pluck('id'))->values();
         }
-        $previewOnly = !$root || ($assignmentPeople->isEmpty() && $assignmentOffices->isEmpty());
+        $previewOnly = !$root || (!$director && $assignmentPeople->isEmpty() && $assignmentOffices->isEmpty());
         if ($previewOnly && !$actor->is_demo && $document->evaluationCycle->planning_enabled) {
             $assignmentOffices = Office::forCampus()->whereIn('id', app(PlanningOrganization::class)->ownedOfficeIds($actor))->orderBy('name')->get();
             $assignmentPeople = User::with(['office', 'roles'])->whereIn('office_id', $assignmentOffices->pluck('id'))
                 ->where('is_demo', false)->orderBy('name')->get();
         }
 
-        return compact('assignmentPlans', 'assignmentPlan', 'assignmentPeople', 'assignmentOffices', 'previewOnly', 'newRoot', 'setupIssue');
+        return compact('assignmentPlans', 'assignmentPlan', 'assignmentPeople', 'assignmentOffices', 'previewOnly', 'newRoot', 'setupIssue', 'director');
     }
 
     public function approveAssignments(Request $request, TargetDocument $document, \App\Services\AssignmentApproval $approval)
@@ -257,6 +258,13 @@ class TargetDocumentController extends Controller
     {
         $this->authorizeDocument($request, $draft->document);
         abort_unless($draft->document->evaluationCycle->planning_enabled, 422);
+        if ($draft->proposal['cd_only'] ?? false) {
+            if ($request->input('recipient_type') !== 'individual' || !$request->filled('director_id')) {
+                throw ValidationException::withMessages(['assignment' => 'Confirm the Campus Director as the sole recipient.']);
+            }
+            $request->validate(['director_id' => ['required', 'integer', 'min:1'], 'office_shares' => ['prohibited'], 'person_shares' => ['prohibited']]);
+            $request->merge(['person_shares' => [(int)$request->director_id => $request->input('quantity')]]);
+        }
         $byOffice = $request->input('recipient_type') === 'office';
         $field = $byOffice ? 'office_shares' : 'person_shares';
         $data = $request->validate(CommitmentPlanningController::targetRules() + [
