@@ -1,46 +1,45 @@
+@php
+    $pending = $document->drafts->filter(fn ($item) => !$item->performance_target_id && !$item->office_target_id);
+    $activeTarget = $pending->firstWhere('id', (int) old('inline_draft'))?->id ?? $pending->first()?->id ?? 0;
+@endphp
+<div x-data="{ active: {{ $activeTarget }}, ids: @js($pending->pluck('id')->values()) }" x-init="const id = Number(window.location.hash.replace('#assign-target-', '')); if (ids.includes(id)) active = id">
 <section id="assignment-complete" class="rounded-xl border bg-white p-6">
-    <h2 class="text-lg font-bold">Review, edit and assign targets</h2>
-    <p class="mt-2 text-sm">Work through each target here. Enter each person's distinct output share, then click Assign and next. Office plans, relevance and linked personal drafts are prepared together; no workload form is required. Agreement and approvals remain separate.</p>
+    <h2 class="text-lg font-bold">Review AI suggestions</h2>
+    <p class="mt-2 text-sm">Upload → AI fills → Review / edit → Assign → Next target</p>
+    <p class="mt-2 text-sm">Review the suggested details and recipients. Change only what needs correcting.</p>
     @if(auth()->user()->is_demo)<p class="mt-2 text-sm">Testing recipients: Division Head, Unit Head and Employee only.</p>@endif
-    @if($assignmentPlans->isEmpty())<p role="status" class="spms-alert mt-3" data-tone="warning">No editable Campus OPCR is available in this period. Existing approved plans are protected. An administrator must prepare a new testing period with a draft OPCR, or authorize a reviewed amendment. No existing plan is changed automatically.</p>@endif
+    @if(!$assignmentPlan && $pending->isNotEmpty())<p role="status" class="spms-alert mt-3" data-tone="warning">Administrator setup is needed before assignment. Your uploaded document is safe. Existing periods and approved plans have not been changed.</p>@endif
+    @if($pending->isEmpty())<p class="mt-3 font-semibold text-green-800">All targets have been assigned / imported. Existing targets are preserved.</p>@endif
+    <div class="mt-4 flex flex-wrap gap-2" aria-label="Targets">
+    @foreach($document->drafts as $item)
+        @if($item->performance_target_id || $item->office_target_id)<span class="rounded border px-3 py-2 text-sm text-green-800">Target {{ $loop->iteration }} · Assigned</span>
+        @else<button type="button" class="rounded border px-3 py-2 text-sm" @click="active = {{ $item->id }}" :aria-pressed="active === {{ $item->id }}">Target {{ $loop->iteration }}</button>@endif
+    @endforeach
+    </div>
 </section>
 @foreach($document->drafts as $draft)
-<section id="assign-target-{{ $draft->id }}" class="scroll-mt-24 rounded-xl border bg-white p-6">
-    <h2 class="text-lg font-bold">Target {{ $loop->iteration }} of {{ $loop->count }} · {{ $draft->proposal['title'] }}</h2>
-    @if($draft->performance_target_id || $draft->office_target_id)
-        <p class="mt-3 font-semibold text-green-800">Already assigned / imported. Existing target preserved.</p>
-    @else
-    @if($draft->proposal['cd_only'] ?? false)<p class="spms-alert mt-3" data-tone="info">Campus Director-only target: preserve its campus accountability review rather than assign it to these personnel.</p>@endif
+@continue($draft->performance_target_id || $draft->office_target_id)
+<section id="assign-target-{{ $draft->id }}" class="mt-5 scroll-mt-24 rounded-xl border bg-white p-6" x-show="active === {{ $draft->id }}" @if($activeTarget !== $draft->id) x-cloak @endif>
+    <h2 class="text-lg font-bold">Target {{ $loop->iteration }} of {{ $loop->count }}</h2>
+    @if($draft->proposal['cd_only'] ?? false)<p class="spms-alert mt-3" data-tone="info">This target is exclusive to the Campus Director and needs its campus accountability review.</p>@endif
     @php($allowOld = (string) old('inline_draft') === (string) $draft->id)
-    @php($hierarchy = $draft->proposal['goal_hierarchy'] ?? [])
     <form method="POST" action="{{ route('target-drafts.assign-inline', $draft) }}" class="planning-form mt-4" data-action-plain>
         @csrf
         <input type="hidden" name="inline_draft" value="{{ $draft->id }}">
-        <label>Campus OPCR draft<select name="plan_id" required><option value="">Choose an editable OPCR</option>
-        @foreach($assignmentPlans as $plan)<option value="{{ $plan->id }}" @selected((string) ($allowOld ? old('plan_id') : ($assignmentPlans->count() === 1 ? $plan->id : '')) === (string) $plan->id)>{{ $plan->office->name }}</option>@endforeach
-        </select></label>
-        <details open><summary class="font-semibold">AI-extracted details — editable</summary>
-            @foreach(['category'=>'Strategic goal / category', 'category_weight'=>'Goal weight (%)', 'goal_title'=>'Goal title', 'goal_weight'=>'Goal title weight (%)', 'objective'=>'Strategic objective'] as $key=>$label)
-                <label>{{ $label }}<input name="review_hierarchy[{{ $key }}]" value="{{ $allowOld ? old('review_hierarchy.'.$key) : ($hierarchy[$key] ?? '') }}" @if(in_array($key,['category_weight','goal_weight'])) type="number" min="0" max="100" step="0.01" @else maxlength="1000" @endif></label>
-            @endforeach
-            @foreach(['program'=>'Program', 'program_outcome'=>'Program outcome'] as $key=>$label)<label>{{ $label }}<textarea name="review_{{ $key }}" maxlength="5000">{{ $allowOld ? old('review_'.$key) : ($draft->proposal[$key] ?? '') }}</textarea></label>@endforeach
-            @include('planning.target-fields', ['prefill' => \Illuminate\Support\Arr::except($draft->proposal, ['weight_budget']), 'scopePayload' => ['standards' => $draft->proposal['success_indicator'] ?? '', 'measurement' => in_array(strtolower(trim($draft->proposal['unit_of_measure'] ?? '')), ['%', 'percent', 'percentage']) ? 'rate' : 'count'], 'allowOld' => $allowOld])
-        </details>
-        <p class="text-sm">Source responsibility: {{ $draft->proposal['source_responsibility'] ?? 'Not specified in source — review recipients below.' }}</p>
-        <fieldset><legend class="font-semibold">Assign distinct output quantities to personnel</legend>
-        <p class="text-sm">Leave unselected people blank. For counts, shares must equal the total. For rates, enter the unchanged percentage standard for each selected person. Shared outputs and narrative targets use the existing accountability review. Suggested offices do not establish an individual person's capacity.</p>
+        @include('target-documents.assignment-fields')
+        <fieldset><legend class="font-semibold">Suggested recipients and quantities — editable</legend>
+        <p class="text-sm">AI recommendations need your review. For counts, shares add up to the total; for rates, each recipient keeps the same percentage standard. Blank means not selected.</p>
         @foreach($assignmentPeople as $person)
         @php($personSuggestion = collect($draft->proposal['suggested_people'] ?? [])->firstWhere('user_id', $person->id))
         <label>{{ $person->name }} · {{ $person->roles->pluck('name')->join(', ') }} · {{ $person->office->name }}
-            <input name="person_shares[{{ $person->id }}]" type="number" min="0.01" step="0.01" value="{{ $allowOld ? old('person_shares.'.$person->id) : ($personSuggestion['quantity'] ?? '') }}" placeholder="Quantity to assign">
-            <small>{{ $person->planning_duties }}</small>
-            @if($personSuggestion)<small>AI suggestion — review: {{ $personSuggestion['reason'] }}</small>@endif
+            <input name="person_shares[{{ $person->id }}]" type="number" min="0.01" step="0.01" value="{{ $allowOld ? old('person_shares.'.$person->id) : ($personSuggestion['quantity'] ?? '') }}" placeholder="Not selected / needs AI source review">
+            @if($personSuggestion)<small>AI recommendation: {{ $personSuggestion['reason'] }}</small>@endif
         </label>
         @endforeach
         </fieldset>
-        <label><input type="checkbox" name="confirmed" value="1" required> I reviewed the target and distinct personnel shares.</label>
-        <button @disabled($assignmentPlans->isEmpty() || ($draft->proposal['cd_only'] ?? false))>Assign and next target</button>
+        <label><input type="checkbox" name="confirmed" value="1" required> I reviewed these details and recipient quantities.</label>
+        <button @disabled(!$assignmentPlan || ($draft->proposal['cd_only'] ?? false))>Assign and next target</button>
     </form>
-    @endif
 </section>
 @endforeach
+</div>

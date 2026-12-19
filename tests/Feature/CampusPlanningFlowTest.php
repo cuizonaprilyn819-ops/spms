@@ -247,8 +247,9 @@ class CampusPlanningFlowTest extends TestCase
             'target_value' => 2, 'unit_of_measure' => 'students', 'deadline' => '2027-06-30', 'weight' => 10];
         $draft = $doc->drafts()->create(['proposal' => $proposal]);
         $next = $doc->drafts()->create(['proposal' => $proposal]);
-        $this->actingAs($planner)->get(route('target-documents.show', $doc))->assertOk()->assertSee('Assign and next target');
-        $payload = [...$this->data(), 'plan_id' => $root->id, 'person_shares' => [$this->employee->id => 1, $this->unit->head_id => 1], 'confirmed' => 1];
+        $this->actingAs($planner)->get(route('target-documents.show', $doc))->assertOk()->assertSee('Assign and next target')
+            ->assertSee('More details')->assertDontSee('Choose an editable OPCR');
+        $payload = [...$this->data(), 'person_shares' => [$this->employee->id => 1, $this->unit->head_id => 1], 'confirmed' => 1];
         $this->post(route('target-drafts.assign-inline', $draft), $payload)->assertSessionHasNoErrors()
             ->assertRedirect(route('target-documents.show', $doc).'#assign-target-'.$next->id);
         $this->assertNotNull($draft->fresh()->performance_target_id);

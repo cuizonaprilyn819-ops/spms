@@ -134,15 +134,43 @@ class TargetDocumentController extends Controller
         $assignmentPlans = CommitmentPlan::where('evaluation_cycle_id', $document->evaluation_cycle_id)->where('level', 'opcr')
             ->whereNull('parent_id')->where('state', 'draft')->with('office')->get()
             ->filter(fn ($plan) => $document->evaluationCycle->isOpen() && app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
+        $assignmentPlan = $this->documentPlan($request, $document, $assignmentPlans);
 
         return view('target-documents.show', ['document' => $document, 'assignmentPlans' => $assignmentPlans,
+            'assignmentPlan' => $assignmentPlan,
             'assignmentPeople' => app(\App\Services\DocumentTargetAssignment::class)->recipients($request->user(), (bool) $request->user()->is_demo)]);
+    }
+
+    private function documentPlan(Request $request, TargetDocument $document, \Illuminate\Support\Collection $plans): ?CommitmentPlan
+    {
+        if ($plans->count() === 1) {
+            return $plans->first();
+        }
+        if ($request->user()->office) {
+            try {
+                $root = app(PlanningOrganization::class)->rootForOffice($document->evaluationCycle, $request->user()->office);
+                return $plans->firstWhere('office_id', $root->id);
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                return null;
+            }
+        }
+        return null;
     }
 
     public function assignInline(Request $request, TargetDocumentDraft $draft, \App\Services\DocumentTargetAssignment $assignment)
     {
         $this->authorizeDocument($request, $draft->document);
         abort_unless($draft->document->evaluationCycle->planning_enabled, 422);
+        if (! $request->filled('plan_id')) {
+            $plans = CommitmentPlan::where('evaluation_cycle_id', $draft->document->evaluation_cycle_id)
+                ->where('level', 'opcr')->whereNull('parent_id')->where('state', 'draft')->get()
+                ->filter(fn ($plan) => app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
+            $resolved = $this->documentPlan($request, $draft->document, $plans);
+            if (! $resolved) {
+                throw ValidationException::withMessages(['setup' => 'Administrator setup is needed before assignment. Your reviewed values are kept.']);
+            }
+            $request->merge(['plan_id' => $resolved->id]);
+        }
         $data = $request->validate(CommitmentPlanningController::targetRules() + [
             'plan_id' => ['required', 'integer', Rule::exists('commitment_plans', 'id')],
             'person_shares' => ['required', 'array', 'min:1', 'max:100'],
