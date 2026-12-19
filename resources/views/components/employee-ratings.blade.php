@@ -18,7 +18,7 @@
         @endif
     </div>
     @if($overview['period'])
-        <p class="my-3 text-sm text-slate-600">Pending means no complete approved IPCR score is available for this period. Target scores must cover 100% of the weight.</p>
+        <p class="my-3 text-sm text-slate-600">Pending means no complete approved IPCR score is available for this period. Approved target weights must total at least 100%. Above 100%, the system divides the weighted sum by the total weight.</p>
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
                 <thead class="bg-spms-surface"><tr><th class="p-3">Personnel</th><th class="p-3">Office</th><th class="p-3">Overall IPCR</th><th class="p-3">Adjectival rating</th></tr></thead>

@@ -164,6 +164,31 @@ class HrHeadRatingsTest extends TestCase
         $this->get(route('ratings.pdf'))->assertForbidden();
     }
 
+    public function test_excess_weight_uses_the_full_approved_total_without_inflating_the_score(): void
+    {
+        $this->withoutVite();
+        $this->seed(RoleSeeder::class);
+        $hr = User::factory()->create()->assignRole('HR');
+        $employee = User::factory()->create()->assignRole('Employee');
+        $cycle = EvaluationCycle::create(['year' => 2026, 'semester' => EvaluationCycle::SECOND_SEMESTER, 'status' => 'open']);
+        foreach ([[100, 4.33], [0.74, 4.67]] as [$weight, $score]) {
+            $target = OfficeTarget::create([
+                'title' => 'Approved work', 'success_indicator' => 'Recorded output', 'evaluation_cycle_id' => $cycle->id,
+                'target_value' => 1, 'unit_of_measure' => 'item', 'weight' => $weight, 'deadline' => '2026-12-30',
+                'priority' => 'medium', 'created_by' => $hr->id,
+            ]);
+            Ipcr::create(['title' => 'Personal work', 'employee_id' => $employee->id, 'prepared_by' => $employee->id,
+                'status' => Ipcr::STATUS_APPROVED, 'approved_by' => $hr->id, 'approved_at' => now(),
+                'office_target_id' => $target->id, 'average_rating' => $score]);
+        }
+        $this->actingAs($hr)->get(route('dashboard'))->assertOk()->assertSee('4.33')->assertSee('Very Satisfactory');
+        $this->get(route('ratings.index'))->assertOk()->assertSee('Weighted overall')->assertDontSee('Overall pending');
+        $target->update(['weight' => 50]);
+        $this->get(route('dashboard'))->assertOk()->assertSee('4.44');
+        Ipcr::where('employee_id', $employee->id)->update(['average_rating' => 5]);
+        $this->get(route('dashboard'))->assertOk()->assertSee('5.00')->assertSee('Outstanding');
+    }
+
     public function test_hr_head_explains_weighted_ipcr_ratings_for_office_heads(): void
     {
         $this->seed(RoleSeeder::class);

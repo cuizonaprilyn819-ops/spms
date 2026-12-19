@@ -155,8 +155,17 @@ class HrIpcrRating
 
     private function weighted(Collection $lines): ?array
     {
-        if ($lines->isEmpty() || abs($lines->sum('weight') - 100) > 0.001) {
+        $total = $lines->sum('weight');
+        if ($total < 100 - 0.001) {
             return null;
+        }
+
+        // Keep historical 100% calculations intact. For excess weight, normalize
+        // before rounding so the overall rating stays on the original scale.
+        if ($total > 100 + 0.001) {
+            $lines = $lines->map(fn ($line) => [
+                ...$line, 'weighted' => $line['rating'] * $line['weight'] / $total,
+            ]);
         }
 
         return ['kind' => 'weighted', 'score' => round($lines->sum('weighted'), 2),

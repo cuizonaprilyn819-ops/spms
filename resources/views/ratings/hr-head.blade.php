@@ -79,7 +79,7 @@
             <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm" aria-labelledby="ipcr-ratings-heading">
                 <div class="border-b border-gray-200 px-6 py-5">
                     <h3 id="ipcr-ratings-heading" class="scroll-mt-28 text-lg font-bold text-spms-ink">IPCR ratings and remarks</h3>
-                    <p class="mt-1 text-sm text-gray-500">Overall ratings use the recorded IPCR average or approved target scores covering 100% of the rating weight.</p>
+                    <p class="mt-1 text-sm text-gray-500">Overall ratings use the recorded IPCR average or approved target scores covering at least 100% of the rating weight.</p>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-gray-200 text-sm">
