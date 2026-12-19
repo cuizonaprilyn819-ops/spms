@@ -27,17 +27,17 @@
 
     <x-slot name="header">
         <div>
-            <h2 class="text-xl font-bold leading-tight text-spms-ink">My process</h2>
+            <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ ($processOnly ?? false) ? 'My process' : 'Dashboard' }}</h2>
             <p class="mt-1 text-xs font-medium text-slate-500">{{ $officeRoleLabel }}</p>
         </div>
     </x-slot>
 
     <div class="py-8">
         <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-            <div class="px-4 sm:px-0"><x-role-process /></div>
-            @unless($processOnly ?? false)
-            <details class="mt-6 rounded-lg border border-slate-200 bg-white p-4">
-            <summary class="cursor-pointer font-semibold text-spms-navy">Progress, totals and activity</summary>
+            @if($processOnly ?? false)
+                <div class="px-4 sm:px-0"><x-role-process /></div>
+            @else
+            <x-workspace-shortcuts />
             @include('planning.dashboard')
             @role('Administrator')
                 @php
@@ -223,8 +223,7 @@
                 @endif
             </div>
             @endrole
-            </details>
-            @endunless
+            @endif
         </div>
     </div>
     @unless($processOnly ?? false)

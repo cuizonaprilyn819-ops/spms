@@ -20,6 +20,7 @@ class RoleWorkspaceTest extends TestCase
         parent::setUp();
         $this->withoutVite();
         $this->seed(RoleSeeder::class);
+        config(['spms.respondent_testing' => true]);
     }
 
     private function respondent(string $role): User
@@ -29,6 +30,26 @@ class RoleWorkspaceTest extends TestCase
         $user->forceFill(['is_demo' => true])->save();
 
         return $user;
+    }
+
+    public function test_final_dashboard_is_restored_even_for_sample_accounts_when_testing_mode_is_off(): void
+    {
+        config(['spms.respondent_testing' => false]);
+        $user = $this->respondent('Employee');
+
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()
+            ->assertSee('Dashboard')->assertSee('Quick actions')->assertSee('Target Accomplishment Status')
+            ->assertSee('Total Assigned Targets')->assertDontSee('data-role-process', false)
+            ->assertDontSee('Progress, totals and activity')->assertDontSee('My workflow');
+    }
+
+    public function test_regular_accounts_keep_the_original_dashboard_even_on_the_testing_deployment(): void
+    {
+        $user = User::factory()->create()->assignRole('Employee');
+
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()
+            ->assertSee('Quick actions')->assertSee('Target Accomplishment Status')
+            ->assertDontSee('data-role-process', false)->assertDontSee('Progress, totals and activity');
     }
 
     private function personalPlan(User $person, User $reviewer, EvaluationCycle $cycle): CommitmentPlan

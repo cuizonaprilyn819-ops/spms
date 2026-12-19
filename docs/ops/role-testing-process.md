@@ -1,6 +1,8 @@
 # Respondent role process
 
-The dashboard starts with **My process**. Respondent accounts (`users.is_demo`) see the role process, permitted functions and personal next action instead of the legacy statistics dashboard. Ordinary accounts get the same guide, with existing statistics under **Progress, totals and activity**. Permissions and stored records are unchanged.
+On the testing deployment, set `SPMS_RESPONDENT_TESTING=true`. Only respondent accounts (`users.is_demo`) then start with **My process**, permitted functions and a personal next action. The flag defaults to false: the final/local system keeps its original **Dashboard**, quick actions and visible statistics, including for sample accounts. Regular accounts keep that original dashboard even on the testing deployment. Permissions and stored records are unchanged.
+
+The user requires explicit instruction before changing the final system. Future respondent-testing interface work must remain isolated to testing; do not apply it to the final dashboard or enable this flag there without that instruction.
 
 | Role | Work to test |
 | --- | --- |

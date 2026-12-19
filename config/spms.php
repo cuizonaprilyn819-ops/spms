@@ -1,6 +1,8 @@
 <?php
 
 return [
+    // Opt in on the respondent testing deployment only; final/local keeps its dashboard.
+    'respondent_testing' => env('SPMS_RESPONDENT_TESTING', false),
     'mov' => [
         'connection' => env('SPMS_MOV_CONNECTION', 'mov-processing'),
         'ocr_binary' => env('SPMS_MOV_OCR_BINARY'),

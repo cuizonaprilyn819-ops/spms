@@ -27,7 +27,7 @@ class DashboardController extends Controller
     public function __invoke(): View
     {
         // Respondents start with their role's process; detailed monitoring has its own pages.
-        if (request()->user()->is_demo) {
+        if (request()->user()->usesTestingWorkspace()) {
             return view('dashboard', ['processOnly' => true]);
         }
         $officeProgress = app(OfficeTargetProgress::class)->forUser(request()->user());
