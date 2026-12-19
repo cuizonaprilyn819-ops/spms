@@ -21,6 +21,7 @@
     </div>
 </x-slot>
 <div class="py-8"><div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8"><div class="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+<x-target-deadline-badge source="office" :target-id="$target->id" />
 @if($target->strategic_goal || $target->strategic_objective)<div class="mb-8 rounded-lg border border-blue-200 bg-blue-50/40 p-5"><p class="text-xs font-bold uppercase tracking-wide text-spms-navy">Breakthrough Goal</p><h3 class="mt-1 text-lg font-bold text-spms-ink">{{ $target->strategic_goal }}</h3><div class="mt-4 border-t border-blue-200 pt-4"><p class="text-xs font-bold uppercase tracking-wide text-spms-navy">Strategic Objective</p><p class="mt-1 font-semibold text-spms-ink">{{ $target->strategic_objective }}</p></div></div>@endif
 @hasanyrole('Administrator|Planning Officer|Campus Director|Supervisor|Division Head|Unit Head|HR Head')
 @php

@@ -2,37 +2,31 @@
 
 namespace App\Notifications;
 
-use App\Models\PerformanceTarget;
-use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
 
 class DeadlineReminderNotification extends Notification
 {
-    use Queueable;
+    public function __construct(private readonly array $warning) {}
 
-    public function __construct(private readonly PerformanceTarget $target)
-    {
-    }
-
-    /**
-     * @return array<int, string>
-     */
     public function via(object $notifiable): array
     {
         return ['database'];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     public function toArray(object $notifiable): array
     {
+        $item = $this->warning;
+        $office = isset($item['switch_office']) ? 'Switch to '.$item['switch_office'].'. ' : '';
+
         return [
             'kind' => 'deadline_reminder',
             'title' => 'Deadline Reminder',
-            'message' => 'The target "'.$this->target->target.'" is due on '.$this->target->deadline->format('F d, Y').'.',
-            'target_id' => $this->target->id,
-            'url' => route('performance-targets.index'),
+            'message' => $office.$item['type'].' '.$item['phase'].' · '.$item['title'].' is due on '.$item['due'].'. '.$item['state'].'.',
+            'target_id' => $item['id'],
+            'target_source' => $item['source'],
+            'deadline' => $item['date'],
+            'reminder_key' => $item['key'],
+            'url' => $item['url'],
         ];
     }
 }

@@ -65,7 +65,7 @@
                                     </td>
                                     <td class="px-6 py-4 text-sm leading-6 text-gray-600">{{ $target->success_indicator }}</td>
                                     <td class="px-6 py-4 text-sm font-semibold text-spms-ink">{{ number_format((float) $target->weight, 2) }}%</td>
-                                    <td class="px-6 py-4 text-sm text-gray-600">{{ $target->deadline->format('M d, Y') }}</td>
+                                    <td class="px-6 py-4 text-sm text-gray-600">{{ $target->deadline->format('M d, Y') }}<x-target-deadline-badge source="performance" :target-id="$target->id" /></td>
                                 </tr>
                             @empty
                                 <tr>

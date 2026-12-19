@@ -278,3 +278,55 @@
     .spms-workspace main .planning-card > .flex { flex-wrap: wrap; }
     .spms-workspace main .spms-inbox > div { padding: 16px; }
 }
+
+/* Personal submission warnings, including dashboard refreshes and individual target rows. */
+.target-deadlines {
+    min-width: 0;
+    margin-block: 16px;
+    border: 1px solid #efd396;
+    border-radius: 14px;
+    background: #fff;
+    overflow: hidden;
+    color: #152c53;
+}
+.target-deadlines > header {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 13px 18px;
+    color: #784508;
+    background: #fff6df;
+}
+.target-deadlines > header svg { flex-shrink: 0; }
+.target-deadlines h2 { font-size: 16px; font-weight: 700; color: inherit; }
+.target-deadlines ul { padding: 0; list-style: none; margin: 0; }
+.target-deadlines li {
+    display: grid;
+    grid-template-columns: 145px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+}
+.target-deadlines li + li, .target-deadlines details { border-top: 1px solid #e7edf5; }
+.target-deadlines time, .target-deadlines li p { display: block; margin-top: 4px; font-size: 13px; color: #50617a; }
+.target-deadlines a, .target-deadlines summary { color: #274c99; font-weight: 700; padding-block: 10px; cursor: pointer; }
+.target-deadlines summary { padding-inline: 18px; font-size: 14px; }
+.target-deadlines a:hover, .target-deadlines summary:hover { text-decoration: underline; }
+.target-deadline-tag {
+    display: inline-block;
+    white-space: normal;
+    background: var(--tone-soft);
+    color: var(--tone-ink);
+    padding: 4px 9px;
+    border-radius: 7px;
+    font-size: 13px;
+    line-height: 1.4;
+    font-weight: 700;
+}
+@media (max-width: 760px) {
+    .target-deadlines li { grid-template-columns: minmax(0,1fr); gap: 7px; padding: 12px 15px; }
+    .target-deadlines time { display: inline-block; margin-left: 6px; }
+    .target-deadlines li a { justify-self: start; }
+}

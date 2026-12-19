@@ -20,6 +20,7 @@
                 @include('historical-pcrs.cards', ['items' => $historicalPcrs->take(4)])
             </section>
             <div id="current-report-forms">
+            <x-target-deadlines />
             <section class="mb-6" aria-labelledby="generate-heading">
                 <h3 id="generate-heading" class="text-lg font-bold">Generate a report</h3>
                 <p class="mt-1 text-sm text-slate-500">Choose a report to preview it. Missing accomplishments stay blank. Each generation is logged.</p>

@@ -3,8 +3,7 @@
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
-use App\Models\PerformanceTarget;
-use App\Notifications\DeadlineReminderNotification;
+use App\Services\TargetDeadlines;
 use App\Models\EvaluationCycle;
 use Database\Seeders\EvaluationCycleSeeder;
 
@@ -25,39 +24,20 @@ Artisan::command('spms:prepare-periods {--set-current : Make July-December 2026 
 })->purpose('Add the eight half-year periods without replacing existing records.');
 
 Artisan::command('spms:send-deadline-reminders {--days=7}', function (): int {
-    $days = (int) $this->option('days');
-    $start = now()->startOfDay();
-    $end = now()->addDays($days)->endOfDay();
-    $sent = 0;
+    $days = filter_var($this->option('days'), FILTER_VALIDATE_INT);
+    if ($days === false || $days < 0) {
+        $this->error('Use a non-negative number of days.');
 
-    PerformanceTarget::with('createdBy')
-        ->whereBetween('deadline', [$start->toDateString(), $end->toDateString()])
-        ->each(function (PerformanceTarget $target) use (&$sent): void {
-            $recipient = $target->createdBy;
+        return self::FAILURE;
+    }
 
-            if (! $recipient) {
-                return;
-            }
-
-            $alreadySent = $recipient->notifications()
-                ->where('type', DeadlineReminderNotification::class)
-                ->where('data->target_id', $target->id)
-                ->exists();
-
-            if ($alreadySent) {
-                return;
-            }
-
-            $recipient->notify(new DeadlineReminderNotification($target));
-            $sent++;
-        });
-
+    $sent = app(TargetDeadlines::class)->send($days);
     $this->info($sent.' deadline reminder notification(s) sent.');
 
     return self::SUCCESS;
-})->purpose('Send deadline reminder notifications for performance targets due soon.');
+})->purpose('Remind users about targets due soon that still need submission for approval.');
 
-Schedule::command('spms:send-deadline-reminders')->dailyAt('08:00');
+Schedule::command('spms:send-deadline-reminders')->timezone(TargetDeadlines::TIMEZONE)->dailyAt('08:00')->withoutOverlapping(30);
 
 Artisan::command('spms:send-pcr-reminders {--dry-run : Count pending reminders without delivering notifications}', function (): int {
     $service = app(\App\Services\PcrReminders::class);

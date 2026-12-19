@@ -39,6 +39,7 @@
                     @endhasanyrole
                 </nav>
             </header>
+            <x-target-deadlines />
             <div class="ao-heading">
                 <h2>My progress</h2>
                 <div class="ao-refresh">

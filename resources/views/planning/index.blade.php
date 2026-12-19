@@ -2,6 +2,7 @@
 <x-slot name="header"><h1 class="text-2xl font-bold">Commitment Planning</h1><p class="mt-1 text-sm text-gray-600">Agree on relevant targets, share responsibility, and follow their progress.</p></x-slot>
 <div class="planning-page mx-auto max-w-7xl space-y-6 p-6">
 @include('planning.messages')
+<x-target-deadlines />
 @php
     $user = auth()->user();
     $managesPlanning = $user->hasAnyRole(['Administrator', 'Planning Officer']);

@@ -26,6 +26,9 @@
     }
     $reviewSources = $canReviewOrganization ? $organization->sources($report) : collect();
 @endphp
+@if($report->isEditableBy(auth()->id()))
+    <x-target-deadlines :form="$report" />
+@endif
 @if(!empty(array_filter($reportContext['goal_hierarchy'] ?? [])) || ($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))
 <section class="mb-4 space-y-3 rounded-lg border bg-white p-4 text-sm">
 @foreach(['category' => 'Goal category', 'goal_title' => 'Strategic goal', 'objective' => 'Objective'] as $field => $label)

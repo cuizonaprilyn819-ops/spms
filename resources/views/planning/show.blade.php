@@ -89,7 +89,9 @@
 <div id="plan-targets" class="pt-1"><h2 class="text-lg font-semibold">Targets and supporting work</h2><p class="mt-1 text-sm text-slate-500">Review each commitment, its allocation, and the evidence recorded against it.</p></div>
 @forelse($lines as $lineRow)
 @php($t=$lineRow['target'])
-@php($s=$lineRow['summary'])<section class="planning-card"><h2>#{{ $t->id }} · {{ $t->target }}</h2><p>{{ $t->success_indicator }}</p><p class="mt-2 text-sm text-gray-600">Root OPCR target #{{ $t->root_target_id }}
+@php($s=$lineRow['summary'])<section class="planning-card"><h2>#{{ $t->id }} · {{ $t->target }}</h2>
+<x-target-deadline-badge source="performance" :target-id="$t->id" />
+<p>{{ $t->success_indicator }}</p><p class="mt-2 text-sm text-gray-600">Root OPCR target #{{ $t->root_target_id }}
 @if($t->parent_target_id) · Parent target #{{ $t->parent_target_id }} · Source revision {{ $t->source_revision }}
 @endif</p>
 @if($t->needs_reconciliation)<p class="spms-alert mt-3 rounded bg-amber-50 p-3 text-amber-900" data-tone="warning">The parent changed. Open an amendment and reconcile this line against the new source before approval or reporting.</p>

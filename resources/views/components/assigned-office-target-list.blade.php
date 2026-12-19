@@ -3,6 +3,7 @@
     @forelse($officeTargets as $officeTarget)
         <div class="py-4">
             <a href="{{ route('office-targets.show', $officeTarget) }}" class="font-semibold text-spms-navy underline">{{ $officeTarget->title }}</a>
+            <x-target-deadline-badge source="office" :target-id="$officeTarget->id" />
             @if($showPeriod ?? false)
                 <p class="mt-1 text-xs text-gray-500">{{ $officeTarget->evaluationCycle?->label }}</p>
             @endif

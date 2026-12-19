@@ -29,6 +29,7 @@
             <a href="{{ route('evaluation-cycles.index') }}">Evaluation periods <span aria-hidden="true">→</span></a>
         </nav>
     </header>
+    <x-target-deadlines />
 
     <section aria-labelledby="system-totals">
         <div class="ao-heading">

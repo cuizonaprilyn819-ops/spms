@@ -9,7 +9,7 @@
                 <td class="p-3">{{ $row['title'] }}</td>
                 <td class="p-3">{{ number_format($row['completed'], 2) }} / {{ $row['required'] === null ? 'Not set' : number_format($row['required'], 2) }} {{ $row['unit'] }}</td>
                 <td class="p-3">{{ $row['percent'] === null ? 'Unavailable' : $row['percent'].'%' }}</td>
-                <td class="p-3">{{ $row['deadline'] }}</td>
+                <td class="p-3">{{ $row['deadline'] }}<x-target-deadline-badge source="office" :target-id="$row['id']" /></td>
                 <td class="p-3">{{ $row['status'] }} @if($row['overdue'])<strong class="text-red-700">· Overdue</strong>@endif</td>
             </tr>
         @empty<tr><td colspan="5" class="p-3 text-gray-500">No office targets in your scope.</td></tr>@endforelse</tbody>
