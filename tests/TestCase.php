@@ -11,8 +11,18 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
         // Test rendering must not share compiled views with the running application
         // or another test process, which can leave a response temporarily blank.
-        $compiledViews = storage_path('framework/testing/views/'.getmypid());
-        \Illuminate\Support\Facades\File::ensureDirectoryExists($compiledViews);
+        static $compiledViews = null;
+        if ($compiledViews === null) {
+            $compiledViews = storage_path('framework/testing/views/'.getmypid().'-'.bin2hex(random_bytes(8)));
+            $files = new \Illuminate\Filesystem\Filesystem;
+            $files->ensureDirectoryExists($compiledViews);
+            // Keep the cache reusable across test classes until this process exits.
+            register_shutdown_function(static function () use ($files, $compiledViews): void {
+                if (! is_link($compiledViews)) {
+                    $files->deleteDirectory($compiledViews);
+                }
+            });
+        }
         config(['view.compiled' => $compiledViews]);
         \Illuminate\Support\Facades\Http::preventStrayRequests();
     }
