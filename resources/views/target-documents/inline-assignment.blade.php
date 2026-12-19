@@ -36,14 +36,16 @@
     <h2 class="text-lg font-bold">Target {{ $loop->iteration }} of {{ $loop->count }}</h2>
     @if($draft->proposal['cd_only'] ?? false)<p class="spms-alert mt-3" data-tone="info">This target is exclusive to the Campus Director and needs its campus accountability review.</p>@endif
     @php($allowOld = (string) old('inline_draft') === (string) $draft->id)
-    <form method="POST" action="{{ route('target-drafts.assign-inline', $draft) }}" class="planning-form mt-4" data-action-plain>
+    <form method="POST" action="{{ route('target-drafts.assign-inline', $draft) }}" class="planning-form mt-4" data-action-plain
+        x-data="{ sending: false }" @submit="if (sending) $event.preventDefault(); else sending = true" @pageshow.window="sending = false">
         @csrf
         <input type="hidden" name="inline_draft" value="{{ $draft->id }}">
         @include('target-documents.assignment-fields')
         @if(!($draft->proposal['cd_only'] ?? false))
         @include('target-documents.recipient-fields')
         <label><input type="checkbox" name="confirmed" value="1" required @disabled($previewOnly)> I reviewed these details and recipient quantities.</label>
-        <button @disabled($previewOnly)>Assign and next target</button>
+        <button type="submit" @disabled($previewOnly) :disabled="sending || @js($previewOnly)" :aria-busy="sending"
+            x-text="sending ? 'Assigning…' : 'Assign and next target'">Assign and next target</button>
         @endif
     </form>
 </section>

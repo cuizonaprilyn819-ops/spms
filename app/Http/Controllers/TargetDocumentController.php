@@ -274,11 +274,15 @@ class TargetDocumentController extends Controller
             'review_program' => ['nullable', 'string', 'max:5000'],
             'review_program_outcome' => ['nullable', 'string', 'max:5000'],
         ]);
-        DB::transaction(function () use ($request, $draft, $assignment, $data, $field, $byOffice) {
+        $assigned = DB::transaction(function () use ($request, $draft, $assignment, $data, $field, $byOffice) {
+            $cycle = EvaluationCycle::lockForUpdate()->findOrFail($draft->document->evaluation_cycle_id);
+            $current = $draft->document->drafts()->lockForUpdate()->findOrFail($draft->id);
+            if ($current->performance_target_id || $current->office_target_id) {
+                return false;
+            }
             if (isset($data['plan_id'])) {
                 $plan = CommitmentPlan::findOrFail($data['plan_id']);
             } else {
-                $cycle = EvaluationCycle::lockForUpdate()->findOrFail($draft->document->evaluation_cycle_id);
                 $draft->document->setRelation('evaluationCycle', $cycle);
                 $options = $this->assignmentOptions($request, $draft->document);
                 if ($options['previewOnly']) {
@@ -289,11 +293,17 @@ class TargetDocumentController extends Controller
             $shares = $data[$field];
             unset($data['plan_id'], $data[$field], $data['confirmed'], $data['recipient_type']);
             $assignment->assign($draft, $plan, $request->user(), $data, $shares, $byOffice);
+
+            return true;
         });
         $next = $draft->document->drafts()->whereNull('performance_target_id')->whereNull('office_target_id')->orderBy('id')->value('id');
 
-        return redirect(route('target-documents.show', $draft->document).($next ? '#assign-target-'.$next : '#assignment-complete'))
-            ->with('status', $byOffice ? 'Office target assigned and approved. No individual IPCR was created.' : ($next ? 'Target assigned and approved. The employee accepts it before reporting work. Continue with the next target.' : 'Targets assigned and approved. Employees can accept, report actual accomplishments and upload MOV. Final performance review remains separate.'));
+        $redirect = redirect(route('target-documents.show', $draft->document).($next ? '#assign-target-'.$next : '#assignment-complete'));
+        if (!$assigned) {
+            return $redirect->with('status', 'This target was already assigned. No changes were made. '.($next ? 'Continue with the next target.' : 'All targets are complete.'));
+        }
+
+        return $redirect->with('status', $byOffice ? 'Office target assigned and approved. No individual IPCR was created.' : ($next ? 'Target assigned and approved. The employee accepts it before reporting work. Continue with the next target.' : 'Targets assigned and approved. Employees can accept, report actual accomplishments and upload MOV. Final performance review remains separate.'));
     }
 
     public function destroy(Request $request, TargetDocument $document)

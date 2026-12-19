@@ -264,7 +264,11 @@ class CampusPlanningFlowTest extends TestCase
             $this->assertSame('draft', $plan->report->status);
         }
         $this->assertEquals(2, CommitmentPlan::where('level', 'upcr')->sole()->targets()->sole()->quantity);
-        $this->post(route('target-drafts.assign-inline', $draft), $payload)->assertStatus(422);
+        $this->post(route('target-drafts.assign-inline', $draft), $payload)
+            ->assertRedirect(route('target-documents.show', $doc).'#assign-target-'.$next->id)
+            ->assertSessionHas('status', 'This target was already assigned. No changes were made. Continue with the next target.');
+        $this->assertSame('approved', $root->fresh()->state);
+        $this->assertNull($next->fresh()->performance_target_id);
         $this->assertDatabaseCount('performance_targets', 5);
         $invalid = [...$payload, 'person_shares' => [$this->employee->id => 3]];
         $this->post(route('target-drafts.assign-inline', $next), $invalid)->assertSessionHasErrors('assignment');
@@ -334,6 +338,9 @@ class CampusPlanningFlowTest extends TestCase
         $this->post($url, [...$payload, 'office_shares' => [$this->unit->id => 2]])->assertSessionHasNoErrors()->assertRedirect();
         $this->assertDatabaseCount('commitment_plans', 3);
         $this->assertDatabaseMissing('commitment_plans', ['level' => 'ipcr']);
+        $this->post($url, [...$payload, 'office_shares' => [$this->unit->id => 2]])
+            ->assertRedirect(route('target-documents.show', $doc).'#assignment-complete');
+        $this->assertDatabaseCount('performance_targets', 3);
         $this->assertEquals($planner->id, CommitmentPlan::where('level', 'opcr')->sole()->reviewer_id);
         $this->assertEquals(2, CommitmentPlan::where('level', 'upcr')->sole()->targets()->sole()->quantity);
     }
