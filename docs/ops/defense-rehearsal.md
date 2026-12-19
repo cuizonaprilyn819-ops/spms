@@ -13,6 +13,19 @@ Use a separate rehearsal database with synthetic users and files. Keep copies of
 7. **Final reports** — Submit for performance review when the evidence is ready. Final approval is separate from target acceptance. Open the approved report and download it from My Reports. Compare the approved IPCR with its draft. Show the parent plan totals and the relevant notifications.
 8. **HR** — Select the same evaluation period in Ratings. Verify the overall IPCR separately from individual target scores. Pending does not mean zero. Check approval, rating coverage and the selected period before diagnosing a missing score.
 
+## Check page speed on the temporary host
+
+Use a separate test database with synthetic personnel, documents and MOV. Run
+`php scripts/warm-views.php` in the release directory after installing dependencies,
+building assets and configuring writable storage. This compiles Blade templates
+without rendering anyone's pages. Enable PHP OPcache on the web runtime if available.
+
+Check the first visit and three repeat visits to the employee IPCR and each role's
+dashboard using the browser Network panel. Record server waiting time separately
+from visual loading time. If the deployed app has a long wait on every click,
+check the connection time between the app and PostgreSQL and keep them in the
+same region when possible. Keep authenticated pages private and uncached.
+
 ## Before a public release
 
 - Verify the release commit and restore a database and private-storage backup on staging. Install locked dependencies with a maintained Composer and PHP 8.4 with PostgreSQL, GD, XML, mbstring and ZIP. Run the package audits, build frontend assets and test the exact release on staging.

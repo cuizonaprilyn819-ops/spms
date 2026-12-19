@@ -15,7 +15,7 @@ class NotificationController extends Controller
         $notifications = $request->user()->notifications()->latest()->paginate(15);
         $movIds = $notifications->getCollection()->where('type', \App\Notifications\TargetMovSubmittedNotification::class)
             ->map(fn ($notification) => $notification->data['mov_id'] ?? null)->filter()->all();
-        $movs = \App\Models\TargetMov::with(['employee', 'target'])->whereIn('id', $movIds)->get()->keyBy('id');
+        $movs = $movIds ? \App\Models\TargetMov::with(['employee', 'target'])->whereIn('id', $movIds)->get()->keyBy('id') : collect();
         foreach ($notifications as $notification) {
             if ($notification->type !== \App\Notifications\TargetMovSubmittedNotification::class) continue;
             $mov = $movs->get($notification->data['mov_id'] ?? null);

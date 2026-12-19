@@ -72,27 +72,41 @@ class CommitmentPlanningController extends Controller
         $user = $request->user();
         $organization = $this->planning->organization;
         $managesPlanning = $user->hasAnyRole(['Administrator', 'Planning Officer']);
-        $plans = $organization->visiblePlans($user)->with(['office', 'cycle', 'employee'])->latest()->get();
+        $plans = $organization->visiblePlans($user)->with('employee:id,name')->latest()->get();
         $offices = Office::forCampus()->orderBy('name')->get();
         $ownedIds = $organization->ownedOfficeIds($user);
         $ownedOffices = $offices->whereIn('id', $ownedIds);
         $planOffices = $offices->filter(fn ($office) => $office->is_active && $office->hierarchy_verified_at
             && ($ownedOffices->contains($office) || ($office->id === $user->office_id && trim($user->planning_duties ?? '') !== '')));
         $cycles = EvaluationCycle::orderByDesc('year')->get();
+        $officeMap = $offices->keyBy('id');
+        $cycleMap = $cycles->keyBy('id');
+        if ($officeMap->has($user->office_id)) $user->setRelation('office', $officeMap[$user->office_id]);
+        foreach ($plans as $plan) {
+            if ($cycleMap->has($plan->evaluation_cycle_id)) $plan->setRelation('cycle', $cycleMap[$plan->evaluation_cycle_id]);
+        }
         $openPlanningCycles = $cycles->filter(fn ($cycle) => $cycle->planning_enabled && $cycle->isOpen());
         $parents = $plans->whereNull('employee_id')->whereIn('level', ['opcr', 'dpcr', 'upcr'])
             ->whereIn('evaluation_cycle_id', $openPlanningCycles->modelKeys());
         if ($openPlanningCycles->isNotEmpty() && $planOffices->isNotEmpty()) {
             $parentOfficeIds = $offices->filter(fn ($office) => $ownedOffices->contains($office) || $office->id === $user->office_id)
                 ->flatMap(fn ($office) => [$office->id, $office->parent_office_id])->filter()->unique()->all();
-            $parents = $parents->merge(CommitmentPlan::with('office')->whereIn('office_id', $parentOfficeIds)
+            $parents = $parents->merge(CommitmentPlan::whereIn('office_id', $parentOfficeIds)
                 ->whereNull('employee_id')->whereIn('level', ['opcr', 'dpcr', 'upcr'])
                 ->whereIn('evaluation_cycle_id', $openPlanningCycles->modelKeys())
                 ->whereKeyNot($plans->modelKeys())->get());
         }
-        $people = User::with('office')->orderBy('name')
+        $people = User::select('id', 'name', 'office_id', 'planning_duties')->orderBy('name')
             ->when(! $user->hasRole('Administrator'), fn ($query) => $query
                 ->where(fn ($person) => $person->whereKey($user->id)->orWhereIn('office_id', $ownedIds)))->get();
+
+        // Include archived offices in labels only, never in the selectable office list.
+        $models = $plans->toBase()->concat($parents)->concat($people);
+        $missing = $models->pluck('office_id')->filter()->unique()->diff($officeMap->keys());
+        if ($missing->isNotEmpty()) {
+            $officeMap = $officeMap->merge(Office::whereKey($missing->all())->get())->keyBy('id');
+        }
+        foreach ($models as $model) $model->setRelation('office', $officeMap->get($model->office_id));
 
         $proposals = TargetProposal::with(['office', 'reviewOffice', 'cycle', 'author'])
             ->whereNull('proposal->kind')->where(fn ($query) => $query
@@ -197,13 +211,49 @@ class CommitmentPlanningController extends Controller
         $needsAssignmentPublication = $plan->state === 'draft' && ! $plan->isPlannerAssigned()
             && \App\Models\PlanningEvent::whereIn('commitment_plan_id', PerformanceTarget::whereIn('id', $plan->targets()->select('root_target_id'))->select('commitment_plan_id'))
                 ->whereIn('action', ['Document target assigned to personnel drafts', 'Document target assigned and approved'])->exists();
-        $sources = $plan->parent?->targets()->get() ?? collect();
-        $sources = $sources->filter(fn ($t) => $this->planning->eligible($t, $plan))->map(fn ($t) => ['target' => $t, 'eligible' => true, 'summary' => $this->planning->summary($t), 'suggestion' => $this->planning->suggestion($t)]);
+        $canManage = $this->planning->organization->canPrepare($r->user(), $plan);
+        $draft = $canManage && $plan->state === 'draft';
+        $rootDraft = $draft && !$plan->parent_id;
+        $lines = $this->planning->lines($plan, withEvidence: true);
+        $ids = $lines->pluck('target.id');
+        $canAllocate = $canManage && $plan->level !== 'ipcr' && $ids->isNotEmpty();
 
-        $delegatedIds = PerformanceTarget::whereIn('parent_target_id', $plan->targets()->select('id'))
+        // The parent picker is only rendered while editing a child draft.
+        $sources = $draft && $plan->parent ? $this->planning->draftSources($plan) : collect();
+        $delegatedIds = $plan->level === 'ipcr' || $ids->isEmpty() ? [] : PerformanceTarget::whereIn('parent_target_id', $ids)
             ->whereHas('plan', fn ($q) => $q->where('state', 'approved'))->pluck('parent_target_id')->all();
 
-        return view('planning.show', ['delegatedIds' => $delegatedIds, 'needsAssignmentPublication' => $needsAssignmentPublication, 'plan' => $plan, 'lines' => $plan->targets()->get()->map(fn ($t) => ['target' => $t, 'summary' => $this->planning->summary($t)]), 'sources' => $sources, 'canManage' => $this->planning->organization->canPrepare($r->user(), $plan), 'offices' => Office::forCampus()->where('parent_office_id', $plan->office_id)->get(), 'people' => User::where('office_id', $plan->office_id)->get(), 'eligibilities' => DB::table('target_eligibilities')->whereIn('performance_target_id', $plan->targets()->pluck('id'))->get(), 'scopeDrafts' => TargetScopeDraft::where('commitment_plan_id', $plan->id)->where('plan_revision', $plan->revision)->where('created_by', $r->user()->id)->whereNull('performance_target_id')->latest()->get(), 'recipientOffices' => Office::where('planning_level', 'division')->with('campusRecord')->get()->filter(fn ($o) => in_array($plan->office_id, $this->planning->organization->ancestors($o), true)), 'campuses' => Campus::where('is_active', true)->get(), 'events' => $plan->events()->with('actor')->paginate(20)]);
+        if ($r->user()->office_id === $plan->office_id) $r->user()->setRelation('office', $plan->office);
+        if ($plan->employee_id === $r->user()->id && !$r->session()->get('use_secondary_office')) {
+            $plan->setRelation('employee', $r->user());
+        }
+        $plan->report?->setRelation('commitmentPlan', $plan);
+        if ($plan->state === 'approved') {
+            $plan->report?->loadMissing('statusHistories.actor:id,name');
+        }
+        if ($plan->report?->office_id === $plan->office_id && $plan->level !== 'opcr') {
+            $plan->report->setRelation('reportOffice', $plan->office);
+        }
+        if ($plan->employee_id && $plan->report?->employee_id === $plan->employee_id) {
+            $plan->report->setRelation('employee', $plan->employee);
+        }
+
+        return view('planning.show', [
+            'plan' => $plan, 'lines' => $lines, 'sources' => $sources, 'canManage' => $canManage,
+            'delegatedIds' => $delegatedIds, 'needsAssignmentPublication' => $needsAssignmentPublication,
+            'offices' => $canAllocate ? Office::forCampus()->where('parent_office_id', $plan->office_id)->get(['id', 'name']) : collect(),
+            'people' => $canAllocate ? User::where('office_id', $plan->office_id)->get(['id', 'name']) : collect(),
+            'eligibilities' => $canAllocate ? DB::table('target_eligibilities')->whereIn('performance_target_id', $ids)->get() : collect(),
+            'scopeDrafts' => $rootDraft ? TargetScopeDraft::where('commitment_plan_id', $plan->id)->where('plan_revision', $plan->revision)
+                ->where('created_by', $r->user()->id)->whereNull('performance_target_id')->latest()->get() : collect(),
+            'recipientOffices' => $rootDraft && $lines->contains(fn ($line) => $line['target']->scope_metadata)
+                ? Office::where('planning_level', 'division')->with('campusRecord')->get()
+                    ->filter(fn ($o) => in_array($plan->office_id, $this->planning->organization->ancestors($o), true)) : collect(),
+            'campuses' => $rootDraft && $plan->cycle->multi_campus_enabled ? Campus::where('is_active', true)->get() : collect(),
+            'events' => $plan->events()->select('planning_events.*')
+                ->selectSub(User::select('name')->whereColumn('users.id', 'planning_events.actor_id'), 'actor_name')
+                ->paginate(20),
+        ]);
     }
 
     public function target(Request $r, CommitmentPlan $plan)
@@ -775,7 +825,7 @@ class CommitmentPlanningController extends Controller
     public function export(Request $r, CommitmentPlan $plan, string $format)
     {
         $this->viewPlan($r, $plan);
-        $data = ['plan' => $plan, 'lines' => $plan->targets()->get()->map(fn ($t) => ['target' => $t, 'summary' => $this->planning->summary($t)])];
+        $data = ['plan' => $plan, 'lines' => $this->planning->lines($plan)];
         if ($format === 'pdf') {
             return Pdf::loadView('planning.export', $data)->setPaper('a4', 'landscape')->download('commitments-'.$plan->id.'.pdf');
         }

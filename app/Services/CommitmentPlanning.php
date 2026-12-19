@@ -15,6 +15,7 @@ use App\Models\PlanningOutput;
 use App\Models\Upcr;
 use App\Models\User;
 use App\Notifications\PlanningNotification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -234,6 +235,14 @@ class CommitmentPlanning
 
     public function eligible(PerformanceTarget $source, CommitmentPlan $destination): bool
     {
+        if (!$this->fitsScope($source, $destination)) return false;
+        $q = DB::table('target_eligibilities')->where('performance_target_id', $source->id)->where('office_id', $destination->office_id);
+
+        return $destination->level === 'ipcr' ? $q->where('employee_id', $destination->employee_id)->exists() : $q->whereNull('employee_id')->exists();
+    }
+
+    private function fitsScope(PerformanceTarget $source, CommitmentPlan $destination, ?Collection $offices = null): bool
+    {
         if (isset($source->scope_metadata['direct_employee_id']) && $destination->level === 'ipcr'
             && $source->plan->level === 'opcr' && $destination->employee_id !== $source->scope_metadata['direct_employee_id']) {
             return false;
@@ -243,16 +252,41 @@ class CommitmentPlanning
             return false;
         }
         if ($source->scope_metadata) {
-            $recipients = Office::whereIn('id', $source->scope_metadata['recipient_ids'])->get();
+            $recipients = $offices?->only($source->scope_metadata['recipient_ids'])
+                ?? Office::whereIn('id', $source->scope_metadata['recipient_ids'])->get();
             $branch = $this->organization->ancestors($destination->office);
             $relevant = $recipients->contains(fn ($o) => in_array($destination->office_id, $this->organization->ancestors($o), true) || in_array($o->id, $branch, true));
             if (! $relevant) {
                 return false;
             }
         }
-        $q = DB::table('target_eligibilities')->where('performance_target_id', $source->id)->where('office_id', $destination->office_id);
 
-        return $destination->level === 'ipcr' ? $q->where('employee_id', $destination->employee_id)->exists() : $q->whereNull('employee_id')->exists();
+        return true;
+    }
+
+    public function draftSources(CommitmentPlan $plan): Collection
+    {
+        $parent = $plan->parent;
+        $lines = $parent->targets()->get()->each(fn ($t) => $t->setRelation('plan', $parent));
+        if ($lines->isEmpty()) return collect();
+
+        $eligible = DB::table('target_eligibilities')->whereIn('performance_target_id', $lines->modelKeys())
+            ->get()->groupBy('performance_target_id');
+        $recipientIds = $lines->flatMap(fn ($t) => $t->scope_metadata['recipient_ids'] ?? [])->unique();
+        $offices = $recipientIds->isEmpty() ? collect() : Office::whereKey($recipientIds->all())->with('parentOffice.parentOffice')->get()->keyBy('id');
+        $employee = $plan->level === 'ipcr' ? $plan->employee_id : null;
+        $lines = $lines->filter(fn ($t) => $eligible->get($t->id, collect())->contains(fn ($row) =>
+            $row->office_id === $plan->office_id && $row->employee_id === $employee)
+            && $this->fitsScope($t, $plan, $offices));
+        if ($lines->isEmpty()) return collect();
+
+        $drivers = DB::table('planning_drivers')->whereIn('performance_target_id', $lines->modelKeys())->get()->groupBy('performance_target_id');
+        $summaries = $this->summaries($lines, totalsOnly: true);
+
+        return $lines->map(fn ($t) => [
+            'target' => $t, 'eligible' => true, 'summary' => $summaries[$t->id],
+            'suggestion' => $this->suggestFromRows($t, $drivers->get($t->id, collect()), $eligible->get($t->id)),
+        ]);
     }
 
     public function used(PerformanceTarget $parent, ?int $exceptPlan = null): float
@@ -272,7 +306,12 @@ class CommitmentPlanning
 
     public function suggestion(PerformanceTarget $parent): array
     {
-        $rows = DB::table('planning_drivers')->where('performance_target_id', $parent->id)->get();
+        return $this->suggestFromRows($parent, DB::table('planning_drivers')->where('performance_target_id', $parent->id)->get(),
+            $parent->measurement === 'count' ? DB::table('target_eligibilities')->where('performance_target_id', $parent->id)->get() : collect());
+    }
+
+    private function suggestFromRows(PerformanceTarget $parent, Collection $rows, Collection $eligible): array
+    {
         $drivers = [];
         foreach ($rows as $d) {
             $drivers[$d->id] = ['value' => (float) $d->value, 'capacity' => $d->capacity === null ? null : (float) $d->capacity, 'office_id' => $d->office_id, 'employee_id' => $d->employee_id, 'name' => $d->name, 'source' => $d->source, 'valid_until' => $d->valid_until];
@@ -280,7 +319,6 @@ class CommitmentPlanning
         if ($parent->measurement !== 'count') {
             return ['drivers' => $drivers, 'shares' => [], 'unallocated' => null];
         }
-        $eligible = DB::table('target_eligibilities')->where('performance_target_id', $parent->id)->get();
         $missing = $eligible->contains(fn ($e) => ! $rows->contains(fn ($r) => $r->office_id === $e->office_id && $r->employee_id === $e->employee_id && $r->valid_until >= today()->toDateString()));
         if ($missing || $rows->contains(fn ($r) => $r->valid_until < today()->toDateString())) {
             return ['drivers' => $drivers, 'shares' => [], 'unallocated' => $parent->quantity, 'requires_manual' => 'Record current inputs for every eligible recipient, or enter quantities manually.'];
@@ -447,34 +485,153 @@ class CommitmentPlanning
         });
     }
 
+    /** Only approved, visible plans and their own current lines belong in the dashboard. */
+    public function dashboard(User $actor): Collection
+    {
+        $plans = $this->organization->visiblePlans($actor)->where('state', 'approved')
+            ->select('commitment_plans.*')
+            ->addSelect(['responsibility' => Office::select('name')->whereColumn('offices.id', 'commitment_plans.office_id'),
+                'person' => User::select('name')->whereColumn('users.id', 'commitment_plans.employee_id'),
+                'multi_campus' => EvaluationCycle::select('multi_campus_enabled')->whereColumn('evaluation_cycles.id', 'commitment_plans.evaluation_cycle_id'),
+                'office_scope' => Office::select('organization_scope')->whereColumn('offices.id', 'commitment_plans.office_id')])
+            ->with(['targets' => fn ($q) => $q->select(['id', 'commitment_plan_id', 'parent_target_id', 'root_target_id',
+                'supersedes_id', 'measurement', 'target', 'quantity', 'unit', 'needs_reconciliation', 'contributes_only'])])
+            ->get();
+        $targets = $plans->toBase()->flatMap(function ($plan) {
+            return $plan->targets->each(fn ($target) => $target->setRelation('plan', $plan));
+        });
+        $summaries = $this->summaries($targets, totalsOnly: true);
+
+        return $targets->map(fn ($t) => [
+            'plan' => $t->plan, 'target' => $t, 'progress' => $summaries[$t->id],
+            'label' => $t->plan->level === 'opcr' && $t->plan->multi_campus
+                ? ($t->plan->office_scope === 'campus' ? 'Campus OPCR' : 'University OPCR')
+                : strtoupper($t->plan->level),
+        ]);
+    }
+
+    public function lines(CommitmentPlan $plan, bool $withEvidence = false): Collection
+    {
+        $targets = $plan->targets()->get()->each(fn ($target) => $target->setRelation('plan', $plan));
+        $summaries = $this->summaries($targets);
+        if ($withEvidence) {
+            $files = new \Illuminate\Database\Eloquent\Collection($summaries->flatMap(fn ($s) => $s['outputs'])->unique('id')->all());
+            $files->loadMissing(['analysis', 'target.plan']);
+        }
+
+        return $targets->map(fn ($t) => ['target' => $t, 'summary' => $summaries[$t->id]]);
+    }
+
     public function summary(PerformanceTarget $target): array
     {
-        $ids = [$target->id];
-        $frontier = $ids;
-        // Include previous revisions of this same commitment without losing accepted evidence.
-        $previous = $target;
-        while ($previous->supersedes_id) {
-            $previous = PerformanceTarget::findOrFail($previous->supersedes_id);
-            $ids[] = $previous->id;
-            $frontier[] = $previous->id;
-        }
-        while ($frontier) {
-            $frontier = PerformanceTarget::whereIn('parent_target_id', $frontier)->pluck('id')->all();
-            $ids = array_merge($ids, $frontier);
-        }
-        $outputs = PlanningOutput::whereIn('performance_target_id', array_unique($ids))->get();
-        if ($target->contributes_only) {
-            $outputs = $target->plan->state === 'approved' ? PlanningOutput::where('root_target_id', $target->root_target_id)->get() : collect();
-        }
-        $value = function ($rows) use ($target) {
-            $rows = $rows->groupBy(function ($out) {
-                $line = $out->target;
-                while ($line->supersedes_id) {
-                    $line = PerformanceTarget::findOrFail($line->supersedes_id);
-                }
+        return $this->summaries(collect([$target]))[$target->id];
+    }
 
-                return $line->id;
-            })->flatMap(fn ($group) => $group->first()->submission_mode === 'cumulative' ? [$group->sortByDesc('id')->first()] : $group->all());
+    /**
+     * Fetch a whole page of related commitments in batches. Only the requested
+     * line and its revisions seed a roll-up. Sibling allocations stay separate.
+     */
+    public function summaries(Collection $targets, bool $totalsOnly = false): Collection
+    {
+        if ($targets->isEmpty()) {
+            return collect();
+        }
+        $targets = new \Illuminate\Database\Eloquent\Collection($targets->all());
+        $targets->loadMissing('plan');
+        $nodes = $targets->keyBy('id')->all();
+        $this->loadPrevious($nodes, $targets);
+        $frontier = array_keys($nodes);
+        $children = $reserved = [];
+        $visited = [];
+        while ($frontier) {
+            $visited += array_fill_keys($frontier, true);
+            $rows = PerformanceTarget::query()
+                ->leftJoin('commitment_plans as cp', 'cp.id', '=', 'performance_targets.commitment_plan_id')
+                ->whereIn('parent_target_id', $frontier)
+                ->get(['performance_targets.id', 'parent_target_id', 'supersedes_id', 'contributes_only',
+                    'quantity', 'plan_revision', 'cp.approved_revision']);
+            $frontier = [];
+            foreach ($rows as $row) {
+                $nodes[$row->id] ??= $row;
+                $children[$row->parent_target_id][] = $row->id;
+                if (!isset($visited[$row->id])) {
+                    $frontier[] = $row->id;
+                }
+                if (!$row->contributes_only && $row->approved_revision !== null && $row->plan_revision === $row->approved_revision) {
+                    $reserved[$row->parent_target_id] = ($reserved[$row->parent_target_id] ?? 0) + $row->quantity;
+                }
+            }
+        }
+
+        $shared = $targets->filter(fn ($t) => $t->contributes_only && $t->plan->state === 'approved')
+            ->pluck('root_target_id')->filter()->unique();
+        $query = PlanningOutput::whereIn('performance_target_id', array_keys($nodes));
+        if ($shared->isNotEmpty() && !$totalsOnly) {
+            $query->orWhereIn('root_target_id', $shared);
+        }
+        if ($totalsOnly) {
+            $query->select(['id', 'performance_target_id', 'root_target_id', 'quantity', 'submission_mode',
+                'numerator', 'denominator', 'validated_at']);
+        }
+        $outputs = $query->orderBy('id')->get();
+        $byLine = $outputs->groupBy('performance_target_id');
+        $byRoot = $shared->isEmpty() ? collect() : $outputs->groupBy('root_target_id');
+        $rowsWithOutputs = collect($nodes)->only($byLine->keys()->all());
+        $this->loadPrevious($nodes, $rowsWithOutputs);
+        $origins = [];
+        foreach ($rowsWithOutputs as $line) {
+            $origins[$line->id] = last($this->revisionIds($line, $nodes));
+        }
+
+        return $targets->toBase()->mapWithKeys(function ($target) use ($nodes, $children, $reserved, $byLine, $byRoot, $origins) {
+            $revisions = $this->revisionIds($target, $nodes);
+            $remaining = $target->measurement === 'count' && $target->plan->level !== 'ipcr'
+                ? max(0, $target->quantity - array_sum(array_map(fn ($id) => $reserved[$id] ?? 0, $revisions))) : null;
+            if ($target->contributes_only) {
+                $files = $target->plan->state === 'approved' ? $byRoot->get($target->root_target_id, collect()) : collect();
+            } else {
+                $ids = [];
+                $pending = $revisions;
+                while ($pending) {
+                    $id = array_pop($pending);
+                    if (isset($ids[$id])) continue;
+                    $ids[$id] = true;
+                    foreach ($children[$id] ?? [] as $child) $pending[] = $child;
+                }
+                $files = collect(array_keys($ids))->flatMap(fn ($id) => $byLine->get($id, []))->sortBy('id')->values();
+            }
+            return [$target->id => $this->summarize($target, $files, $origins, $remaining)];
+        });
+    }
+
+    private function loadPrevious(array &$nodes, Collection $lines): void
+    {
+        while ($lines->isNotEmpty()) {
+            $missing = $lines->pluck('supersedes_id')->filter()->unique()->reject(fn ($id) => isset($nodes[$id]));
+            if ($missing->isEmpty()) return;
+            $lines = PerformanceTarget::whereKey($missing->all())->get(['id', 'supersedes_id']);
+            $nodes += $lines->keyBy('id')->all();
+        }
+    }
+
+    private function revisionIds(PerformanceTarget $line, array $nodes): array
+    {
+        $ids = [$line->id];
+        while ($line->supersedes_id) {
+            if (!isset($nodes[$line->supersedes_id]) || in_array($line->supersedes_id, $ids, true)) {
+                $this->fail('Check the revision history of this target.');
+            }
+            $line = $nodes[$line->supersedes_id];
+            $ids[] = $line->id;
+        }
+        return $ids;
+    }
+
+    private function summarize(PerformanceTarget $target, Collection $outputs, array $origins, ?float $remaining): array
+    {
+        $value = function ($rows) use ($target, $origins) {
+            $rows = $rows->groupBy(fn ($out) => $origins[$out->performance_target_id])
+                ->flatMap(fn ($group) => $group->first()->submission_mode === 'cumulative' ? [$group->sortByDesc('id')->first()] : $group->all());
             if ($target->measurement === 'rate') {
                 $denominator = (float) $rows->sum('denominator');
 
@@ -491,7 +648,7 @@ class CommitmentPlanning
 
         return ['required' => $target->quantity, 'reported' => $reported, 'validated' => $validated,
             'percent' => $reported === null || ! $target->quantity ? null : round(100 * $reported / $target->quantity, 2),
-            'unallocated' => $target->measurement === 'count' && $target->plan->level !== 'ipcr' ? max(0, $target->quantity - $this->used($target)) : null,
+            'unallocated' => $remaining,
             'extra' => $reported === null || ! in_array($target->measurement, ['count', 'shared']) ? null : max(0, $reported - $target->quantity), 'outputs' => $outputs];
     }
 

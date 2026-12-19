@@ -128,6 +128,68 @@ class CommitmentPlanningTest extends TestCase
         $this->get(route('planning.export', [$root, 'excel']))->assertOk()->assertStreamedContent(view('planning.export', ['plan' => $root, 'lines' => $root->targets()->get()->map(fn ($t) => ['target' => $t, 'summary' => $this->engine->summary($t)])])->render());
     }
 
+    public function test_ipcr_and_dashboard_batch_targets_and_keep_cumulative_evidence_and_revisions_separate(): void
+    {
+        $office = $this->office('office');
+        $root = $this->plan($office, 'opcr');
+        $targets = [];
+        for ($i = 1; $i <= 6; $i++) {
+            $targets[] = $this->engine->addTarget($root, $office->head, [
+                ...$this->data(), 'target' => 'Batch target '.$i, 'weight' => 10,
+            ]);
+        }
+        $this->approve($root);
+        $division = $this->office('division', $office);
+        $unit = $this->office('unit', $division);
+        $person = User::factory()->create(['office_id' => $unit->id, 'planning_duties' => 'Process requests']);
+        $person->assignRole('Employee');
+        $parent = $root;
+        foreach ([[$division, 'dpcr', null], [$unit, 'upcr', null], [$unit, 'ipcr', $person]] as [$child, $level, $employee]) {
+            $lines = [];
+            $destination = $this->plan($child, $level, $parent, $employee);
+            foreach ($targets as $source) {
+                DB::table('target_eligibilities')->insert(['performance_target_id' => $source->id,
+                    'office_id' => $child->id, 'employee_id' => $employee?->id, 'reason' => 'Test', 'confirmed_by' => $parent->prepared_by]);
+                $lines[] = $this->engine->addTarget($destination, $employee ?? $child->head, [
+                    'target' => $source->target, 'quantity' => 50, 'weight' => 10,
+                ], $source);
+            }
+            $this->approve($destination);
+            $parent = $destination;
+            $targets = $lines;
+        }
+        $ipcr = $parent;
+        foreach ($targets as $line) {
+            foreach ([12, 18] as $quantity) {
+                PlanningOutput::create(['performance_target_id' => $line->id, 'root_target_id' => $line->root_target_id,
+                    'reference' => 'Cumulative '.$quantity, 'details' => 'Test evidence', 'quantity' => $quantity,
+                    'submission_mode' => 'cumulative', 'evidence' => [], 'submitted_by' => $person->id,
+                    'validated_at' => $quantity === 12 ? now() : null]);
+            }
+        }
+        $this->actingAs($person->fresh());
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $this->get(route('planning.show', $ipcr))->assertOk()->assertSee('Batch target 6')->assertDontSee('Get relevant targets')
+            ->assertViewHas('lines', fn ($lines) => $lines->count() === 6 && $lines->every(fn ($row) =>
+                $row['summary']['reported'] === 18.0 && $row['summary']['validated'] === 12.0));
+        $queries = collect(DB::getQueryLog());
+        $this->assertLessThanOrEqual(35, $queries->count());
+        $this->assertLessThanOrEqual(1, $queries->filter(fn ($q) => str_contains($q['query'], 'from "evidence_analyses"'))->count());
+        DB::flushQueryLog();
+        $this->get(route('dashboard'))->assertOk()->assertSee('Batch target 6')->assertSee('18</td><td>12', false);
+        $this->assertLessThanOrEqual(15, count(DB::getQueryLog()));
+        DB::disableQueryLog();
+
+        $this->engine->amend($ipcr, $person, 'Clarify responsibility');
+        $copy = $ipcr->fresh()->targets()->where('supersedes_id', $targets[0]->id)->sole();
+        $copy->update(['target' => 'Revised wording']);
+        $this->approve($ipcr->fresh());
+        $this->get(route('dashboard'))->assertOk()->assertSee('Revised wording')->assertDontSee('Batch target 1')
+            ->assertSee('18</td><td>12', false);
+        $this->actingAs($this->reviewer)->get(route('dashboard'))->assertOk()->assertSee('Revised wording')->assertSee('Batch target 1');
+    }
+
     public function test_campus_wording_uses_approved_child_commitments_without_changing_the_plan(): void
     {
         [$campus, $opcr, $target] = $this->root();

@@ -17,10 +17,13 @@ class HrIpcrRating
     {
         abort_unless(auth()->user()?->hasAnyRole(['HR', 'HR Head']), 403);
         $periods = EvaluationCycle::orderByDesc('year')->orderByDesc('semester')->get();
-        $current = EvaluationCycle::where('status', EvaluationCycle::STATUS_OPEN)->latest('opened_at')->latest('id')->first();
+        $current = $periods->where('status', EvaluationCycle::STATUS_OPEN)
+            ->sortBy([['opened_at', 'desc'], ['id', 'desc']])->first();
         $period = $periods->find(request()->integer('rating_period')) ?? $current ?? $periods->first();
-        $people = User::with('office:id,name')->whereHas('roles', fn ($q) => $q->whereIn('name', $role ? [$role] : self::PERSONNEL))
-            ->orderBy('name')->orderBy('id')->paginate(10, ['id', 'name', 'office_id'], 'ratings_page')
+        $people = User::select('users.id', 'users.name', 'users.office_id')
+            ->selectSub(\App\Models\Office::select('name')->whereColumn('offices.id', 'users.office_id'), 'office_name')
+            ->whereHas('roles', fn ($q) => $q->whereIn('name', $role ? [$role] : self::PERSONNEL))
+            ->orderBy('name')->orderBy('id')->paginate(10, ['*'], 'ratings_page')
             ->withQueryString()->fragment('employee-ratings');
         $scores = [];
         if ($period && $people->isNotEmpty()) {

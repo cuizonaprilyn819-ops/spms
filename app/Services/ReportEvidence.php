@@ -4,12 +4,14 @@ namespace App\Services;
 
 use App\Models\{Ipcr, Mov, PlanningOutput, TargetMov};
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class ReportEvidence
 {
-    public function issues(Model $report): array
+    /** A planning page can share its already fetched lines. Submission always reads fresh evidence. */
+    public function issues(Model $report, ?Collection $displayLines = null): array
     {
         if (($report instanceof \App\Models\Upcr || $report instanceof \App\Models\Dpcr) && ! $report->commitmentPlan
             && app(PcrTargetMatrix::class)->legacyTargets($report)->isNotEmpty()) {
@@ -31,23 +33,39 @@ class ReportEvidence
             $files = TargetMov::with('analysis')->where('office_target_id', $report->office_target_id)->where('user_id', $report->employee_id)->get();
             return $this->check($files, 'Your assigned target');
         }
-        $targets = $report->commitmentPlan ? $report->commitmentPlan->targets()->get() : $report->performanceTargets()->get();
+        $display = $report->commitmentPlan ? $displayLines?->keyBy('target.id') : null;
+        $targets = $display?->pluck('target') ?? ($report->commitmentPlan ? $report->commitmentPlan->targets()->get() : $report->performanceTargets()->get());
         if ($targets->isEmpty()) return ['Add the report targets and upload MOV before submitting for review.'];
         if ($report->commitmentPlan?->isPlannerAssigned() && ! $report->commitmentPlan->agreed_at) {
             return ['Accept your assigned targets before submitting this report.'];
         }
         $issues = [];
+        $rollup = $report->commitmentPlan?->isPlannerAssigned() && !($report instanceof Ipcr);
+        if ($rollup) {
+            $summaries = $display?->map(fn ($line) => $line['summary']) ?? app(CommitmentPlanning::class)->summaries($targets);
+        } elseif ($display !== null && !$targets->contains('contributes_only', true)) {
+            // A page also includes descendant and superseded MOV. Only current,
+            // directly submitted files qualify for this specific report.
+            $byTarget = $display->map(fn ($line) => $line['summary']['outputs']
+                ->where('performance_target_id', $line['target']->id)
+                ->when($report instanceof Ipcr, fn ($files) => $files->where('submitted_by', $report->employee_id)));
+        } else {
+            $query = $report->commitmentPlan ? PlanningOutput::query() : Mov::query();
+            if ($report instanceof Ipcr) {
+                $query->where($report->commitmentPlan ? 'submitted_by' : 'uploaded_by', $report->employee_id);
+            }
+            $byTarget = $query->with('analysis')->whereIn('performance_target_id', $targets->pluck('id'))
+                ->orderBy('id')->get()->groupBy('performance_target_id');
+        }
         foreach ($targets as $target) {
-            if ($report->commitmentPlan?->isPlannerAssigned() && !($report instanceof Ipcr)) {
-                $summary = app(CommitmentPlanning::class)->summary($target);
-                if ($summary['outputs']->isEmpty() || $summary['outputs']->whereNull('validated_at')->isNotEmpty()) {
+            if ($rollup) {
+                $outputs = $summaries[$target->id]['outputs'];
+                if ($outputs->isEmpty() || $outputs->whereNull('validated_at')->isNotEmpty()) {
                     $issues[] = $target->target.': validate the supporting output on the responsible plan first.';
                 }
                 continue;
             }
-            $files = $report->commitmentPlan
-                ? PlanningOutput::with('analysis')->where('performance_target_id', $target->id)->when($report instanceof Ipcr, fn ($q) => $q->where('submitted_by', $report->employee_id))->get()
-                : Mov::with('analysis')->where('performance_target_id', $target->id)->when($report instanceof Ipcr, fn ($q) => $q->where('uploaded_by', $report->employee_id))->get();
+            $files = $byTarget->get($target->id, collect());
             if ($report->commitmentPlan?->isPlannerAssigned() && $report instanceof Ipcr && $target->measurement === 'count') {
                 $files = $files->first()?->submission_mode === 'cumulative' ? $files->sortByDesc('id')->take(1) : $files;
                 if ($files->contains(fn ($file) => ! $file->analysis?->isReady() || ! ($file->analysis->findings['reported_quantity_supported'] ?? false)

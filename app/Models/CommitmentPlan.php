@@ -77,7 +77,12 @@ class CommitmentPlan extends Model
 
     public function targets()
     {
-        return $this->hasMany(PerformanceTarget::class)->where('plan_revision', $this->revision);
+        $targets = $this->hasMany(PerformanceTarget::class);
+        // Eager loading builds this relation on a blank plan. Match each parent's
+        // own revision instead of querying for targets with a null revision.
+        return $this->exists
+            ? $targets->where('plan_revision', $this->revision)
+            : $targets->currentPlanningRevision();
     }
 
     public function events()

@@ -70,60 +70,67 @@ class DashboardController extends Controller
             $counts[$label] = (int) $totals->{'total_'.$index};
         }
 
+        $groups = $this->chartGroups();
         $charts = [
             $this->chart('Performance records', [
                 'OPCR' => $counts['OPCRs'], 'DPCR' => $counts['DPCRs'],
                 'UPCR' => $counts['UPCRs'], 'IPCR' => $counts['IPCRs'],
             ]),
-            $this->chart('Commitment status', $this->combineStatuses()),
-            $this->chart('Evaluation periods', $this->group(EvaluationCycle::class, 'status')),
+            $this->chart('Commitment status', $groups['status'] ?? []),
+            $this->chart('Evaluation periods', $groups['periods'] ?? []),
             $this->chart('Offices', [
                 'Active' => $totals->active_offices,
                 'Inactive' => $totals->inactive_offices,
             ]),
-            $this->chart('Employees by role', DB::table('roles')
-                ->leftJoin('model_has_roles', 'roles.id', '=', 'model_has_roles.role_id')
-                ->selectRaw('roles.name as label, COUNT(model_has_roles.role_id) as total')
-                ->groupBy('roles.id', 'roles.name')->pluck('total', 'label')->all()),
-            $this->chart('Targets by form', PerformanceTarget::query()
-                ->currentPlanningRevision()
-                ->selectRaw('targetable_type as label, COUNT(*) as total')
-                ->groupBy('targetable_type')->pluck('total', 'label')->mapWithKeys(
-                    fn ($value, $key) => [class_basename($key) => $value]
-                )->all()),
+            $this->chart('Employees by role', $groups['roles'] ?? []),
+            $this->chart('Targets by form', $groups['targets'] ?? []),
             $this->chart('Accomplishment progress', [
                 'Completed' => $totals->completed,
                 'In progress' => $totals->in_progress,
                 'Not started' => $totals->not_started,
             ]),
-            $this->chart('Evaluation ratings', $this->group(Evaluation::class, 'adjectival_rating', 'Unrated')),
-            $this->chart('MOV file types', $this->group(Mov::class, 'extension', 'Unknown')),
+            $this->chart('Evaluation ratings', $groups['ratings'] ?? []),
+            $this->chart('MOV file types', $groups['files'] ?? []),
         ];
 
         return view('dashboard', compact('counts', 'charts', 'officeProgress', 'targetActivity'));
     }
 
-    private function group(string $model, string $column, string $empty = 'Unspecified'): array
+    private function chartGroups(): array
     {
-        return $model::query()->selectRaw("COALESCE(NULLIF({$column}, ''), ?) as label, COUNT(*) as total", [$empty])
-            ->groupBy('label')->pluck('total', 'label')->all();
-    }
-
-    private function combineStatuses(): array
-    {
-        $totals = [];
-        $query = null;
-        foreach ([Opcr::class, Dpcr::class, Ipcr::class] as $model) {
-            $statuses = $model::query()->selectRaw("COALESCE(NULLIF(status, ''), ?) as label, COUNT(*) as total", ['Unspecified'])
-                ->groupBy('label')->toBase();
-            $query = $query ? $query->unionAll($statuses) : $statuses;
+        $query = DB::table('roles')
+            ->leftJoin('model_has_roles', 'roles.id', '=', 'model_has_roles.role_id')
+            ->selectRaw("'roles' as bucket, roles.name as label, COUNT(model_has_roles.role_id) as total")
+            ->groupBy('roles.id', 'roles.name');
+        foreach ([
+            [Opcr::class, 'status', 'status'],
+            [Dpcr::class, 'status', 'status'],
+            [Ipcr::class, 'status', 'status'],
+            [EvaluationCycle::class, 'status', 'periods'],
+            [Evaluation::class, 'adjectival_rating', 'ratings'],
+            [Mov::class, 'extension', 'files'],
+            [PerformanceTarget::class, 'targetable_type', 'targets'],
+        ] as [$model, $column, $bucket]) {
+            $part = $model::query()->selectRaw('? as bucket', [$bucket])
+                ->addSelect($column.' as label')->selectRaw('count(*) as total')->groupBy($column);
+            if ($model === PerformanceTarget::class) $part->currentPlanningRevision();
+            $query->unionAll($part->toBase());
         }
+
+        $groups = [];
         foreach ($query->get() as $row) {
-            $label = ucfirst($row->label);
-            $totals[$label] = ($totals[$label] ?? 0) + $row->total;
+            $label = $row->label;
+            if ($label === null || $label === '') {
+                $label = match ($row->bucket) {
+                    'ratings' => 'Unrated', 'files' => 'Unknown', default => 'Unspecified',
+                };
+            }
+            if ($row->bucket === 'status') $label = ucfirst($label);
+            if ($row->bucket === 'targets') $label = class_basename($label);
+            $groups[$row->bucket][$label] = ($groups[$row->bucket][$label] ?? 0) + $row->total;
         }
 
-        return $totals;
+        return $groups;
     }
 
     private function chart(string $title, array $values): array
@@ -153,14 +160,9 @@ class DashboardController extends Controller
             }
         });
 
-        $progressByTarget = $targetQuery->select('performance_targets.id')
+        $progress = $targetQuery->select('performance_targets.id')
             ->selectSub(Accomplishment::query()->selectRaw('MAX(completion_percentage)')
-                ->whereColumn('performance_target_id', 'performance_targets.id'), 'progress')
-            ->toBase()->get()->pluck('progress', 'id');
-
-        $completed = $progressByTarget->filter(fn ($progress) => (float) $progress >= 100)->count();
-        $inProgress = $progressByTarget->filter(fn ($progress) => (float) $progress > 0 && (float) $progress < 100)->count();
-        $notStarted = max(0, $progressByTarget->count() - $completed - $inProgress);
+                ->whereColumn('performance_target_id', 'performance_targets.id'), 'progress');
 
         $managedOffices = app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user);
         $officeTargets = OfficeTarget::whereNull('performance_target_id');
@@ -183,18 +185,23 @@ class DashboardController extends Controller
         } elseif (! $user->hasRole('Campus Director')) {
             $movQuery->where('user_id', $user->id);
         }
-        $totals = DB::query()
+        $totals = DB::query()->fromSub($progress, 'progress_by_target')
+            ->selectRaw('COUNT(*) as assigned, COUNT(CASE WHEN progress >= 100 THEN 1 END) as completed,
+                COUNT(CASE WHEN progress > 0 AND progress < 100 THEN 1 END) as in_progress')
             ->selectSub($officeTargets->selectRaw('COUNT(*)'), 'office_targets')
             ->selectSub(Accomplishment::where('submitted_by', $user->id)->selectRaw('COUNT(*)'), 'accomplishments')
             ->selectSub(DB::query()->fromSub($movQuery->select('office_target_id', 'user_id')->distinct(), 'submissions')
                 ->selectRaw('COUNT(*)'), 'mov_submissions')
             ->first();
+        $completed = (int) $totals->completed;
+        $inProgress = (int) $totals->in_progress;
+        $notStarted = (int) $totals->assigned - $completed - $inProgress;
         $completed += $officeProgress->filter(fn ($row) => $row['percent'] !== null && $row['percent'] >= 100)->count();
         $inProgress += $officeProgress->filter(fn ($row) => $row['percent'] !== null && $row['percent'] > 0 && $row['percent'] < 100)->count();
         $notStarted += $officeProgress->filter(fn ($row) => $row['percent'] === null || $row['percent'] <= 0)->count();
 
         return [
-            'assignedTargets' => $progressByTarget->count() + (int) $totals->office_targets,
+            'assignedTargets' => (int) $totals->assigned + (int) $totals->office_targets,
             'submittedAccomplishments' => (int) $totals->accomplishments + (int) $totals->mov_submissions,
             'accomplishedTargets' => $completed,
             'progress' => [
@@ -211,7 +218,10 @@ class DashboardController extends Controller
     private function employeeProgress(User $viewer): Collection
     {
         $employees = User::query()
-            ->with(['office', 'positionTitle'])
+            ->select('users.id', 'users.office_id', 'users.name')
+            ->selectSub(Office::select('name')->whereColumn('offices.id', 'users.office_id'), 'office_name')
+            ->selectSub(Office::select('campus')->whereColumn('offices.id', 'users.office_id'), 'office_campus')
+            ->selectSub(PositionTitle::select('title')->whereColumn('position_titles.id', 'users.position_title_id'), 'job_title')
             ->whereHas('roles', fn ($query) => $query->where('name', 'Employee'));
 
         $campus = $viewer->office?->campus;
@@ -239,13 +249,13 @@ class DashboardController extends Controller
             ->join('office_targets', 'office_targets.id', '=', 'office_target_employee.office_target_id')
             ->whereNull('office_targets.performance_target_id')
             ->whereIn('user_id', $employeeIds)
-            ->get(['user_id', 'office_target_id', 'completed_at', 'office_targets.created_by'])
-            ->groupBy('user_id');
-        $submittedTargets = TargetMov::whereIn('user_id', $employeeIds)
-            ->select('user_id', 'office_target_id')->distinct()->get()->groupBy('user_id');
+            ->select(['user_id', 'office_target_id', 'completed_at', 'office_targets.created_by'])
+            ->selectSub(TargetMov::selectRaw('1')->whereColumn('target_movs.user_id', 'office_target_employee.user_id')
+                ->whereColumn('target_movs.office_target_id', 'office_target_employee.office_target_id')->limit(1), 'submitted')
+            ->get()->groupBy('user_id');
 
         $reportEmployeeIds = $employees->filter(fn ($employee) => ! $viewer->hasRole('Campus Director')
-            || ($campus !== null && $employee->office?->campus === $campus))->modelKeys();
+            || ($campus !== null && $employee->office_campus === $campus))->modelKeys();
         $reportTargets = null;
         foreach ([Dpcr::class, Upcr::class, Ipcr::class] as $model) {
             $forms = $model::whereIn('employee_id', $reportEmployeeIds)->select('id', 'employee_id');
@@ -253,25 +263,23 @@ class DashboardController extends Controller
                 ->currentPlanningRevision()
                 ->joinSub($forms, 'forms', 'forms.id', '=', 'performance_targets.targetable_id')
                 ->where('targetable_type', $model)
-                ->select('performance_targets.id', 'forms.employee_id')->toBase();
+                ->select('performance_targets.id', 'forms.employee_id')
+                ->selectSub(Accomplishment::selectRaw('MAX(completion_percentage)')
+                    ->whereColumn('performance_target_id', 'performance_targets.id'), 'progress')->toBase();
             $reportTargets = $reportTargets ? $reportTargets->unionAll($query) : $query;
         }
-        $reportTargets = $reportTargets->get();
-        $allProgress = Accomplishment::whereIn('performance_target_id', $reportTargets->pluck('id'))
-            ->selectRaw('performance_target_id, MAX(completion_percentage) as progress')
-            ->groupBy('performance_target_id')->pluck('progress', 'performance_target_id');
-        $reportTargets = $reportTargets->groupBy('employee_id');
+        $reportTargets = $reportTargets->get()->groupBy('employee_id');
 
-        return $employees->map(function (User $employee) use ($viewer, $campus, $assignments, $submittedTargets, $reportTargets, $allProgress): array {
+        return $employees->map(function (User $employee) use ($viewer, $campus, $assignments, $reportTargets): array {
             $employeeAssignments = $assignments->get($employee->id, collect());
-            if ($viewer->hasRole('Campus Director') && ($campus === null || $employee->office?->campus !== $campus)) {
+            if ($viewer->hasRole('Campus Director') && ($campus === null || $employee->office_campus !== $campus)) {
                 $employeeAssignments = $employeeAssignments->where('created_by', $viewer->id);
             }
             $officeTargetIds = $employeeAssignments->pluck('office_target_id')->unique();
-            $submitted = $submittedTargets->get($employee->id, collect())->whereIn('office_target_id', $officeTargetIds)->count();
+            $submitted = $employeeAssignments->whereNotNull('submitted')->pluck('office_target_id')->unique()->count();
             $officeCompleted = $employeeAssignments->whereNotNull('completed_at')->count();
-            $targetIds = $reportTargets->get($employee->id, collect())->pluck('id');
-            $progress = $allProgress->only($targetIds->all());
+            $progress = $reportTargets->get($employee->id, collect())->pluck('progress', 'id');
+            $targetIds = $progress->keys();
 
             $completed = $progress->filter(fn ($value) => (float) $value >= 100)->count();
             $average = $targetIds->isEmpty()
@@ -280,8 +288,8 @@ class DashboardController extends Controller
 
             return [
                 'name' => $employee->name,
-                'office' => $employee->office?->name ?? 'Unassigned Office',
-                'position' => $employee->positionTitle?->title ?? 'Unassigned Position',
+                'office' => $employee->office_name ?? 'Unassigned Office',
+                'position' => $employee->job_title ?? 'Unassigned Position',
                 'targets' => $targetIds->count() + $officeTargetIds->count(),
                 'officeTargets' => $officeTargetIds->count(),
                 'reportTargets' => $targetIds->count(),

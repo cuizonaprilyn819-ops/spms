@@ -27,7 +27,7 @@
                     @php($score = $overview['scores'][$person->id] ?? null)
                     <tr class="border-t border-slate-100">
                         <th scope="row" class="p-3 font-semibold">{{ $person->name }}</th>
-                        <td class="p-3">{{ $person->office?->name ?? 'Unassigned' }}</td>
+                        <td class="p-3">{{ $person->office_name ?? 'Unassigned' }}</td>
                         <td class="p-3 font-bold text-spms-navy">{{ $score === null ? 'Pending' : number_format($score, 2) }}</td>
                         <td class="p-3">{{ $score === null ? '—' : \App\Models\Evaluation::adjectivalRating($score) }}</td>
                     </tr>

@@ -387,12 +387,12 @@ class ReportController extends Controller
      */
     private function row(string $type, object $record): array
     {
-        $targets = $record->commitmentPlan ? $record->commitmentPlan->targets()->get() : $record->performanceTargets;
+        $targets = $record->commitmentPlan ? $record->commitmentPlan->targets()->with(['accomplishments', 'evaluations'])->get() : $record->performanceTargets;
         $accomplishments = $targets->flatMap->accomplishments;
         $evaluations = $targets->flatMap->evaluations;
         $outputCount = null;
         if ($record->commitmentPlan) {
-            $outputCount = $targets->flatMap(fn ($t) => app(CommitmentPlanning::class)->summary($t)['outputs'])->unique('id')->count();
+            $outputCount = app(CommitmentPlanning::class)->summaries($targets)->flatMap(fn ($s) => $s['outputs'])->unique('id')->count();
         }
 
         return [
@@ -462,8 +462,9 @@ class ReportController extends Controller
         $targetLines = ($record->commitmentPlan ? $record->commitmentPlan->targets()->get() : $record->performanceTargets)
             ->loadMissing(['movs.analysis', 'accomplishments', 'evaluations']);
         if ($ratedOnly) $targetLines = $targetLines->filter(fn ($target) => $record->isApproved() && $target->evaluations->isNotEmpty())->values();
-        $summaries = $targetLines->whereNotNull('commitment_plan_id')
-            ->mapWithKeys(fn ($target) => [$target->id => app(CommitmentPlanning::class)->summary($target)]);
+        $summaries = app(CommitmentPlanning::class)->summaries($targetLines->whereNotNull('commitment_plan_id'));
+        $files = new \Illuminate\Database\Eloquent\Collection($summaries->flatMap(fn ($s) => $s['outputs'])->unique('id')->all());
+        $files->loadMissing('analysis');
         $rows = $targetLines->map(fn ($target): array => $this->formRow($type, $record, $target, $summaries->get($target->id)))->values()->all();
         $matrix = app(\App\Services\PcrTargetMatrix::class)->data($type, $record, $targetLines, $rows, $summaries, $combineAssignedTargets, $ratedOnly);
         $combined = $combineAssignedTargets && $record instanceof Ipcr && $record->office_target_id && $matrix['lines']->count() > 1;

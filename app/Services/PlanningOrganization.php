@@ -48,7 +48,7 @@ class PlanningOrganization
                 return ['accessible' => $ids, 'owned' => $ids, 'plan' => $ids];
             }
 
-            $offices = Office::get(['id', 'parent_office_id', 'head_id', 'organization_scope', 'campus', 'campus_id'])->keyBy('id');
+            $offices = $this->directory();
             $planner = $user->hasRole('Planning Officer');
             $grants = $planner ? PlanningGrant::where('user_id', $user->id)->get() : collect();
             $central = $grants->contains('scope', 'central');
@@ -83,6 +83,41 @@ class PlanningOrganization
 
             return ['accessible' => $accessible, 'owned' => $owned, 'plan' => $plan];
         });
+    }
+
+    /** One hierarchy snapshot for permission checks and lineage labels on a GET. */
+    private function directory(): \Illuminate\Support\Collection
+    {
+        $request = request();
+        $key = self::class.'.directory';
+        if ($request->isMethod('GET') && $request->attributes->has($key)) {
+            return $request->attributes->get($key);
+        }
+        $offices = Office::get(['id', 'name', 'parent_office_id', 'head_id', 'organization_scope', 'campus', 'campus_id'])->keyBy('id');
+        if ($request->isMethod('GET')) $request->attributes->set($key, $offices);
+
+        return $offices;
+    }
+
+    /** Only the current chain is returned, even if two offices share a period. */
+    public function lineage(CommitmentPlan $plan): array
+    {
+        $nodes = [$plan->id => $plan];
+        $cursor = $plan;
+        while ($cursor->parent_id && !isset($nodes[$cursor->parent_id]) && $cursor->parent) {
+            $cursor = $cursor->parent;
+            $nodes[$cursor->id] = $cursor;
+        }
+        if (count($nodes) > 1) {
+            $offices = $this->directory();
+            foreach ($nodes as $node) {
+                if ($node === $plan) continue;
+                if ($node->evaluation_cycle_id === $plan->evaluation_cycle_id) $node->setRelation('cycle', $plan->cycle);
+                if ($offices->has($node->office_id)) $node->setRelation('office', $offices[$node->office_id]);
+            }
+        }
+
+        return array_reverse($nodes);
     }
 
     public function isScoped(Office $office): bool
@@ -140,7 +175,7 @@ class PlanningOrganization
 
     public function canView(User $user, CommitmentPlan $plan): bool
     {
-        if ($this->hasGrant($user, $plan->office) || in_array($user->id, [$plan->prepared_by, $plan->reviewer_id, $plan->employee_id], true)) {
+        if (in_array($user->id, [$plan->prepared_by, $plan->reviewer_id, $plan->employee_id], true) || $this->hasGrant($user, $plan->office)) {
             return true;
         }
         if ($user->hasRole('Campus Director') && $plan->state === 'approved'
@@ -148,7 +183,23 @@ class PlanningOrganization
             return true;
         }
 
-        return Office::whereIn('id', $this->ancestors($plan->office))->where('head_id', $user->id)->exists();
+        if (!request()->isMethod('GET')) {
+            return Office::whereIn('id', $this->ancestors($plan->office))->where('head_id', $user->id)->exists();
+        }
+        $directory = $this->directory();
+        $office = $directory->get($plan->office_id);
+        $seen = [];
+        $headed = false;
+        while ($office) {
+            if (isset($seen[$office->id])) {
+                throw ValidationException::withMessages(['office_id' => 'The reporting structure contains a cycle.']);
+            }
+            $seen[$office->id] = true;
+            $headed = $headed || $office->head_id === $user->id;
+            $office = $directory->get($office->parent_office_id);
+        }
+
+        return $headed;
     }
 
     public function rootOfficeIds(EvaluationCycle $cycle): array
@@ -249,7 +300,7 @@ class PlanningOrganization
         }
 
         // Reuse authorization lookups within a page, while writes always read current permissions.
-        $key = self::class.'.'.$scope.'.'.$user->id;
+        $key = self::class.'.'.$scope.'.'.$user->id.'.'.$user->office_id;
         if (! $request->attributes->has($key)) {
             $request->attributes->set($key, $resolve());
         }

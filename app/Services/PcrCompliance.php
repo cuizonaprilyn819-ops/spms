@@ -106,10 +106,17 @@ class PcrCompliance
     {
         $rows = [];
         foreach ($this->requiredReports($user) as $type) {
-            $reports = $this->reports($type, $user, $cycle)->with('submissionRecord')->get();
+            $reports = $this->reports($type, $user, $cycle)
+                ->with('submissionRecord')
+                ->withExists(['commitmentPlan as committed' => fn ($plan) => $plan->whereIn('state', ['submitted', 'endorsed', 'approved'])])
+                ->get();
             $records = $reports->pluck('submissionRecord')->filter();
-            $missing = $this->missing($type, $user, $cycle, true);
-            $legacy = $reports->contains(fn ($report) => ! $report->submissionRecord && ($report->submitted_at || in_array($report->status, ['submitted', 'resubmitted', 'approved']) || in_array($report->commitmentPlan?->state, ['submitted', 'endorsed', 'approved'])));
+            $submitted = $reports->filter(fn ($report) => $report->submissionRecord || $report->submitted_at
+                || in_array($report->status, ['submitted', 'resubmitted', 'approved'], true) || $report->committed);
+            $legacy = $submitted->contains(fn ($report) => !$report->submissionRecord);
+            $missing = $submitted->isEmpty() || ($type === 'ipcr' && OfficeTarget::where('evaluation_cycle_id', $cycle->id)
+                ->whereNull('performance_target_id')->whereHas('assignedEmployees', fn ($person) => $person->whereKey($user->id))
+                ->whereNotIn('id', $submitted->pluck('office_target_id')->filter())->exists());
             $rows[] = ['type' => strtoupper($type), 'status' => $missing ? (now()->gt($cycle->submissionDueAt()) ? 'Overdue / not submitted' : 'Not yet submitted') : ($records->contains(fn ($record) => $record->isLate()) ? 'Late' : ($legacy ? 'Submitted — legacy timing not verified' : 'On time')),
                 'due_at' => $cycle->submissionDueAt(), 'submitted_at' => $records->sortByDesc('first_submitted_at')->first()?->first_submitted_at];
         }

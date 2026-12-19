@@ -81,6 +81,21 @@ if (-not (Test-SpmsWebp)) {
     if (Test-SpmsWebp -LoadGd) { $phpOptions += @('-d', 'extension=gd') }
     else { Write-Warning 'PHP GD/WebP is unavailable. MOV originals remain available; enable GD for smaller previews.' }
 }
+# Keep compiled PHP code between local web requests. Always check timestamps
+# so a saved edit is picked up without restarting the development server.
+$webOptions = @($phpOptions)
+function Test-SpmsOpcache {
+    param([string[]]$Options)
+    $ErrorActionPreference = 'Continue'
+    $null = & $phpExecutable @Options -r 'exit(function_exists(''opcache_get_status'') && opcache_get_status(false) ? 0 : 1);' 2>&1
+    return $LASTEXITCODE -eq 0
+}
+$cacheOptions = @('-d', 'opcache.enable_cli=1', '-d', 'opcache.enable=1', '-d', 'opcache.validate_timestamps=1', '-d', 'opcache.revalidate_freq=0')
+if (Test-SpmsOpcache -Options $cacheOptions) {
+    $webOptions += $cacheOptions
+} elseif (Test-SpmsOpcache -Options (@('-d', 'zend_extension=opcache') + $cacheOptions)) {
+    $webOptions += @('-d', 'zend_extension=opcache') + $cacheOptions
+}
 Write-Host "PHP runtime: $phpExecutable"
 
 $runtimePath = Join-Path $env:LOCALAPPDATA 'SPMS'
@@ -124,6 +139,12 @@ try {
 } finally {
     $portProbe.Stop()
 }
+# Warm the Blade paths used by Laravel's view finder before the first click.
+Write-Host 'Preparing SPMS page templates...'
+& $phpExecutable @webOptions (Join-Path $PSScriptRoot 'warm-views.php')
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning 'Could not prepare all templates. Laravel will compile them on request.'
+}
 $publicPath = Join-Path $repoPath 'public'
 $routerPath = Join-Path $repoPath 'scripts/local-router.php'
 $movWorker = $null
@@ -156,7 +177,7 @@ try {
         if ($relayProcess.WaitForExit(500)) { throw "Local HTTP relay could not start. Check storage/logs/local-relay-$Port-error.log." }
     }
 
-    $serverArgs = @($phpOptions) + @('-S', "127.0.0.1:$backendPort", '-t', ('"' + $publicPath + '"'), ('"' + $routerPath + '"'))
+    $serverArgs = @($webOptions) + @('-S', "127.0.0.1:$backendPort", '-t', ('"' + $publicPath + '"'), ('"' + $routerPath + '"'))
     $serverProcess = Start-Process -FilePath $phpExecutable -ArgumentList $serverArgs -WorkingDirectory $publicPath -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDirectory "local-server-$Port.log") -RedirectStandardError (Join-Path $logDirectory "local-server-$Port-error.log") -PassThru
     if ($serverProcess.WaitForExit(500)) { throw "Local server could not start. Check storage/logs/local-server-$Port-error.log." }
     Write-Host "SPMS: http://127.0.0.1:$Port (server PID $($serverProcess.Id)). Keep this terminal open; Ctrl+C stops the server and worker."

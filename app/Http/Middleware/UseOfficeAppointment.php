@@ -29,6 +29,7 @@ class UseOfficeAppointment
         $actor = clone $primary;
         $actor->setAttribute('office_id', $appointment->office_id)->syncOriginalAttribute('office_id');
         $actor->setRelation('office', $appointment->office);
+        $actor->setRelation('secondaryOfficeAppointment', $appointment);
         $actor->setRelation('roles', new Collection([$appointment->role]));
         $actor->setRelation('permissions', new Collection);
         Auth::guard()->setUser($actor);

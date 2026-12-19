@@ -18,8 +18,11 @@ To select a runtime explicitly, use:
 .\serve.ps1 -PhpPath "C:\xampp\php\php.exe"
 ```
 
-The launcher reads the ignored `.env`. It uses the persistent local database rather than
-the temporary in-memory test database.
+The launcher uses the database configured in the ignored `.env`. It prepares
+missing or changed Blade templates at startup and enables PHP OPcache for the
+web process when available. Leave time for this first startup before a demo.
+Stop the previous launcher with Ctrl+C when idle and run `.\serve.ps1` again
+to pick up launcher and worker changes. The launcher does not replace a running server.
 
 ## Persistent local PostgreSQL
 

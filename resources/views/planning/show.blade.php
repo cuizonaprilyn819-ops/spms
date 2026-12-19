@@ -172,10 +172,10 @@
 @endforelse
 @if($plan->state==='approved')
 <section id="performance-review" class="planning-card"><h2>Final performance review</h2><p>Submit the {{ strtoupper($plan->level) }} for review once the evidence is ready. The reviewer validates accomplishments and records ratings before final approval.</p>
-<x-report-workflow :report="$plan->report" :type="$plan->level" /></section>
+<x-report-workflow :report="$plan->report" :type="$plan->level" :display-lines="$lines" /></section>
 @endif
 <section id="planning-history" class="planning-card"><h2>Planning history</h2>
-@foreach($events as $event)<div class="border-b py-3"><p>{{ $event->created_at->format('M d, Y H:i') }} · {{ $event->actor?->name }} · {{ $event->action }}</p>
+@foreach($events as $event)<div class="border-b py-3"><p>{{ $event->created_at->format('M d, Y H:i') }} · {{ $event->actor_name }} · {{ $event->action }}</p>
 @foreach(collect($event->data)->except('evidence') as $label=>$value)
     @if(is_scalar($value))<p class="whitespace-pre-line text-sm text-gray-600">{{ ucfirst(str_replace('_',' ',$label)) }}: {{ $value }}</p>
     @elseif(is_array($value))<p class="text-sm text-gray-600">{{ ucfirst(str_replace('_',' ',$label)) }}: {{ collect($value)->filter(fn($v)=>is_scalar($v))->map(fn($v,$k)=>ucfirst(str_replace('_',' ',$k)).': '.$v)->join('; ') }}</p>

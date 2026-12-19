@@ -7,6 +7,7 @@ use App\Models\EvaluationCycle;
 use App\Notifications\TargetConflictNotification;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\View;
@@ -50,22 +51,32 @@ class AppServiceProvider extends ServiceProvider
                 Log::warning('Email notification could not be queued; dashboard notification is available.', ['notification_id' => $event->notification->id]);
             }
         });
-        // Share a fresh count within this request, not across users or requests.
-        View::composer(['layouts.navigation', 'components.account-menu'], function ($view) {
+        // One live query for the shared header. Keep the count available even
+        // when no period is open. Nothing is shared between requests.
+        View::composer(['layouts.navigation', 'components.account-menu', 'components.period-reference'], function ($view) {
             $request = request();
-            if (! $request->attributes->has('navigationUnreadCount')) {
-                $request->attributes->set('navigationUnreadCount', $request->user()?->unreadNotifications()->count() ?? 0);
+            $user = $request->user();
+            $key = 'workspace.header.'.$user?->id.'.'.$user?->office_id;
+            if (!$request->attributes->has($key)) {
+                $period = EvaluationCycle::where('status', EvaluationCycle::STATUS_OPEN)
+                    ->latest('opened_at')->latest('id')->limit(1);
+                $header = DB::query()->fromSub(DB::query()->selectRaw('1 as marker'), 'workspace')
+                    ->leftJoinSub($period, 'period', fn ($join) => $join->where('workspace.marker', 1))
+                    ->select('period.*');
+                if ($user) {
+                    $header->selectSub($user->unreadNotifications()->getQuery()->reorder()->selectRaw('count(*)'), 'unread')
+                        ->selectSub($user->secondaryOfficeAppointment()->getQuery()
+                            ->join('offices', 'offices.id', '=', 'secondary_office_appointments.office_id')
+                            ->where('offices.is_active', true)->select('offices.name')->limit(1), 'secondary_name');
+                }
+                $data = $header->first();
+                $request->attributes->set($key, [
+                    'unreadCount' => (int) ($data->unread ?? 0),
+                    'secondaryOfficeName' => $data->secondary_name ?? null,
+                    'currentPeriod' => $data->id ? (new EvaluationCycle)->newFromBuilder((array) $data) : null,
+                ]);
             }
-            $view->with('unreadCount', $request->attributes->get('navigationUnreadCount'));
-        });
-        View::composer('components.period-reference', function ($view) {
-            $request = request();
-            if (! $request->attributes->has('workspaceCurrentPeriod')) {
-                $request->attributes->set('workspaceCurrentPeriod', EvaluationCycle::query()
-                    ->where('status', EvaluationCycle::STATUS_OPEN)
-                    ->orderByDesc('opened_at')->orderByDesc('id')->first());
-            }
-            $view->with('currentPeriod', $request->attributes->get('workspaceCurrentPeriod'));
+            $view->with($request->attributes->get($key));
         });
         // Pagination in API-rendered screens should still support opening a new browser tab.
         Paginator::currentPathResolver(function () {

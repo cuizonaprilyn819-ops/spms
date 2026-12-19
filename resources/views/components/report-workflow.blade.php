@@ -1,4 +1,4 @@
-@props(['report', 'type'])
+@props(['report', 'type', 'displayLines' => null])
 @php
     $reportContext = app(\App\Services\ReportTargetContext::class)->display($report);
     $pcrCycle = app(\App\Services\PcrCompliance::class)->cycle($report);
@@ -42,7 +42,7 @@
 <section class="mt-6 rounded-lg border border-gray-200 bg-white p-5">
 
     @if($report->isEditableBy(Auth::id()))
-        @php($evidenceIssues = app(\App\Services\ReportEvidence::class)->issues($report))
+        @php($evidenceIssues = app(\App\Services\ReportEvidence::class)->issues($report, $displayLines))
         @if($evidenceIssues)
         <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><h3 class="font-semibold">MOV required before submission</h3><ul class="mt-2 list-disc space-y-1 pl-5">@foreach($evidenceIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul>
         @if($requiresMovReview)

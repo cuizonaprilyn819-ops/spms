@@ -18,7 +18,9 @@ class IpcrController extends Controller
 {
     public function index(): View
     {
-        $query = Ipcr::with(['upcr.dpcr.opcr.evaluationCycle', 'upcr.opcr.evaluationCycle', 'upcr.dpcr.opcr.office', 'upcr.opcr.office', 'employee', 'preparedBy', 'approvedBy'])->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))));
+        $query = Ipcr::with(['upcr:id,title,dpcr_id,opcr_id', 'upcr.dpcr:id,title', 'upcr.opcr:id,title',
+            'officeTarget:id,title', 'employee:id,name', 'preparedBy:id,name'])
+            ->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))));
         $user = request()->user();
         if ($user->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head'])) {
             $query->forReportOffices(app(\App\Services\TargetHierarchy::class)->managedOfficeIds($user));

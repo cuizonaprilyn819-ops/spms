@@ -23,6 +23,11 @@ class TargetHierarchy
     public function managedOfficeIds(User $user): array
     {
         if (! $user->office_id || (! $user->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR Head', 'Campus Director']) && (int) $user->office?->head_id !== $user->id)) return [];
+        $request = request();
+        $key = self::class.'.managed.'.$user->id.'.'.$user->office_id;
+        if ($request->isMethod('GET') && $request->attributes->has($key)) {
+            return $request->attributes->get($key);
+        }
         $ids = [(int) $user->office_id];
         $frontier = $ids;
         $children = Office::where('campus', $user->office->campus)->get(['id', 'parent_office_id'])->groupBy('parent_office_id');
@@ -30,6 +35,10 @@ class TargetHierarchy
             $frontier = collect($frontier)->flatMap(fn ($id) => $children->get($id, collect())->pluck('id'))
                 ->reject(fn ($id) => in_array($id, $ids))->unique()->values()->all();
             $ids = array_merge($ids, $frontier);
+        }
+
+        if ($request->isMethod('GET')) {
+            $request->attributes->set($key, $ids);
         }
 
         return $ids;
