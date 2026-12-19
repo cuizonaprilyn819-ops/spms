@@ -1,3 +1,5 @@
+const drafts = new Map();
+
 export function aiChat() {
     return {
         open: false,
@@ -6,6 +8,17 @@ export function aiChat() {
         busy: false,
         error: '',
         controller: null,
+        endpoint: '',
+        init() {
+            this.endpoint = this.$root.dataset.endpoint;
+            const userId = this.$root.dataset.userId;
+            this.message = drafts.get(userId) || '';
+            this.$watch('message', value => {
+                if (!userId) return;
+                if (value) drafts.set(userId, value);
+                else drafts.delete(userId);
+            });
+        },
         toggle() {
             this.open = !this.open;
             this.$nextTick(() => this.open ? this.$refs.input.focus() : this.$refs.launcher.focus());
@@ -16,6 +29,7 @@ export function aiChat() {
         clear() {
             if (this.busy) return;
             this.messages = [];
+            this.message = '';
             this.error = '';
         },
         destroy() {
@@ -24,6 +38,10 @@ export function aiChat() {
         async send() {
             const message = this.message.trim();
             if (!message || this.busy) return;
+            if (!this.endpoint) {
+                this.error = 'The assistant could not initialize. Reload the page and try again.';
+                return;
+            }
             const history = this.messages.slice(-8).map(item => ({ role: item.role, content: item.content.slice(0, 6000) }));
             this.messages.push({ role: 'user', content: message });
             this.message = '';
@@ -33,7 +51,7 @@ export function aiChat() {
             this.controller = new AbortController();
             const timeout = setTimeout(() => this.controller?.abort(), 55000);
             try {
-                const response = await fetch(this.$el.dataset.endpoint, {
+                const response = await fetch(this.endpoint, {
                     method: 'POST',
                     credentials: 'same-origin',
                     signal: this.controller.signal,

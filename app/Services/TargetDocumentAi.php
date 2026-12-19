@@ -33,7 +33,8 @@ class TargetDocumentAi
         if ($cycle->multi_campus_enabled) {
             $instructions .= ' Use only the supplied verified university and campus office catalogue and recorded mandates. Coverage and recipients require guided OPCR confirmation; extracted targets never create assignments.';
         }
-        $instructions .= ' The supplied evaluation_period is the only scheduling authority. Recommend deadlines only within its starts_on and ends_on, regardless of the current date. If a source deadline falls outside this period, return deadline null and explain the conflict in warnings; never silently change the source date. If no source deadline is specified, recommend the period end and explain that it is a suggestion. Preserve any source weight; when absent, suggest a weight with weight_reason explaining the basis and uncertainty. Add weight_reason (string) to each target. For each suggested office add allocation_percentage (number, positive, max 100) and allocated_target_value (number or null). Shares across the suggested offices must total 100 percent; allocated quantities must total target_value when known. These are editable advisory suggestions, not confirmed assignments. Do not invent institutional mandates.';
+        $instructions .= ' The supplied evaluation_period is the only scheduling authority. Recommend deadlines only within its starts_on and ends_on, regardless of the current date. If a source deadline falls outside this period, return deadline null and explain the conflict in warnings; never silently change the source date. If no source deadline is specified, recommend the period end and explain that it is a suggestion. Preserve any source weight; when absent, suggest a weight with weight_reason explaining the basis and uncertainty. Add weight_reason (string) to each target. For suggested offices, allocation_percentage and allocated_target_value are optional advisory numbers. If the source supports a distribution, its percentages must total 100 and its quantities must total target_value when known, with each percentage matching its quantity share. A strategic goal or target weight is never an office allocation percentage. When there is insufficient basis for a distribution, return null for both office allocation fields and explain the missing basis in reason. Preserve the extracted source target even when office shares cannot be suggested. Do not invent institutional mandates or allocation inputs.';
+        $instructions .= ' A field/value table or one-target-per-page card describes one target through its labeled fields. Read its Strategic objective, Program, Program outcome, Success indicator, Target quantity, Unit of measure, Target weight and Deadline values together. These field rows are not separate targets. An overview that repeats the detailed targets is a summary, not additional commitments.';
         if (! $cycle->multi_campus_enabled) {
             $instructions .= ' Use Hinunangan Campus (Campus 6) offices only.';
         }
@@ -59,8 +60,8 @@ class TargetDocumentAi
             'targets.*.unit_of_measure' => ['present', 'nullable', 'string', 'max:100'],
             'targets.*.weight' => ['present', 'nullable', 'numeric', 'gt:0', 'max:100'],
             'targets.*.weight_reason' => ['present', 'nullable', 'string', 'max:3000'],
-            'targets.*.suggested_offices.*.allocation_percentage' => ['required', 'numeric', 'gt:0', 'max:100'],
-            'targets.*.suggested_offices.*.allocated_target_value' => ['present', 'nullable', 'numeric', 'gt:0', 'max:9999999999.99'],
+            'targets.*.suggested_offices.*.allocation_percentage' => ['sometimes', 'nullable', 'numeric', 'gt:0', 'max:100'],
+            'targets.*.suggested_offices.*.allocated_target_value' => ['sometimes', 'nullable', 'numeric', 'gt:0', 'max:9999999999.99'],
             'targets.*.deadline' => ['present', 'nullable', 'date_format:Y-m-d'],
             'targets.*.cd_only' => ['required', 'boolean'],
             'targets.*.classification_reason' => ['required', 'string', 'max:3000'],
@@ -98,20 +99,29 @@ class TargetDocumentAi
                 $result['warnings'] = trim(($result['warnings'] ?? '').' Source deadline for "'.$target['title'].'" is outside the selected evaluation period. Choose a date within '.$cycle->label.'.');
             }
             $shares = collect($target['suggested_offices']);
+            $allocationIssue = null;
             if ($shares->isNotEmpty() && $shares->contains(fn ($office) => isset($office['allocation_percentage']))) {
                 if ($shares->contains(fn ($office) => ! isset($office['allocation_percentage'])) || abs($shares->sum('allocation_percentage') - 100) > 0.01) {
-                    throw new RuntimeException('AI allocation percentages must total 100%. Retry analysis.');
+                    $allocationIssue = 'Advisory office percentages do not total 100%.';
                 }
             }
             if ($shares->isNotEmpty() && $shares->contains(fn ($office) => isset($office['allocated_target_value'])) && $target['target_value'] !== null) {
                 if ($shares->contains(fn ($office) => ! isset($office['allocated_target_value'])) || abs($shares->sum('allocated_target_value') - $target['target_value']) > 0.005) {
-                    throw new RuntimeException('AI office quantities do not match the total target. Retry analysis.');
+                    $allocationIssue = 'Advisory office quantities do not match the source target quantity.';
                 }
                 foreach ($shares as $office) {
-                    if (isset($office['allocation_percentage']) && abs($office['allocated_target_value'] / $target['target_value'] * 100 - $office['allocation_percentage']) > 0.1) {
-                        throw new RuntimeException('AI office quantities and percentages conflict. Retry analysis.');
+                    if (isset($office['allocation_percentage'], $office['allocated_target_value']) && abs($office['allocated_target_value'] / $target['target_value'] * 100 - $office['allocation_percentage']) > 0.1) {
+                        $allocationIssue = 'Advisory office quantities and percentages conflict.';
                     }
                 }
+            }
+            if ($allocationIssue) {
+                foreach ($target['suggested_offices'] as &$office) {
+                    $office['allocation_percentage'] = null;
+                    $office['allocated_target_value'] = null;
+                }
+                unset($office);
+                $result['warnings'] = trim(($result['warnings'] ?? '').' '.$target['title'].': '.$allocationIssue.' These advisory numbers were cleared. Review the responsible offices and enter confirmed allocations manually.');
             }
         }
         unset($target);

@@ -1,4 +1,4 @@
-<div x-data="aiChat" data-endpoint="{{ route('assistant.chat') }}" class="spms-assistant fixed bottom-5 right-5 z-50" @keydown.escape.window="if (open) toggle()">
+<div x-data="aiChat" data-endpoint="{{ route('assistant.chat') }}" data-user-id="{{ auth()->id() }}" class="spms-assistant fixed bottom-5 right-5 z-50" @keydown.escape.window="if (open) toggle()">
     <section x-show="open" style="display: none" id="spms-ai-chat" aria-labelledby="spms-ai-title" class="mb-3 flex w-[calc(100vw-2.5rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl" role="region">
         <header class="flex items-center justify-between bg-spms-navy px-4 py-3 text-white">
             <div><h2 id="spms-ai-title" class="font-bold">SPMS Assistant</h2><p class="text-xs text-blue-100">Help with targets and reports</p></div>
@@ -24,7 +24,7 @@
                     <x-primary-button x-bind:disabled="busy || !message.trim()">Send</x-primary-button>
                 </div>
             </form>
-            <p class="mt-2 text-[11px] text-gray-500">Messages are sent to OpenAI. Review AI suggestions before using them. Chat clears when you navigate away.</p>
+            <p class="mt-2 text-[11px] text-gray-500">Messages are sent to OpenAI. Review AI suggestions before using them. Draft text stays when minimized.</p>
         </div>
     </section>
     <button type="button" x-ref="launcher" @click="toggle()" :aria-expanded="open" aria-controls="spms-ai-chat" aria-label="Open SPMS AI assistant" class="ml-auto flex h-14 w-14 items-center justify-center rounded-full bg-spms-navy text-white shadow-lg ring-4 ring-white hover:bg-blue-800 focus:outline-none focus:ring-blue-300">
