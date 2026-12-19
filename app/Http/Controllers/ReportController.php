@@ -7,12 +7,15 @@ use App\Models\Ipcr;
 use App\Models\Opcr;
 use App\Models\ReportGeneration;
 use App\Models\Upcr;
+use App\Services\ApprovedPcrRatings;
 use App\Services\CommitmentPlanning;
 use App\Services\PlanningOrganization;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Response;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -38,7 +41,10 @@ class ReportController extends Controller
 
     public function index(): View
     {
-        $myReportTypes = $this->myReportTypes();
+        $user = request()->user();
+        $isAdmin = $user->hasRole('Administrator');
+        // Keep personal preparation available to administrators who also hold an office or staff role.
+        $myReportTypes = $isAdmin && ! $user->office_id && $user->roles->count() === 1 ? [] : $this->myReportTypes();
         $myReports = collect($myReportTypes)->mapWithKeys(function ($label, $type) {
             $model = self::MODELS[$type];
             $query = $model::query()->where('prepared_by', request()->user()->id);
@@ -74,6 +80,7 @@ class ReportController extends Controller
                 ->through(fn ($record) => $this->archiveRow($selectedType, $record));
 
         return view('reports.index', [
+            'ratedReports' => $isAdmin ? $this->ratedReports($finishedQueries) : null,
             'reviewQueue' => request()->user()->hasRole('Planning Officer') ? collect(['upcr', 'dpcr'])->flatMap(fn ($type) => $this->finishedQuery($type)
                 ->whereNotNull('approved_at')
                 ->where(function ($reports) {
@@ -95,6 +102,42 @@ class ReportController extends Controller
             'historicalPcrs' => \App\Models\HistoricalPcr::visibleTo(request()->user())->with(['cycle', 'revision'])->latest()->get(),
             'generationHistory' => ReportGeneration::where('generated_by', request()->user()->id)->latest('id')->paginate(10, ['*'], 'history_page'),
         ]);
+    }
+
+    private function ratedReports(Collection $approved): LengthAwarePaginator
+    {
+        $ratings = app(ApprovedPcrRatings::class);
+        // Paginate across all four types before loading people, periods and rating details.
+        $union = null;
+        foreach ($approved as $type => $query) {
+            $part = $ratings->onlyRated(clone $query, $type)
+                ->select('id')->selectRaw('? AS pcr_type, COALESCE(approved_at, updated_at) AS sort_date', [$type])
+                ->toBase();
+            $union = $union ? $union->unionAll($part) : $part;
+        }
+        $page = DB::query()->fromSub($union, 'rated')
+            ->orderByDesc('sort_date')->orderBy('pcr_type')->orderByDesc('id')
+            ->paginate(10, ['*'], 'rated_page')->fragment('current-report-forms');
+
+        $rows = [];
+        foreach ($page->getCollection()->groupBy('pcr_type') as $type => $keys) {
+            $records = (clone $approved[$type])->whereKey($keys->pluck('id')->all())
+                ->with($ratings->relations($type))->get();
+            foreach ($records as $record) {
+                $rows[$type][$record->id] = [
+                    'type' => $type, 'id' => $record->id, 'title' => $record->title,
+                    'employee' => $type === 'ipcr' ? $record->employee?->name : null,
+                    'office' => $this->officeLabel($type, $record),
+                    'period' => $this->cycleLabel($type, $record),
+                    'rating' => $ratings->summary($record),
+                ];
+            }
+        }
+        $page->setCollection($page->getCollection()
+            ->map(fn ($key) => $rows[$key->pcr_type][$key->id] ?? null)
+            ->filter(fn ($row) => isset($row['rating']))->values());
+
+        return $page;
     }
 
     private function myReportTypes(): array
@@ -254,14 +297,22 @@ class ReportController extends Controller
             $forms = $forms->filter(fn (array $form) => $form['rows'] !== []);
             $formRecords = $formRecords->filter(fn ($record, $key) => $forms->has($key));
         }
+        $headers = $this->headers();
+        $rows = $formRecords->map(fn ($record): array => $this->row($type, $record))->values()->all();
+        if ($finishedId !== null && request()->user()->hasRole('Administrator')) {
+            $rating = app(ApprovedPcrRatings::class)->summary($records->first());
+            $headers[array_key_last($headers)] = $rating['label'] ?? 'Rating';
+            $rows[0][array_key_last($rows[0])] = $rating
+                ? $rating['value'].' · '.$rating['description'] : 'Not rated';
+        }
         $data = [
             'type' => $type,
             'canExport' => $finishedId !== null || $this->canExport(),
             'archiveId' => $finishedId,
             'title' => $this->titles[$type],
             'generatedAt' => now(),
-            'headers' => $this->headers(),
-            'rows' => $formRecords->map(fn ($record): array => $this->row($type, $record))->values()->all(),
+            'headers' => $headers,
+            'rows' => $rows,
             'forms' => $forms->values()->all(),
             'formHeaders' => $this->formHeaders($type),
             'ratedOnly' => $ratedOnly,

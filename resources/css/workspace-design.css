@@ -220,6 +220,8 @@
     .spms-access .spms-sign-in button[type=submit] { border-radius: 9px; font-weight: 650; }
 }
 @media screen and (min-width: 768px) and (max-width: 1100px) {
+    .spms-workspace main table[aria-labelledby="rated-pcr-heading"] :is(th,td) { padding-inline: 8px; }
+    .spms-workspace main table[aria-labelledby="rated-pcr-heading"] td { overflow-wrap: anywhere; }
     .spms-progress-layout { grid-template-columns: minmax(0,1fr); }
     .spms-progress-layout .ao-ring { max-width: 145px; }
     .spms-summary-list { grid-template-columns: repeat(3,minmax(0,1fr)); }

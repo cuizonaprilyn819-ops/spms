@@ -39,6 +39,10 @@
                     @endforeach
                 </div>
             </section>
+            @if($ratedReports !== null)
+                @include('reports.partials.approved-ratings')
+            @endif
+            @if($myReportTypes)
             <section class="mb-10" aria-labelledby="my-report-forms-heading">
                 <h3 id="my-report-forms-heading" class="text-lg font-bold text-spms-ink">My report forms</h3>
                 <p class="mt-1 text-sm text-slate-500">Open an existing form{{ Auth::user()->office_id ? ' or prepare a new one for your role' : ' to review its details' }}.</p>
@@ -71,6 +75,7 @@
                     @endforeach
                 </div>
             </section>
+            @endif
             </div>
             <section id="report-generation-history" class="mb-10" aria-labelledby="generation-history-heading">
                 <h3 id="generation-history-heading" class="text-lg font-bold text-spms-ink">Generation history / Audit log</h3>

@@ -156,7 +156,7 @@ class HrIpcrRating
         ];
     }
 
-    private function weighted(Collection $lines): ?array
+    public function weighted(Collection $lines): ?array
     {
         $total = $lines->sum('weight');
         if ($total < 100 - 0.001) {
