@@ -34,31 +34,15 @@
 @continue($draft->performance_target_id || $draft->office_target_id)
 <section id="assign-target-{{ $draft->id }}" class="mt-5 scroll-mt-24 rounded-xl border bg-white p-6" x-show="active === {{ $draft->id }}" @if($activeTarget !== $draft->id) x-cloak @endif>
     <h2 class="text-lg font-bold">Target {{ $loop->iteration }} of {{ $loop->count }}</h2>
-    @php($exclusive = $draft->proposal['cd_only'] ?? false)
-    @php($blocked = $previewOnly || ($exclusive && !$director))
     @php($allowOld = (string) old('inline_draft') === (string) $draft->id)
     <form method="POST" action="{{ route('target-drafts.assign-inline', $draft) }}" class="planning-form mt-4" data-action-plain
         x-data="{ sending: false }" @submit="if (sending) $event.preventDefault(); else sending = true" @pageshow.window="sending = false">
         @csrf
         <input type="hidden" name="inline_draft" value="{{ $draft->id }}">
         @include('target-documents.assignment-fields')
-        @if($exclusive)
-            <fieldset>
-                <legend class="font-semibold">Campus Director only · IPCR</legend>
-                @if($director)
-                    <input type="hidden" name="recipient_type" value="individual">
-                    <input type="hidden" name="director_id" value="{{ $director->id }}">
-                    <p>{{ $director->name }} · {{ $director->office->name }}</p>
-                    <p class="text-sm">The full target goes directly from the campus OPCR to this IPCR. Edit Total quantity above to change the allocation.</p>
-                @else
-                    <p role="alert">{{ $setupIssue ?? 'Verify the campus OPCR, Campus Director appointment and planning duties before assigning.' }}</p>
-                @endif
-            </fieldset>
-        @else
-            @include('target-documents.recipient-fields')
-        @endif
-        <label><input type="checkbox" name="confirmed" value="1" required @disabled($blocked)> I reviewed these details and recipient quantities.</label>
-        <button type="submit" @disabled($blocked) :disabled="sending || @js($blocked)" :aria-busy="sending"
+        @include('target-documents.recipient-fields')
+        <label><input type="checkbox" name="confirmed" value="1" required @disabled($previewOnly)> I reviewed these details and recipient quantities.</label>
+        <button type="submit" @disabled($previewOnly) :disabled="sending || @js($previewOnly)" :aria-busy="sending"
             x-text="sending ? 'Assigning…' : 'Assign and next target'">Assign and next target</button>
     </form>
 </section>

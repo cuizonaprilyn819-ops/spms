@@ -164,7 +164,8 @@ class TargetDocumentTest extends TestCase
             ->assertViewHas('offices', fn ($offices) => $offices->modelKeys() === [$office->id]);
         $cdOnly = $document->drafts()->latest('id')->first();
         $this->assertSame([], $cdOnly->proposal['suggested_offices']);
-        $this->post(route('target-drafts.assign', $cdOnly), [])->assertStatus(422);
+        $this->get(route('target-drafts.review', $cdOnly))->assertOk()->assertSee('name="assignment_type"', false);
+        $this->post(route('target-drafts.assign', $cdOnly), [])->assertSessionHasErrors('confirmed');
         $data = ['title' => 'Reviewed reports', 'success_indicator' => 'Four reports', 'target_value' => 4, 'unit_of_measure' => 'reports', 'weight' => 20, 'deadline' => '2026-12-31', 'priority' => 'medium', 'office_ids' => [$office->id], 'allocations' => [$office->id => 4], 'confirmed' => 1];
         foreach ([$inactiveOffice, $otherCampusOffice] as $excludedOffice) {
             $this->post(route('target-drafts.assign', $draft), [...$data, 'office_ids' => [$excludedOffice->id], 'allocations' => [$excludedOffice->id => 4]])

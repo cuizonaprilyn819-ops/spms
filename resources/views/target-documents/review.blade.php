@@ -22,8 +22,6 @@
             <p class="spms-alert rounded-xl bg-green-50 p-6" data-tone="success">This target is already assigned. <a class="font-bold underline" href="{{ route('office-targets.show', $draft->office_target_id) }}">View assignment</a></p>
         @elseif(!$draft->document->evaluationCycle->isOpen())
             <p>This evaluation period is closed.</p>
-        @elseif($proposal['cd_only'])
-            <p class="spms-alert rounded-xl bg-amber-50 p-6" data-tone="warning">CD-only: this target is retained for the campus director and excluded from office assignment.</p>
         @else
             <form method="POST" action="{{ route('target-drafts.assign', $draft) }}" novalidate class="space-y-5 rounded-xl border border-gray-200 bg-white p-6" x-data="{
                 assignmentType: '{{ old('assignment_type', 'office') }}', busy: false, search: '', feedback: '', targetValue: {{ (float) old('target_value', $proposal['target_value'] ?? 0) }},

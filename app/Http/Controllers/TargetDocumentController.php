@@ -139,7 +139,7 @@ class TargetDocumentController extends Controller
             $options['assignmentPeople'] = User::with(['office:id,name,hierarchy_verified_at,planning_level,head_id,is_active', 'roles'])
                 ->orderBy('name')->orderBy('id')->get(['id', 'name', 'office_id', 'planning_duties']);
             foreach ($options['assignmentPeople'] as $person) {
-                if (isset($eligible[$person->id])) {
+                if (isset($eligible[$person->id]) || $options['director']?->id === $person->id) {
                     continue;
                 }
                 $options['recipientIssues'][$person->id] = match (true) {
@@ -258,13 +258,6 @@ class TargetDocumentController extends Controller
     {
         $this->authorizeDocument($request, $draft->document);
         abort_unless($draft->document->evaluationCycle->planning_enabled, 422);
-        if ($draft->proposal['cd_only'] ?? false) {
-            if ($request->input('recipient_type') !== 'individual' || !$request->filled('director_id')) {
-                throw ValidationException::withMessages(['assignment' => 'Confirm the Campus Director as the sole recipient.']);
-            }
-            $request->validate(['director_id' => ['required', 'integer', 'min:1'], 'office_shares' => ['prohibited'], 'person_shares' => ['prohibited']]);
-            $request->merge(['person_shares' => [(int)$request->director_id => $request->input('quantity')]]);
-        }
         $byOffice = $request->input('recipient_type') === 'office';
         $field = $byOffice ? 'office_shares' : 'person_shares';
         $data = $request->validate(CommitmentPlanningController::targetRules() + [
@@ -555,7 +548,6 @@ class TargetDocumentController extends Controller
     {
         $this->authorizeDocument($request, $draft->document);
         CommitmentPlanning::legacyOnly($draft->document->evaluationCycle);
-        abort_if($draft->proposal['cd_only'], 422, 'CD-only targets cannot be assigned to offices.');
         if ($draft->office_target_id) {
             return redirect()->route('office-targets.show', $draft->office_target_id);
         }

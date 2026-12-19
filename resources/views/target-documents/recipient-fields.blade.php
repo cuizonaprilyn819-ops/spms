@@ -1,5 +1,9 @@
 @php
     $p = $draft->proposal;
+    if (($p['cd_only'] ?? false) && $director) {
+        $p['suggested_people'] = [['user_id' => $director->id, 'quantity' => $p['target_value'] ?? null,
+            'reason' => 'AI suggestion only. You can change the recipient and allocation.']];
+    }
     if (empty($p['suggested_offices']) && isset($officeMatches[$draft->id])) {
         $p['suggested_offices'] = [$officeMatches[$draft->id]];
     }
@@ -7,7 +11,9 @@
     $rate = in_array(strtolower(trim($p['unit_of_measure'] ?? '')), ['%', 'percent', 'percentage'], true);
     $choices = [
         'individual' => $assignmentPeople->mapWithKeys(fn ($user) => [$user->id => $user->name.' · '.$user->roles->pluck('name')->join(', ').' · '.($user->office?->name ?? 'No office')]),
-        'office' => $assignmentOffices->pluck('name', 'id'),
+        'office' => $assignmentOffices->mapWithKeys(fn ($office) => [$office->id => $office->name.match ($office->planning_level) {
+            'division' => ' · Division (DPCR)', 'unit' => ' · Unit office (UPCR)', default => '',
+        }]),
     ];
     $rows = [];
     foreach (['individual' => 'person_shares', 'office' => 'office_shares'] as $kind => $key) {
@@ -72,7 +78,7 @@
     <label>Assign to
         <select name="recipient_type" x-model="mode">
             <option value="individual">Individual · IPCR</option>
-            @unless(auth()->user()->is_demo)<option value="office">Office · DPCR or UPCR</option>@endunless
+            @unless(auth()->user()->is_demo)<option value="office">Division (DPCR) or unit office (UPCR)</option>@endunless
         </select>
     </label>
     <p class="text-sm">Review suggested recipients. Count allocations must add up to the total. Each recipient gets the full percentage standard for rates.</p>

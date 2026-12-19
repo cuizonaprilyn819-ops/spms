@@ -317,15 +317,16 @@ class CampusPlanningFlowTest extends TestCase
             'original_name' => 'targets.pdf', 'path' => 'targets.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
         $draft = $doc->drafts()->create(['proposal' => ['title' => 'Meetings', 'target_value' => 6, 'cd_only' => true]]);
         $this->actingAs($planner)->get(route('target-documents.show', $doc))->assertOk()
-            ->assertSee('Campus Director only')->assertSee($this->campus->head->name)->assertSee('Assign and next target');
+            ->assertDontSee('Campus Director only')->assertSee($this->campus->head->name)->assertSee('Assign and next target')
+            ->assertSee('AI suggestion only')->assertSee('Division (DPCR)')->assertSee('Unit office (UPCR)');
         $url = route('target-drafts.assign-inline', $draft);
         $data = [...$this->data(), 'recipient_type' => 'individual', 'quantity' => 6, 'confirmed' => 1];
-        $this->post($url, [...$data, 'director_id' => $this->employee->id])->assertSessionHasErrors('assignment');
+        $this->post($url, [...$data, 'person_shares' => [$this->otherCampus->head_id => 6]])->assertSessionHasErrors('assignment');
         $this->assertDatabaseCount('performance_targets', 0);
-        $this->post($url, [...$data, 'director_id' => $this->campus->head_id])->assertSessionHasNoErrors()->assertRedirect();
+        $this->post($url, [...$data, 'person_shares' => [$this->campus->head_id => 6]])->assertSessionHasNoErrors()->assertRedirect();
         $rate = $doc->drafts()->create(['proposal' => ['title' => 'Reviews', 'cd_only' => true]]);
         $this->post(route('target-drafts.assign-inline', $rate), [...$data, 'target' => 'Reviews', 'measurement' => 'rate',
-            'quantity' => 100, 'unit' => '%', 'director_id' => $this->campus->head_id])->assertSessionHasNoErrors();
+            'quantity' => 100, 'unit' => '%', 'person_shares' => [$this->campus->head_id => 100]])->assertSessionHasNoErrors();
         $personal = CommitmentPlan::where('level', 'ipcr')->sole();
         $this->assertSame($this->campus->head_id, $personal->employee_id);
         $this->assertSame($planner->id, $personal->reviewer_id);
@@ -333,10 +334,25 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertEquals([6, 100], $personal->targets()->orderBy('id')->pluck('quantity')->all());
         $this->assertDatabaseCount('commitment_plans', 2);
         $this->employee->update(['office_id' => $this->department->id]);
-        $ordinary = $doc->drafts()->create(['proposal' => ['title' => 'ICT assistance']]);
+        $ordinary = $doc->drafts()->create(['proposal' => ['title' => 'ICT assistance', 'cd_only' => true]]);
         $this->post(route('target-drafts.assign-inline', $ordinary), [...$data, 'target' => 'ICT assistance',
             'person_shares' => [$this->employee->id => 6]])->assertSessionHasNoErrors();
         $this->assertSame('dpcr', CommitmentPlan::where('employee_id', $this->employee->id)->sole()->parent->level);
+        $this->assertFalse($ordinary->fresh()->proposal['cd_only']);
+        $this->assertTrue($ordinary->fresh()->proposal['original_extraction']['cd_only']);
+        $mixed = $doc->drafts()->create(['proposal' => ['title' => 'Joint activity', 'cd_only' => true]]);
+        $this->post(route('target-drafts.assign-inline', $mixed), [...$data, 'target' => 'Joint activity',
+            'person_shares' => [$this->employee->id => 4, $this->campus->head_id => 2]])->assertSessionHasNoErrors();
+        $this->assertEquals(2, $personal->targets()->where('target', 'Joint activity')->sole()->quantity);
+        foreach ([$this->department, $this->unit] as $office) {
+            $title = 'Office activity '.$office->id;
+            $draft = $doc->drafts()->create(['proposal' => ['title' => $title, 'cd_only' => true]]);
+            $this->post(route('target-drafts.assign-inline', $draft), [...$data, 'target' => $title,
+                'recipient_type' => 'office', 'office_shares' => [$office->id => 6]])->assertSessionHasNoErrors();
+            $this->assertFalse($draft->fresh()->proposal['cd_only']);
+            $this->assertFalse($personal->targets()->where('target', $title)->exists());
+            $this->assertTrue(CommitmentPlan::where('office_id', $office->id)->whereNull('employee_id')->sole()->targets()->where('target', $title)->exists());
+        }
     }
 
     public function test_document_office_assignment_requires_a_root_and_stops_at_the_selected_unit(): void

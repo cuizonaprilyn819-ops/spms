@@ -231,6 +231,10 @@ class CommitmentPlanning
 
     public function eligible(PerformanceTarget $source, CommitmentPlan $destination): bool
     {
+        if (isset($source->scope_metadata['direct_employee_id']) && $destination->level === 'ipcr'
+            && $source->plan->level === 'opcr' && $destination->employee_id !== $source->scope_metadata['direct_employee_id']) {
+            return false;
+        }
         if (isset($source->scope_metadata['director_id']) && ($destination->level !== 'ipcr'
             || $destination->employee_id !== $source->scope_metadata['director_id'] || $destination->office_id !== $source->plan->office_id)) {
             return false;
