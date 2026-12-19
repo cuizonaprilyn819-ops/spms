@@ -6,7 +6,7 @@
     $source = trim($p['source_responsibility'] ?? '');
     $rate = in_array(strtolower(trim($p['unit_of_measure'] ?? '')), ['%', 'percent', 'percentage'], true);
     $choices = [
-        'individual' => $assignmentPeople->mapWithKeys(fn ($user) => [$user->id => $user->name.' · '.$user->roles->pluck('name')->join(', ').' · '.$user->office->name]),
+        'individual' => $assignmentPeople->mapWithKeys(fn ($user) => [$user->id => $user->name.' · '.$user->roles->pluck('name')->join(', ').' · '.($user->office?->name ?? 'No office')]),
         'office' => $assignmentOffices->pluck('name', 'id'),
     ];
     $rows = [];
@@ -44,7 +44,7 @@
     }
     unset($list);
 @endphp
-<fieldset x-data="{ mode: @js($mode), rows: @js($rows) }">
+<fieldset x-data="{ mode: @js($mode), rows: @js($rows), issues: @js($recipientIssues) }">
     <legend class="font-semibold">Recipients and allocation</legend>
     <p>Responsible in document: <strong>{{ $source ?: 'Not specified' }}</strong></p>
     @foreach($p['suggested_offices'] ?? [] as $suggestion)
@@ -77,7 +77,7 @@
         <div x-show="mode === '{{ $kind }}'" x-cloak>
             @if($choices[$kind]->isEmpty())
                 <p>No {{ $kind }} available. Check planning access, office setup and personnel duties.</p>
-            @else
+            @endif
                 <template x-for="(row, i) in rows.{{ $kind }}" :key="i">
                     <div class="mt-3">
                         <label>{{ ucfirst($kind) }}
@@ -88,7 +88,10 @@
                                 @endforeach
                             </select>
                         </label>
-                        @if($kind === 'individual')<small x-text="row.reason"></small>@endif
+                        @if($kind === 'individual')
+                            <small x-text="row.reason"></small>
+                            <p role="status" class="mt-1 text-sm text-amber-800" x-show="issues[row.id]" x-text="issues[row.id]"></p>
+                        @endif
                         <label>Allocation ({{ $p['unit_of_measure'] ?? 'quantity' }})
                             <input type="number" min="0.01" step="0.01" required x-model="row.qty" :name="'{{ $key }}[' + row.id + ']'" :disabled="mode !== '{{ $kind }}' || !row.id">
                         </label>
@@ -96,8 +99,7 @@
                     </div>
                 </template>
                 <div class="mt-3">
-                    <button type="button" class="disabled:cursor-not-allowed disabled:opacity-50"
-                        :disabled="rows.{{ $kind }}.length >= {{ min(100, $choices[$kind]->count()) }} || rows.{{ $kind }}.some(row => !row.id)"
+                    <button type="button"
                         @click="rows.{{ $kind }}.push({id:'',qty: $el.form.elements.measurement.value === 'rate' ? $el.form.elements.quantity.value : '',reason:''})">+ Add recipient (optional)</button>
                     @if($choices[$kind]->count() === 1)
                         <p class="mt-2 text-sm">Only one {{ $kind }} is available. You can assign the full target to this {{ $kind }}.</p>
@@ -105,7 +107,6 @@
                         <p class="mt-2 text-sm">One recipient is enough. Extra rows without a selected recipient are ignored.</p>
                     @endif
                 </div>
-            @endif
         </div>
     @endforeach
 </fieldset>

@@ -318,8 +318,13 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertDatabaseCount('commitment_plans', 0);
         $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('Source unit match')->assertDontSee('Preview only');
         $this->unit->update(['hierarchy_verified_at' => null]);
+        $unassigned = User::factory()->create(['office_id' => null, 'name' => 'Registered without an office']);
         $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('Add recipient (optional)')
-            ->assertSee('Only one office is available')->assertSee('rows.office.length >= 1', false);
+            ->assertSee('Only one office is available')->assertDontSee('rows.office.length >=', false)
+            ->assertSee('Registered without an office')->assertSee('No office')->assertSee($this->employee->name)
+            ->assertSee('An active office is required.')->assertDontSee('rows.individual.length >=', false);
+        $this->post(route('target-drafts.assign-inline', $draft), [...$this->data(), 'confirmed' => 1,
+            'recipient_type' => 'individual', 'person_shares' => [$unassigned->id => 2]])->assertSessionHasErrors('assignment');
         $this->unit->update(['hierarchy_verified_at' => now()]);
         $payload = [...$this->data(), 'recipient_type' => 'office', 'confirmed' => 1];
         $url = route('target-drafts.assign-inline', $draft);

@@ -131,10 +131,29 @@ class TargetDocumentController extends Controller
         $document->setRelation('drafts', $document->drafts()->orderBy('id')->get());
         app(\App\Services\TargetWeightDistribution::class)->suggestFromGoals($document->drafts);
 
+        $options = $this->assignmentOptions($request, $document);
+        $options['recipientIssues'] = [];
+        if (!$request->user()->is_demo && $document->status === 'review' && $document->evaluationCycle->planning_enabled) {
+            // The picker lists registered users. Keep assignment authorization and AI inputs scoped separately.
+            $eligible = $options['previewOnly'] ? [] : $options['assignmentPeople']->pluck('id')->flip()->all();
+            $options['assignmentPeople'] = User::with(['office:id,name,hierarchy_verified_at,planning_level,head_id,is_active', 'roles'])
+                ->orderBy('name')->orderBy('id')->get(['id', 'name', 'office_id', 'planning_duties']);
+            foreach ($options['assignmentPeople'] as $person) {
+                if (isset($eligible[$person->id])) {
+                    continue;
+                }
+                $options['recipientIssues'][$person->id] = match (true) {
+                    !$person->office?->is_active => 'An active office is required.',
+                    !$person->office->hierarchy_verified_at => 'Verify the office hierarchy for IPCR assignment.',
+                    !trim($person->planning_duties ?? '') => 'Record verified planning duties for this person.',
+                    default => 'Check the IPCR reporting level and access under this OPCR.',
+                };
+            }
+        }
         return view('target-documents.show', ['document' => $document,
             'officeMatches' => $request->session()->get("office_matches.{$request->user()->id}.{$document->id}", []),
             'pendingAssignmentApproval' => app(\App\Services\AssignmentApproval::class)->plansForDocument($document)->where('state', 'draft')->exists(),
-            ...$this->assignmentOptions($request, $document)]);
+            ...$options]);
     }
 
     public function suggestOffices(Request $request, TargetDocument $document, TargetDocumentAi $ai)
