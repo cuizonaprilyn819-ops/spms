@@ -56,6 +56,8 @@ class EvidenceFiles
         if (! $size || $size[0] * $size[1] > 16000000) return;
         $image = @imagecreatefromstring($bytes);
         if (! $image) return;
+        $originalSize = strlen($bytes);
+        unset($bytes);
         $preview = null;
         try {
             if ($size[2] === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
@@ -66,6 +68,7 @@ class EvidenceFiles
                     $rotated = imagerotate($image, $angle, 0);
                     imagedestroy($image);
                     $image = $rotated;
+                    unset($rotated);
                 }
             }
             $scale = min(1, 1600 / max(imagesx($image), imagesy($image)));
@@ -73,10 +76,12 @@ class EvidenceFiles
             imagealphablending($preview, false);
             imagesavealpha($preview, true);
             imagecopyresampled($preview, $image, 0, 0, 0, 0, imagesx($preview), imagesy($preview), imagesx($image), imagesy($image));
+            // Release the full-resolution GD image before the WebP encoder allocates its buffer.
+            unset($image);
             ob_start();
             try { $encoded = imagewebp($preview, null, 82); $webp = ob_get_contents(); }
             finally { ob_end_clean(); }
-            if ($encoded && strlen($webp) < strlen($bytes) && str_starts_with($webp, 'RIFF') && substr($webp, 8, 4) === 'WEBP') {
+            if ($encoded && strlen($webp) < $originalSize && str_starts_with($webp, 'RIFF') && substr($webp, 8, 4) === 'WEBP') {
                 $destination = $this->cacheKey($file).'.webp';
                 $temporary = $destination.'.'.bin2hex(random_bytes(8)).'.tmp';
                 try {
@@ -87,8 +92,7 @@ class EvidenceFiles
                 }
             }
         } finally {
-            if ($preview) imagedestroy($preview);
-            imagedestroy($image);
+            unset($preview, $image);
         }
     }
 }
