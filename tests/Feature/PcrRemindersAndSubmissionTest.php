@@ -124,6 +124,8 @@ class PcrRemindersAndSubmissionTest extends TestCase
         $this->assertDatabaseCount('ipcrs', 0);
         $ipcr = Ipcr::create(['office_target_id' => $target->id, 'employee_id' => $staff->id, 'prepared_by' => $staff->id, 'title' => 'Existing draft', 'status' => 'draft']);
         $this->addSupportedReportMov($ipcr);
+        $this->actingAs($staff)->patch(route('report-workflow.submit', ['ipcr', $ipcr]))->assertSessionHasErrors('mov');
+        $target->assignedEmployees()->updateExistingPivot($staff->id, ['completed_at' => now(), 'completed_value' => 1]);
         $this->actingAs($staff)->patch(route('report-workflow.submit', ['ipcr', $ipcr]))->assertSessionHasNoErrors()->assertRedirect();
         $this->assertTrue($ipcr->submissionRecord()->sole()->isLate());
     }
@@ -191,6 +193,9 @@ class PcrRemindersAndSubmissionTest extends TestCase
     public function test_all_four_pcr_types_record_first_submission_evidence(): void
     {
         extract($this->setupPeriod());
+        // This checks independent manual PCRs. An assigned office target would
+        // require an approved child IPCR before the organizational submission.
+        $target->offices()->detach();
         Notification::fake();
         $opcr = $dpcr->opcr;
         $opcr->update(['status' => 'draft']);
@@ -199,7 +204,7 @@ class PcrRemindersAndSubmissionTest extends TestCase
         $ipcr = Ipcr::create(['upcr_id' => $upcr->id, 'employee_id' => $staff->id, 'prepared_by' => $staff->id, 'title' => 'IPCR', 'status' => 'draft']);
         foreach (['opcr' => $opcr, 'dpcr' => $dpcr, 'upcr' => $upcr, 'ipcr' => $ipcr] as $type => $report) {
             $this->addSupportedReportMov($report);
-            $this->actingAs($type === 'ipcr' ? $staff : $head)->patch(route('report-workflow.submit', [$type, $report]))->assertRedirect();
+            $this->actingAs($type === 'ipcr' ? $staff : $head)->patch(route('report-workflow.submit', [$type, $report]))->assertSessionHasNoErrors()->assertRedirect();
             $record = $report->submissionRecord()->sole();
             $this->assertEquals($cycle->id, $record->evaluation_cycle_id);
             $this->assertSame('2026-11-05 23:59:59', $record->due_at->toDateTimeString());

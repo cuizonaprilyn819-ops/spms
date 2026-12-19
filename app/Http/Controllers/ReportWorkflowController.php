@@ -145,7 +145,7 @@ class ReportWorkflowController extends Controller
     public function approve(Request $request, string $type, int $report): RedirectResponse
     {
         $form = $this->report($type, $report);
-        abort_if($request->user()->hasRole('Planning Officer'), 403, 'Planning Officers review reports after office-head approval.');
+        abort_if($request->user()->hasRole('Planning Officer') && !$form->commitmentPlan?->isAssignedReviewer($request->user()), 403, 'Only the designated reviewer may approve this report.');
         $movReview = app(\App\Services\TargetMovReview::class);
         $headApprovalOnly = $form instanceof Ipcr && $movReview->canApproveHeadReport($request->user(), $form);
         if ($form instanceof Ipcr && $movReview->required($form->officeTarget)) {
@@ -154,7 +154,7 @@ class ReportWorkflowController extends Controller
             $this->authorizeReviewer($request, $form);
         }
         if ($plan = $form->commitmentPlan) {
-            if ($plan->isPlannerAssigned() && $form instanceof Ipcr) {
+            if ($plan->isPlannerAssigned()) {
                 app(\App\Services\ReportEvidence::class)->ensureReady($form);
             }
             foreach ($plan->targets as $target) {
@@ -178,7 +178,7 @@ class ReportWorkflowController extends Controller
             ])->all();
         }
         $pcrCycle = app(PcrCompliance::class)->cycle($form);
-        if (! $headApprovalOnly && $form instanceof Ipcr && ($form->office_target_id || $pcrCycle?->pcr_submission_due_at)) {
+        if (!$form->commitmentPlan && ! $headApprovalOnly && $form instanceof Ipcr && ($form->office_target_id || $pcrCycle?->pcr_submission_due_at)) {
             abort_if($request->user()->hasRole('Campus Director'), 403, 'Rate office heads through Evaluations after approval.');
             abort_if((int) $form->employee_id === (int) $request->user()->id, 403, 'You cannot rate your own IPCR.');
             $ratings = $request->validate([
@@ -331,6 +331,12 @@ class ReportWorkflowController extends Controller
     private function authorizeReviewer(Request $request, Model $form): void
     {
         $user = $request->user();
+        if ($form->commitmentPlan?->isPlannerAssigned()) {
+            $plan = $form->commitmentPlan;
+            abort_unless($plan->isAssignedReviewer($user) && $form->prepared_by !== $user->id && $form->employee_id !== $user->id, 403);
+            abort_unless($plan->state === 'approved' && !$plan->targets()->where('needs_reconciliation', true)->exists(), 422);
+            return;
+        }
         abort_if($user->hasRole('Planning Officer'), 403, 'Planning Officers review reports after office-head approval.');
         if ($user->hasRole('Campus Director')) {
             $office = $form->commitmentPlan?->office ?? Office::find($this->officeId($form));
@@ -361,6 +367,9 @@ class ReportWorkflowController extends Controller
 
     private function reviewers(Model $form)
     {
+        if ($form->commitmentPlan?->isPlannerAssigned()) {
+            return User::whereKey($form->commitmentPlan->reviewer_id)->whereKeyNot($form->prepared_by)->get();
+        }
         $office = Office::find($this->officeId($form));
         $officeId = $this->reviewOfficeId($form, $office);
         $reportingOfficeIds = $office ? app(PlanningOrganization::class)->ancestors($office) : [];
@@ -379,7 +388,6 @@ class ReportWorkflowController extends Controller
             $query->orWhereHas('roles', fn ($r) => $r->where('name', 'HR Head'));
             if ($assignedReviewerId) $query->orWhere('users.id', $assignedReviewerId);
         })->get()->filter(fn ($person) => ! $person->hasRole('Planning Officer')
-            && (! $person->hasRole('Campus Director') || app(\App\Services\TargetHierarchy::class)->isParentOfficeHead($person, $form->commitmentPlan?->office ?? $office))
             && (! $form->commitmentPlan || app(PlanningOrganization::class)->canView($person, $form->commitmentPlan)));
     }
 

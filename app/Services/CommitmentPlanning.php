@@ -91,6 +91,9 @@ class CommitmentPlanning
             }
             abort_unless($this->organization->isOwner($actor, $office) || ($level === 'ipcr' && $employee?->is($actor)), 403);
             $reviewerId = $office->planning_reviewer_id;
+            if ($directIpcr && $office->head_id !== $employee?->id && $office->planningReviewer?->hasRole('Campus Director')) {
+                $reviewerId = $office->head_id;
+            }
             if (($reviewerId === $actor->id && !$reviewOnAssignment && !$directorIpcr) || ($employee && $reviewerId === $employee->id)) {
                 $this->fail('Assign a reviewer who is separate from the preparer and ratee.');
             }

@@ -239,7 +239,7 @@ class ReportController extends Controller
         }
         $records = $query->get();
         $records = $records->filter(fn ($record) => ! $record->commitmentPlan || app(PlanningOrganization::class)->canView(request()->user(), $record->commitmentPlan));
-        abort_if($finishedId !== null && $records->isEmpty(), 404);
+        abort_if(($finishedId !== null || request()->filled('plan')) && $records->isEmpty(), 404);
         $combineAssignedTargets = $type === 'ipcr' && $finishedId === null;
         $ratedOnly = $combineAssignedTargets && request()->query('mode') === 'final';
         $formRecords = $combineAssignedTargets ? $records->unique(function (Ipcr $report) {
@@ -271,7 +271,7 @@ class ReportController extends Controller
             'generated_by' => request()->user()->id,
             'report_type' => $type,
             'format' => ! $export ? 'preview' : (request()->routeIs('reports.word', 'reports.finished.word') ? 'word' : (request()->routeIs('reports.*.pdf', 'reports.pdf') ? 'pdf' : 'excel')),
-            'record_ids' => $records->pluck('id')->values()->all(),
+            'record_ids' => ($ratedOnly ? $formRecords : $records)->pluck('id')->values()->all(),
             'snapshot' => $data,
             'ip_address' => request()->ip(),
         ]);
@@ -482,7 +482,7 @@ class ReportController extends Controller
 
         $schoolFormat = $schoolPdf && $type === 'ipcr' ? app(\App\Services\IpcrPdfFormat::class)->data($record, $matrix, $ratedOnly) : [];
         if ($combined && $schoolFormat) {
-            $schoolFormat = array_replace($schoolFormat, ['approval_date' => '', 'average' => '', 'comments' => '']);
+            $schoolFormat = array_replace($schoolFormat, ['approval_date' => '', 'average' => '', 'adjectival' => '', 'comments' => '']);
         }
         if ($schoolPdf && in_array($type, ['upcr', 'dpcr'], true)) {
             $schoolFormat = app(\App\Services\OrganizationalSchoolFormat::class)->data($record, $targetLines, $matrix);
@@ -542,11 +542,13 @@ class ReportController extends Controller
         $average = $latestEvaluation ? number_format((float) $latestEvaluation->rating, 2) : '';
         $computed = $latestEvaluation ? number_format((float) $latestEvaluation->computed_rating, 2) : '';
         $remarks = trim(($latestEvaluation?->remarks ?? '').' '.($latestEvaluation?->adjectival_rating ? '['.$latestEvaluation->adjectival_rating.']' : ''));
-        $evidenceStatements = $target->movs->map(fn ($mov) => $mov->analysis?->isReady() ? $mov->analysis->statement : null)->filter()->unique()->implode("\n\n");
-        $accomplishment = $latestAccomplishment ? 'Reported completion: '.$latestAccomplishment->completion_percentage.'%' : 'No accomplishment recorded (0%)';
+        $evidenceStatements = $target->movs
+            ->when($type === 'ipcr', fn ($files) => $files->where('uploaded_by', $record->employee_id))
+            ->map(fn ($mov) => $mov->analysis?->isReady() ? $mov->analysis->statement : null)->filter()->unique()->implode("\n\n");
+        $accomplishment = $latestAccomplishment ? 'Reported completion: '.$latestAccomplishment->completion_percentage.'%' : '';
         $details = $evidenceStatements ?: ($latestAccomplishment?->details ?? '');
         if (filled($details)) {
-            $accomplishment .= "\n".$details;
+            $accomplishment = trim($accomplishment."\n".$details);
         }
         if ($summary !== null) {
             $outputs = $target->contributes_only ? $summary['outputs']->where('performance_target_id', $target->id) : $summary['outputs'];
@@ -558,6 +560,7 @@ class ReportController extends Controller
                 $accomplishment .= '; AI-supported: '.($verified ?? 'Not established');
             }
             if ($planningStatements !== '') $accomplishment .= "\n\n".$planningStatements;
+            if ($outputs->isEmpty() && ! $latestAccomplishment && ! $latestEvaluation) $accomplishment = '';
             $remarks = trim($remarks.' Root OPCR target #'.$target->root_target_id.'; source #'.$target->parent_target_id.'; revision '.$target->plan_revision.($target->needs_reconciliation ? '; reconciliation required' : ''));
         }
 

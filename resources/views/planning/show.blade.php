@@ -5,7 +5,8 @@
 @if($needsAssignmentPublication ?? false)<p class="spms-alert" data-tone="info">The Planning Officer needs to activate approval for these older assignments once, using Approve existing assigned commitments on the uploaded document. You do not need to submit another commitment review. After activation, accept your targets and upload your accomplishment with MOV.</p>@endif
 @php
     $canReviewOffice = !auth()->user()->hasRole('Campus Director') || app(\App\Services\TargetHierarchy::class)->isParentOfficeHead(auth()->user(), $plan->office);
-    $canRateTargets = auth()->id() === $plan->reviewer_id && $plan->state === 'approved'
+    $canRateTargets = ($plan->isPlannerAssigned() ? $plan->isAssignedReviewer(auth()->user()) : auth()->id() === $plan->reviewer_id)
+        && $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isApproved()
         && $canReviewOffice && (!auth()->user()->hasRole('Campus Director') || \App\Models\User::officeHeads()->whereKey($plan->employee_id ?: $plan->office->head_id)->exists());
     $canApproveCommitment = auth()->id() === $plan->reviewer_id && $plan->state === 'submitted' && $canReviewOffice;
 @endphp
@@ -23,7 +24,11 @@
 @csrf<button>Submit commitments for review</button></form>
 @endif
 @if($plan->isPlannerAssigned())<p class="spms-alert mt-3" data-tone="info">Approved at assignment by the Planning Officer. Accept your targets, report actual accomplishments and upload MOV. No additional commitment review is needed.</p>@endif
-@if(!($needsAssignmentPublication ?? false) && $plan->employee_id===auth()->id() && (in_array($plan->state,['draft','submitted']) || ($plan->isPlannerAssigned() && $plan->state==='approved' && !$plan->agreed_at)))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'agree']) }}">
+@php($responsible = $plan->belongsToActiveRecipient(auth()->user()))
+@if($plan->isPlannerAssigned() && !$responsible && $plan->responsibleUserId() === auth()->id())
+    <p class="spms-alert mt-3" data-tone="info">Switch to {{ $plan->office->name }} in your account menu to work on this assignment.</p>
+@endif
+@if(!($needsAssignmentPublication ?? false) && $plan->cycle->isOpen() && ($plan->isPlannerAssigned() ? ($responsible && $plan->state==='approved' && !$plan->agreed_at && !$plan->report->isApproved()) : ($plan->employee_id===auth()->id() && in_array($plan->state,['draft','submitted']))))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'agree']) }}">
 @csrf<label><input type="checkbox" name="confirmed" value="1" required> I reviewed and agree with my assigned targets.</label><button>{{ $plan->isPlannerAssigned() ? 'Accept assigned targets' : 'Record my agreement' }}</button></form>
 @endif
 @if($plan->state==='endorsed')
@@ -32,7 +37,17 @@
 <form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'return']) }}">@csrf<label>Correction needed<textarea name="reason" required></textarea></label><button class="is-secondary">Return the reviewed draft</button></form>
 @endif
 @endif
-@if($plan->agreed_at)<p class="mt-3">Employee agreement recorded {{ $plan->agreed_at->format('M d, Y H:i') }}.</p>
+@if($plan->agreed_at)<p class="mt-3">Targets accepted {{ $plan->agreed_at->format('M d, Y H:i') }}.</p>
+@endif
+@if($plan->isPlannerAssigned() && $plan->state==='approved' && $responsible && ($plan->agreed_at || $plan->report->isApproved()))
+    <div class="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4">
+        @if($plan->report->isApproved())
+            <a class="spms-button spms-button-primary" href="{{ route('reports.finished', [$plan->level,$plan->report_id]) }}">Open approved {{ strtoupper($plan->level) }}</a>
+        @else
+            <a class="spms-button spms-button-primary" href="{{ route('reports.show', ['type'=>$plan->level,'plan'=>$plan->id]) }}">Generate {{ strtoupper($plan->level) }} draft</a>
+            <p class="mt-2 text-sm">Export PDF, Word or Excel now. Generate again after accomplishments, MOV validation and ratings to include the latest results.</p>
+        @endif
+    </div>
 @endif
 @if($canApproveCommitment)<form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.transition',[$plan,'approve']) }}">
 @csrf
@@ -110,7 +125,11 @@
 @include('planning.recipient')<label>Common driver name and unit<input name="name" placeholder="Expected applications (cases)" required></label><div class="grid gap-3 sm:grid-cols-2"><label>Recorded driver value<input name="value" type="number" min="0.01" step="0.01" required></label><label>Maximum output capacity (optional)<input name="capacity" type="number" min="0" step="0.01"></label></div><label>Data source and period<textarea name="source" required></textarea></label><label>Valid until<input name="valid_until" type="date" min="{{ today()->toDateString() }}" required></label><button>Confirm allocation input</button></form></details>
 @endif
 @endif
-@if($plan->state==='approved' && (!$plan->isPlannerAssigned() || !$plan->employee_id || $plan->agreed_at) && ($plan->employee_id===auth()->id() || (!$plan->employee_id && $plan->office->head_id===auth()->id())))<details class="mt-4"><summary>{{ $plan->isPlannerAssigned() ? 'Record accomplishment and upload MOV' : 'Record supporting output' }}</summary><p class="text-sm text-gray-600">Enter the actual quantity you accomplished, even if it exceeds the allocation. AI checks whether the MOV supports both the target and your full claim. Use distinct references and keep the same incremental or cumulative reporting method.</p><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output',$t) }}">
+@if($plan->isPlannerAssigned() && $responsible && in_array($t->id, $delegatedIds, true))
+<p class="mt-4 text-sm text-slate-600">This target is assigned to a lower level. Its reported work and validated MOV appear here automatically.</p>
+@elseif($plan->state==='approved' && $plan->cycle->isOpen() && !$plan->report->isApproved() && !$t->contributes_only && !in_array($t->id, $delegatedIds, true)
+    && ($plan->isPlannerAssigned() ? ($responsible && $plan->agreed_at && in_array($plan->report->status, ['draft','returned'])) : $plan->responsibleUserId()===auth()->id()))
+<details class="mt-4"><summary>{{ $plan->isPlannerAssigned() ? 'Record accomplishment and upload MOV' : 'Record supporting output' }}</summary><p class="text-sm text-gray-600">Enter the actual quantity you accomplished, even if it exceeds the allocation. AI checks whether the MOV supports both the target and your full claim. Use distinct references and keep the same incremental or cumulative reporting method.</p><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output',$t) }}">
 @csrf
 @if($plan->isPlannerAssigned())
 <input type="hidden" name="submission_mode" value="cumulative"><p>Report your total accomplishment so far, including any extra outputs. Attach evidence covering that total.</p><label>Accomplishment details (optional)<textarea name="details"></textarea></label>
@@ -119,7 +138,7 @@
 @endif
 <label>Actual accomplished quantity<input name="quantity" type="number" step="0.01" min="0.01" value="{{ $t->measurement==='rate' ? 1 : '' }}" required></label>
 @if($t->measurement==='rate')<div class="grid gap-3 sm:grid-cols-2"><label>Cases meeting the standard<input name="numerator" type="number" step="0.01" min="0" required></label><label>Total cases<input name="denominator" type="number" step="0.01" min="0.01" required></label></div>
-@endif<label>Supporting evidence (JPEG, PNG, or WebP)<input type="file" name="evidence" required accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}"></label><button>Submit reported output</button></form></details>
+@endif<label>Supporting evidence (up to 11 JPEG, PNG or WebP files, 10 MB each, 32 MB total)<input type="file" name="evidence[]" multiple required accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}"></label><button>Submit reported output</button></form></details>
 @endif
 @if($canManage && $t->measurement==='shared')<details class="mt-4"><summary>Record a contribution without counting another output</summary><form class="planning-form" method="post" action="{{ route('planning.contribution', $s['outputs']->first()?->id ?? 0) }}">
 @csrf<input type="hidden" name="performance_target_id" value="{{ $t->id }}"><label>Contribution details<textarea name="details" required></textarea></label><p>Use the accountable owner’s output record. If none is listed below, its owner must report it first.</p><button
@@ -130,14 +149,15 @@
 @foreach($out->evidence['attachments'] ?? [] as $index=>$file)
 <a class="ml-3 text-blue-700 underline" href="{{ route('planning.output-download',$out) }}?attachment={{ $index }}">{{ $file['name'] }}</a>
 @endforeach
-@if($out->submitted_by===auth()->id() && $plan->report->status!=='approved')
+@if($out->submitted_by===auth()->id() && $plan->report->status!=='approved' && $plan->cycle->isOpen()
+    && (!$plan->isPlannerAssigned() || ($responsible && $out->target->plan->is($plan) && in_array($plan->report->status,['draft','returned']))))
 @if($plan->isPlannerAssigned() && $plan->report->status==='draft' && !$out->validated_at && $out->target->measurement==='count' && $out->submission_mode==='cumulative')
 <details class="mt-3"><summary>Correct my reported quantity</summary><form class="planning-form" method="post" action="{{ route('planning.output-claim',$out) }}">@csrf @method('PATCH')<label>Correct actual total<input name="quantity" type="number" min="0.01" step="0.01" value="{{ $out->quantity }}" required></label><button>Correct claim and recheck MOV</button></form></details>
 @endif
 <details class="mt-3"><summary>Add supporting file without changing quantity</summary><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output-evidence',$out) }}">@csrf<label>Additional evidence (JPEG, PNG, or WebP)<input type="file" name="evidence" accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}" required></label><button>Add supporting file</button></form></details>
 @endif
 
-@if($out->target->plan->reviewer_id===auth()->id() && !$out->validated_at)<form class="planning-form" method="post" action="{{ route('planning.output-validate',$out) }}">
+@if(($out->target->plan->isPlannerAssigned() ? $out->target->plan->isAssignedReviewer(auth()->user()) : $out->target->plan->reviewer_id===auth()->id()) && !$out->validated_at && $plan->cycle->isOpen() && !$out->target->plan->report->isApproved())<form class="planning-form" method="post" action="{{ route('planning.output-validate',$out) }}">
 @csrf<button>Validate this output</button></form>
 @endif</div>
 @endforeach
@@ -151,8 +171,7 @@
 <p class="rounded-lg border border-dashed border-slate-300 p-6 text-sm text-slate-500">This plan has no target lines yet. Add an OPCR target or get relevant targets from the parent plan when available.</p>
 @endforelse
 @if($plan->state==='approved')
-<section id="performance-review" class="planning-card"><h2>{{ $plan->isPlannerAssigned() && $plan->level==='ipcr' ? 'Prepare IPCR and final performance review' : 'Final performance review' }}</h2><p>Your target lines, actual quantities and evidence support this report. Review and export the IPCR after AI checks are complete, then submit for final performance review. Ratings and final approval remain separate.</p>
-@if($plan->isPlannerAssigned() && $plan->employee_id===auth()->id() && !app(\App\Services\ReportEvidence::class)->issues($plan->report))<a class="mt-3 inline-block font-semibold text-blue-800 underline" href="{{ route('reports.show', ['type' => 'ipcr', 'plan' => $plan->id]) }}">Preview / prepare IPCR</a>@endif
+<section id="performance-review" class="planning-card"><h2>Final performance review</h2><p>Submit the {{ strtoupper($plan->level) }} for review once the evidence is ready. The reviewer validates accomplishments and records ratings before final approval.</p>
 <x-report-workflow :report="$plan->report" :type="$plan->level" /></section>
 @endif
 <section id="planning-history" class="planning-card"><h2>Planning history</h2>

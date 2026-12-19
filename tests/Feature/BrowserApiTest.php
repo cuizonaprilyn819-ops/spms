@@ -37,7 +37,7 @@ class BrowserApiTest extends TestCase
     public function test_reads_return_authorized_page_content_in_json(): void
     {
         $this->signIn();
-        Office::create(['name' => 'API Test Office']);
+        Office::factory()->activeForCampus()->create(['name' => 'API Test Office']);
         $response = $this->getJson('/api/offices')->assertOk()->assertJsonStructure(['html']);
         $this->assertStringContainsString('API Test Office', $response->json('html'));
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
@@ -125,7 +125,7 @@ class BrowserApiTest extends TestCase
     public function test_pagination_links_remain_normal_web_urls(): void
     {
         $this->signIn();
-        Office::factory()->count(11)->create();
+        Office::factory()->activeForCampus()->count(11)->create();
         $html = $this->getJson('/api/offices')->assertOk()->json('html');
         $this->assertStringContainsString(url('/offices').'?page=2', $html);
         $this->assertStringNotContainsString(url('/api/offices').'?page=2', $html);

@@ -10,9 +10,14 @@ class IpcrPdfFormat
     {
         $employee = $report->employee;
         $office = $report->responsibleOffice();
-        $reviewer = $office?->planningReviewer ?? User::role('Planning Officer')->first();
+        $reviewer = $report->commitmentPlan?->reviewer ?? $office?->planningReviewer ?? User::role('Planning Officer')->first();
+        $average = $report->average_rating;
+        if ($report->isApproved() && $report->commitmentPlan && $average === null) {
+            $average = app(HrIpcrRating::class)->ratings(collect([$report]))->get($report->id)['facts']['score'] ?? null;
+        }
         $approver = $report->approvedBy ?? $office?->parentOffice?->head;
         $sections = ['' => []];
+        $weights = [];
         foreach ($matrix['lines'] as $line) {
             $section = $line['category'];
             $row = $line['row'];
@@ -22,6 +27,10 @@ class IpcrPdfFormat
                 if (str_starts_with($row[0], $prefix)) {
                     $row[0] = substr($row[0], strlen($prefix));
                 }
+            }
+            if ($section === '') $section = 'Unclassified Targets';
+            if (is_numeric($line['weight'])) {
+                $weights[$section] = ($weights[$section] ?? 0) + (float) $line['weight'];
             }
             $sections[$section][] = $row;
         }
@@ -40,7 +49,9 @@ class IpcrPdfFormat
             'approver_office' => $approver?->office?->name ?? '',
             'approval_date' => $report->approved_at?->format('F j, Y') ?? '',
             'sections' => $sections,
-            'average' => $report->average_rating === null ? '' : number_format((float) $report->average_rating, 2),
+            'weights' => $weights,
+            'average' => $average === null ? '' : number_format((float) $average, 2),
+            'adjectival' => $average === null ? '' : \App\Models\Evaluation::adjectivalRating((float) $average),
             'comments' => $report->rating_remarks ?? '',
             'evidence' => $matrix['appendix'],
         ];

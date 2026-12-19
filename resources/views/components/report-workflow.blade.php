@@ -21,6 +21,9 @@
     $organizationalReview = ($report instanceof \App\Models\Dpcr || $report instanceof \App\Models\Upcr)
         && isset($organization->context($report)['organizational_review']);
     $canReviewOrganization = $organizationalReview && $reviewable && $organization->canReview($report, Auth::user());
+    if ($report->commitmentPlan?->isPlannerAssigned()) {
+        $canReview = $reviewable && $report->commitmentPlan->isAssignedReviewer(Auth::user()) && $report->prepared_by !== Auth::id();
+    }
     $reviewSources = $canReviewOrganization ? $organization->sources($report) : collect();
 @endphp
 @if(!empty(array_filter($reportContext['goal_hierarchy'] ?? [])) || ($reportContext['strategic_program'] ?? null) || ($reportContext['program_outcome'] ?? null))
@@ -54,6 +57,9 @@
         <div class="min-w-0">
             <p class="text-xs font-bold uppercase tracking-wide text-gray-500">Review status</p>
             <p class="mt-1 text-lg font-bold capitalize text-spms-ink">{{ str_replace('_', ' ', $report->status) }}</p>
+            @if($reviewable && $type === 'ipcr' && !$report->commitmentPlan && !$canReview && !$responsibleHead && !$headApprovalOnly && $pcrCycle?->pcr_submission_due_at)
+                <p class="mt-2 text-sm text-slate-600">Reviewer ratings pending. Average = (Q + E + T) ÷ 3.</p>
+            @endif
             <p class="mt-2 text-xs leading-5 text-gray-500">Last updated {{ $report->updated_at->format('M d, Y h:i A') }}<span class="mx-1">·</span>Resubmissions: {{ $report->resubmission_count }}</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 self-start">
@@ -115,7 +121,7 @@
         </form>
     @elseif(!$organizationalReview && ($requiresMovReview ? ($reviewable && $readyToRate) : $canReview))
         <form @if($requiresMovReview) id="ipcr-rating" @endif method="POST" action="{{ route('report-workflow.approve', [$type, $report]) }}" class="mt-5 space-y-4">@csrf @method('PATCH')
-            @if(!$headApprovalOnly && $type === 'ipcr' && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at))
+            @if(!$report->commitmentPlan && !$headApprovalOnly && $type === 'ipcr' && ($report->office_target_id || $pcrCycle?->pcr_submission_due_at))
                 <fieldset class="space-y-4"
                     @if($requiresMovReview) x-data="{
                         busy: false, feedback: '', rationale: '',

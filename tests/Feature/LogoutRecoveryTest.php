@@ -17,7 +17,7 @@ class LogoutRecoveryTest extends TestCase
             ->assertRedirect(route('logout.recover'));
         $this->assertAuthenticatedAs($user);
         $this->get(route('logout.recover'))->assertOk()->assertSee('Confirm logout')->assertSee('current-token');
-        $this->post(route('logout'), ['_token' => 'current-token'])->assertRedirect('/');
+        $this->post(route('logout'), ['_token' => 'current-token'])->assertRedirect(route('login'));
         $this->assertGuest();
     }
 

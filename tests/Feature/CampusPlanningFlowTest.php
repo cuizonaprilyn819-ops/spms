@@ -430,6 +430,51 @@ class CampusPlanningFlowTest extends TestCase
         return [$document, $planner, $personal, $personal->targets()->sole()];
     }
 
+    public function test_accepted_personal_and_office_plans_generate_drafts_before_evidence(): void
+    {
+        [, $planner, $personal] = $this->assignedEmployeeScenario();
+        foreach (CommitmentPlan::all() as $plan) {
+            $owner = $plan->employee ?? $plan->office->head;
+            $this->assertTrue($owner->notifications->contains(fn ($n) => ($n->data['plan_id'] ?? null) === $plan->id));
+            $this->actingAs($owner)->post(route('planning.transition', [$plan, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+            $page = $this->get(route('planning.show', $plan))->assertOk()->assertSee('Generate '.strtoupper($plan->level).' draft');
+            if ($plan->level === 'ipcr') {
+                $page->assertSee('Record accomplishment and upload MOV');
+            } else {
+                $page->assertSee('assigned to a lower level')->assertDontSee('Record accomplishment and upload MOV');
+            }
+            $params = ['type' => $plan->level, 'plan' => $plan->id];
+            $this->get(route('reports.show', $params))->assertOk()->assertSee(route('reports.pdf', $params));
+            $this->get(route('reports.pdf', $params))->assertOk()->assertHeader('content-type', 'application/pdf');
+            $this->get(route('reports.word', $params))->assertOk()->assertHeader('content-type', \App\Services\WordReport::MIME);
+            $this->get(route('reports.excel', $params))->assertOk();
+            $this->assertSame('draft', $plan->fresh()->report->status);
+            $this->patch(route('report-workflow.submit', [$plan->level, $plan->report_id]))->assertSessionHasErrors('mov');
+        }
+        $this->actingAs($this->otherCampus->head)->get(route('reports.pdf', ['type'=>'ipcr','plan'=>$personal->id]))->assertNotFound();
+    }
+
+    public function test_secondary_assignment_is_scoped_to_its_office_and_notifies_the_same_account(): void
+    {
+        [$doc, $planner] = $this->assignedEmployeeScenario();
+        $other = $this->office('unit', $this->department, $this->campus->campusRecord);
+        $role = \Spatie\Permission\Models\Role::findByName('Employee');
+        $this->employee->secondaryOfficeAppointment()->create(['office_id' => $other->id, 'role_id' => $role->id]);
+        $key = $this->employee->id.'_office_'.$other->id.'_'.$role->id;
+        $draft = $doc->drafts()->create(['proposal'=>['title'=>'Secondary work']]);
+        $this->actingAs($planner)->get(route('target-documents.show', $doc))->assertOk()->assertSee($key)->assertSee('(secondary)');
+        $url = route('target-drafts.assign-inline', $draft);
+        $payload = [...$this->data(), 'target'=>'Secondary work', 'confirmed'=>1];
+        $this->post($url, [...$payload, 'person_shares'=>[$key.'0'=>2]])->assertSessionHasErrors('assignment');
+        $this->post($url, [...$payload, 'person_shares'=>[$key=>2]])->assertSessionHasNoErrors();
+        $plan = CommitmentPlan::where('employee_id',$this->employee->id)->where('office_id',$other->id)->sole();
+        $this->assertTrue($this->employee->notifications()->get()->contains(fn ($n) => $n->data['plan_id'] === $plan->id));
+        $accept = route('planning.transition', [$plan,'agree']);
+        $this->actingAs($this->employee)->post($accept, ['confirmed'=>1])->assertForbidden();
+        $this->withSession(['use_secondary_office'=>[$other->id,$role->id]])->post($accept, ['confirmed'=>1])->assertSessionHasNoErrors();
+        $this->assertNotNull($plan->fresh()->agreed_at);
+    }
+
     private function quantityAiResponse(int $verified, bool $claimSupported): array
     {
         return ['status' => 'completed', 'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode([
@@ -456,19 +501,35 @@ class CampusPlanningFlowTest extends TestCase
         config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test', 'spms.mov.connection' => 'sync']);
         Http::fake(['api.openai.com/*' => Http::response($this->quantityAiResponse(3, true))]);
         $this->post(route('planning.output', $target), ['submission_mode' => 'incremental', 'quantity' => 3, 'evidence' => $this->proofImage()])->assertStatus(422);
-        $this->post(route('planning.output', $target), ['submission_mode' => 'cumulative', 'quantity' => 3, 'evidence' => $this->proofImage()])->assertSessionHasNoErrors();
+        $this->post(route('planning.output', $target), ['quantity' => 3, 'evidence' => [
+            $this->proofImage(), UploadedFile::fake()->create('invalid.txt', 1, 'text/plain'),
+        ]])->assertSessionHasErrors('files.1');
+        $this->assertDatabaseCount('planning_outputs', 0);
+        $this->post(route('planning.output', $target), ['submission_mode' => 'cumulative', 'quantity' => 3,
+            'evidence' => [$this->proofImage(), $this->proofImage()]])->assertSessionHasNoErrors();
         $output = PlanningOutput::sole();
+        $this->assertCount(1, $output->evidence['attachments']);
+        $this->get(route('planning.output-download', [$output, 'attachment'=>0]))->assertOk();
         $this->assertTrue($output->analysis->isReady());
         $this->assertTrue($output->analysis->findings['reported_quantity_supported']);
         $this->assertEquals(1, $this->engine->summary($target)['extra']);
         $this->assertEquals(0, $this->engine->summary($target)['validated']);
         $this->assertEquals(2, $target->fresh()->quantity);
         $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($personal->report->fresh()));
-        $this->get(route('reports.show', ['type' => 'ipcr', 'plan' => $personal->id]))->assertOk()->assertSee('AI-supported: 3');
+        $preview = $this->get(route('reports.show', ['type' => 'ipcr', 'plan' => $personal->id]))->assertOk()->assertSee('AI-supported: 3');
+        $this->assertCount(2, $preview->viewData('forms')[0]['mov_appendix']);
         Http::assertSent(fn ($request) => str_contains(json_encode($request->data()), 'reported_quantity') && str_contains(json_encode($request->data()), 'assigned_quantity'));
         $this->patch(route('report-workflow.submit', ['ipcr', $personal->report_id]))->assertSessionHasNoErrors();
         $this->assertSame('submitted', $personal->report->fresh()->status);
         $this->assertNull($output->validated_at);
+        $approval = route('report-workflow.approve', ['ipcr', $personal->report_id]);
+        $this->patch($approval)->assertForbidden();
+        $this->actingAs($personal->reviewer)->post(route('planning.output-validate', $output))->assertRedirect();
+        $this->post(route('planning.rate', $target), ['quality_rating'=>4, 'efficiency_rating'=>5, 'timeliness_rating'=>3])->assertSessionHasNoErrors()->assertRedirect();
+        $this->patch($approval)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame('approved', $personal->report->fresh()->status);
+        $this->actingAs($this->employee)->get(route('reports.finished.pdf', ['ipcr', $personal->report_id]))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
     }
 
     public function test_unsupported_extra_claim_blocks_ipcr_and_supplement_rechecks_all_images(): void

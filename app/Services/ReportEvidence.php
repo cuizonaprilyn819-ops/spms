@@ -33,11 +33,18 @@ class ReportEvidence
         }
         $targets = $report->commitmentPlan ? $report->commitmentPlan->targets()->get() : $report->performanceTargets()->get();
         if ($targets->isEmpty()) return ['Add the report targets and upload MOV before submitting for review.'];
-        if ($report->commitmentPlan?->isPlannerAssigned() && $report instanceof Ipcr && ! $report->commitmentPlan->agreed_at) {
-            return ['Accept your assigned targets before preparing and submitting the IPCR.'];
+        if ($report->commitmentPlan?->isPlannerAssigned() && ! $report->commitmentPlan->agreed_at) {
+            return ['Accept your assigned targets before submitting this report.'];
         }
         $issues = [];
         foreach ($targets as $target) {
+            if ($report->commitmentPlan?->isPlannerAssigned() && !($report instanceof Ipcr)) {
+                $summary = app(CommitmentPlanning::class)->summary($target);
+                if ($summary['outputs']->isEmpty() || $summary['outputs']->whereNull('validated_at')->isNotEmpty()) {
+                    $issues[] = $target->target.': validate the supporting output on the responsible plan first.';
+                }
+                continue;
+            }
             $files = $report->commitmentPlan
                 ? PlanningOutput::with('analysis')->where('performance_target_id', $target->id)->when($report instanceof Ipcr, fn ($q) => $q->where('submitted_by', $report->employee_id))->get()
                 : Mov::with('analysis')->where('performance_target_id', $target->id)->when($report instanceof Ipcr, fn ($q) => $q->where('uploaded_by', $report->employee_id))->get();

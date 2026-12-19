@@ -13,6 +13,24 @@ class CommitmentPlan extends Model
         return $this->approval_method === 'planning_officer_assignment';
     }
 
+    public function responsibleUserId(): ?int
+    {
+        return $this->employee_id ?? $this->office->head_id;
+    }
+
+    public function belongsToActiveRecipient(User $actor): bool
+    {
+        return $this->responsibleUserId() === $actor->id && $actor->office_id === $this->office_id;
+    }
+
+    public function isAssignedReviewer(User $actor): bool
+    {
+        return $this->isPlannerAssigned() && $this->reviewer_id === $actor->id
+            && $this->responsibleUserId() !== $actor->id
+            && $actor->hasAnyRole(['Planning Officer', 'Administrator', 'Campus Director', 'HR Head', 'HR', 'Division Head', 'Unit Head', 'Supervisor'])
+            && (!$actor->secondaryOfficeAppointment || in_array($actor->office_id, [$this->office_id, $this->office->parent_office_id], true));
+    }
+
     protected function casts(): array
     {
         return ['agreed_at' => 'datetime', 'approved_at' => 'datetime'];

@@ -15,7 +15,8 @@ class ReportWorkflowNotification extends Notification
     {
         $approvedIpcr = $this->formType === 'IPCR' && $this->action === 'approved' && (int) $this->form->employee_id === (int) $notifiable->id;
         $submitter = in_array($this->action, ['submitted', 'resubmitted'], true) ? $this->form->preparedBy : null;
-        $office = $this->form->employee?->office ?? ($this->formType === 'OPCR' ? $this->form->office : $submitter?->office);
+        $plan = $this->form->commitmentPlan;
+        $office = $plan?->office ?? ($this->formType === 'OPCR' ? $this->form->office : $this->form->responsibleOffice()) ?? $submitter?->office;
         $message = $submitter && (int) $submitter->id === (int) $notifiable->id
             ? 'You '.$this->action.' your '.$this->formType.' report "'.$this->form->title.'" to your supervisor.'
             : 'The '.$this->formType.' "'.$this->form->title.'" was '.$this->action.'.'.($submitter ? ' Submitted by '.$submitter->name.($office ? ' — '.$office->name : '').'.' : '');
@@ -25,7 +26,7 @@ class ReportWorkflowNotification extends Notification
             'report_type' => strtolower($this->formType),
             'report_id' => $this->form->id,
             'office_id' => $office?->id,
-            'url' => $approvedIpcr ? route('reports.index', [], false) : route(strtolower($this->formType).'s.show', $this->form, false),
+            'url' => $plan ? route('planning.show', $plan, false) : ($approvedIpcr ? route('reports.index', [], false) : route(strtolower($this->formType).'s.show', $this->form, false)),
         ];
     }
 }

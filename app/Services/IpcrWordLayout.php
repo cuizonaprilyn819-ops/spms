@@ -105,7 +105,9 @@ class IpcrWordLayout
 
         foreach ($school['sections'] as $section => $targets) {
             if ($section !== '' && $targets !== []) {
-                $rows .= $this->fullRow($section, 15, true);
+                $label = isset($school['weights'][$section]) && !str_ends_with($section, '%)')
+                    ? $section.' ('.round($school['weights'][$section], 2).'%)' : $section;
+                $rows .= $this->fullRow($label, 15, true);
             }
             foreach ($targets as $index => $target) {
                 $rows .= $this->targetRow($target, 28, $index + 1);
@@ -113,7 +115,7 @@ class IpcrWordLayout
         }
         $rows .= $this->textRow(['Total Overall Rating'], self::COLUMNS, 17, bold: true)
             .$this->textRow(['Final Average Rating', '', '', '', '', '', $school['average']], self::COLUMNS, 17)
-            .$this->textRow(['Adjectival Rating'], self::COLUMNS, 17)
+            .$this->textRow(['Adjectival Rating', '', '', '', '', '', '', $school['adjectival']], self::COLUMNS, 17)
             .$this->fullRow('', 17)
             .$this->fullRow('Comments and Recommendation for Development Purposes', 17, true)
             .$this->fullRow($school['comments'], 49);

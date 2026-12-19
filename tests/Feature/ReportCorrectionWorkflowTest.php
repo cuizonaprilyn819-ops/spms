@@ -55,8 +55,10 @@ class ReportCorrectionWorkflowTest extends TestCase
         $this->assertSame(Ipcr::STATUS_APPROVED, $ipcr->fresh()->status);
         $this->assertCount(4, $ipcr->fresh()->statusHistories);
         $this->get(route('reports.index'))->assertOk()->assertSee('Corrected IPCR');
+        // The planning queue is for organizational reports. An individual
+        // report does not require another round of planning approval.
         $this->actingAs($planner)->get(route('reports.index'))->assertOk()
-            ->assertSeeInOrder(['Office-head-approved reports for review', 'Corrected IPCR']);
+            ->assertViewHas('reviewQueue', fn ($queue) => $queue->isEmpty());
     }
 
     public function test_supervisor_cannot_review_another_offices_report(): void

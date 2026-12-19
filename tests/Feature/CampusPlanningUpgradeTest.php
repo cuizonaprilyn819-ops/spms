@@ -29,7 +29,8 @@ class CampusPlanningUpgradeTest extends TestCase
         }
         Artisan::call('migrate', ['--force' => true]);
         foreach ($before as $table => $rows) {
-            $this->assertEquals($rows, DB::table($table)->orderBy('id')->get()->toArray());
+            $columns = array_keys((array) $rows[0]);
+            $this->assertEquals($rows, DB::table($table)->select($columns)->orderBy('id')->get()->toArray());
         }
         $period = EvaluationCycle::findOrFail($cycle);
         $this->assertNull($period->planning_root_level);

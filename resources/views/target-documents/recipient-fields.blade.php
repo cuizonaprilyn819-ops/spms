@@ -10,7 +10,7 @@
     $source = trim($p['source_responsibility'] ?? '');
     $rate = in_array(strtolower(trim($p['unit_of_measure'] ?? '')), ['%', 'percent', 'percentage'], true);
     $choices = [
-        'individual' => $assignmentPeople->mapWithKeys(fn ($user) => [$user->id => $user->name.' · '.$user->roles->pluck('name')->join(', ').' · '.($user->office?->name ?? 'No office')]),
+        'individual' => $assignmentPeople->map(fn ($user, $key) => $user->name.' · '.$user->roles->pluck('name')->join(', ').' · '.($user->office?->name ?? 'No office').(is_string($key) ? ' (secondary)' : '')),
         'office' => $assignmentOffices->mapWithKeys(fn ($office) => [$office->id => $office->name.match ($office->planning_level) {
             'division' => ' · Division (DPCR)', 'unit' => ' · Unit office (UPCR)', default => '',
         }]),
@@ -30,10 +30,10 @@
                 !strcasecmp($item->name, $source) || ($individual && $item->roles->contains(fn ($role) =>
                     !strcasecmp($role->name, $source) || ($source === 'HR' && $role->name === 'HR Head'))));
             if ($individual && $exact->count() > 1) {
-                $exact = $exact->reject(fn ($person) => isset($recipientIssues[$person->id]));
+                $exact = $exact->reject(fn ($person, $key) => isset($recipientIssues[$key]));
             }
             if ($exact->count() === 1) {
-                $matches->put($exact->first()->id, ['reason' => 'Unique name or role match from the document. Verify before assigning.']);
+                $matches->put($individual ? $exact->keys()->first() : $exact->first()->id, ['reason' => 'Unique name or role match from the document. Verify before assigning.']);
             }
         }
         $rows[$kind] = $matches->map(function ($suggestion, $id) use ($individual, $rate, $p, $suggestions) {

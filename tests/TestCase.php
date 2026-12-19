@@ -9,6 +9,8 @@ abstract class TestCase extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // A long-running controller can set a request deadline. Do not carry it into another test.
+        if (PHP_SAPI === 'cli') set_time_limit(0);
         // Test rendering must not share compiled views with the running application
         // or another test process, which can leave a response temporarily blank.
         static $compiledViews = null;

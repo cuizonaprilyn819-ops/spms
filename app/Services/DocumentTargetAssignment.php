@@ -7,6 +7,8 @@ use App\Models\Office;
 use App\Models\PerformanceTarget;
 use App\Models\TargetDocumentDraft;
 use App\Models\User;
+use App\Models\SecondaryOfficeAppointment;
+use App\Notifications\PlanningNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -14,16 +16,41 @@ class DocumentTargetAssignment
 {
     public function __construct(private CommitmentPlanning $planning, private GuidedTargetPlanning $guided) {}
 
-    public function recipients(User $actor): \Illuminate\Support\Collection
+    public function directory(User $actor): \Illuminate\Support\Collection
     {
-        return User::with(['office', 'roles'])->whereNotNull('office_id')->get()->filter(function ($person) use ($actor) {
-            return $person->office->is_active && $person->office->hierarchy_verified_at && trim($person->planning_duties ?? '') !== ''
+        $people = User::with(['office', 'roles', 'secondaryOfficeAppointment.office', 'secondaryOfficeAppointment.role'])
+            ->orderBy('name')->orderBy('id')->get(['id', 'name', 'office_id', 'planning_duties', 'is_demo']);
+        $directory = collect();
+        foreach ($people as $person) {
+            $directory->put($person->id, $person);
+            $appointment = $person->secondaryOfficeAppointment;
+            if ($actor->is_demo || !$appointment?->office?->is_active || $appointment->office_id === $person->office_id
+                || !in_array($appointment->role?->name, SecondaryOfficeAppointment::ROLES, true)) {
+                continue;
+            }
+            // Resolve the appointment from the database; never trust a posted office or role.
+            $alternate = clone $person;
+            $alternate->setAttribute('office_id', $appointment->office_id)->syncOriginalAttribute('office_id');
+            $alternate->setRelation('office', $appointment->office);
+            $alternate->setRelation('roles', new \Illuminate\Database\Eloquent\Collection([$appointment->role]));
+            $directory->put($person->id.'_office_'.$appointment->office_id.'_'.$appointment->role_id, $alternate);
+        }
+        return $directory;
+    }
+
+    public function recipients(User $actor, ?\Illuminate\Support\Collection $directory = null): \Illuminate\Support\Collection
+    {
+        $people = ($directory ?? $this->directory($actor))->filter(function ($person, $key) use ($actor, $directory) {
+            // AI personnel IDs identify a user, so do not send ambiguous alternate IDs.
+            if ($directory === null && $key !== $person->id) return false;
+            return $person->office?->is_active && $person->office->hierarchy_verified_at && trim($person->planning_duties ?? '') !== ''
                 && ($person->office->planning_level === 'unit'
                     || ($person->office->planning_level === 'division' && ($person->office->head_id === $person->id
                         || (!$actor->is_demo && $person->hasRole('Employee')))))
                 && $this->planning->organization->isOwner($actor, $person->office)
                 && (! $actor->is_demo || ($person->is_demo && $person->hasAnyRole(['Division Head', 'Unit Head', 'Employee'])));
-        })->values();
+        });
+        return $directory === null ? new \Illuminate\Database\Eloquent\Collection($people->values()->all()) : $people;
     }
 
     public function director(User $actor, Office $root): ?User
@@ -68,28 +95,36 @@ class DocumentTargetAssignment
                 throw ValidationException::withMessages(['assignment' => 'Shared outputs and narrative targets require their existing accountability review; this form supports counts and percentage standards.']);
             }
             $shares = collect($shares)->filter(fn ($value) => $value !== null && $value !== '');
-            if ($shares->keys()->contains(fn ($id) => ! ctype_digit((string) $id) || (string) (int) $id !== (string) $id)) {
+            if ($shares->keys()->contains(fn ($id) => !preg_match($byOffice ? '/^[1-9]\d*$/D' : '/^[1-9]\d*(?:_office_\d+_\d+)?$/D', (string)$id))) {
                 throw ValidationException::withMessages(['assignment' => 'Choose recipients from the displayed list.']);
             }
             $director = $byOffice ? null : $this->director($actor, $root->office);
             $includesDirector = $director && $shares->has($director->id);
-            $recipients = ($byOffice ? $this->offices($actor, $root->office) : $this->recipients($actor))->whereIn('id', $shares->keys());
+            $recipients = $byOffice ? $this->offices($actor, $root->office)->toBase()->keyBy('id')->only($shares->keys()->all())
+                : $this->recipients($actor, $this->directory($actor))->only($shares->keys()->all());
             if ($includesDirector) {
                 $this->planning->organization->verify($root->office);
-                $recipients->push($director);
+                $recipients->put($director->id, $director);
             }
             if ($shares->isEmpty() || $recipients->count() !== $shares->count()
                 || ($data['measurement'] === 'count' && (int) round($shares->sum() * 100) !== (int) round($data['quantity'] * 100))
                 || ($data['measurement'] === 'rate' && $shares->contains(fn ($value) => (float) $value !== (float) $data['quantity']))) {
                 throw ValidationException::withMessages(['assignment' => 'Choose eligible recipients. Count shares must equal the total; each rate recipient inherits the unchanged percentage standard.']);
             }
+            if ($recipients->pluck('id')->duplicates()->isNotEmpty()) {
+                throw ValidationException::withMessages(['assignment' => 'Choose one appointment per person for this target to avoid counting the same output twice.']);
+            }
+            $appointmentShares = $shares->all();
+            $shares = $recipients->mapWithKeys(fn ($person, $key) => [$person->id => $shares[$key]]);
             $branches = [];
             $paths = [];
             foreach ($recipients as $recipient) {
                 $path = [];
                 $office = $byOffice ? $recipient : $recipient->office;
                 while (! $office->is($root->office)) {
-                    abort_if(isset($path[$office->id]) || ! $office->parentOffice, 422, 'Recipient must belong below this OPCR.');
+                    if (isset($path[$office->id]) || !$office->parentOffice) {
+                        throw ValidationException::withMessages(['assignment' => 'Choose a recipient under the selected campus OPCR.']);
+                    }
                     $this->planning->organization->verify($office);
                     $path[$office->id] = $office;
                     $office = $office->parentOffice;
@@ -158,6 +193,11 @@ class DocumentTargetAssignment
                 $this->planning->addTarget($personal, $actor, ['target' => $data['target'],
                     'quantity' => $shares[$person->id], 'weight' => $data['weight']], $parentTarget);
                 $approval->publish($personal, $actor);
+                $person->notify(new PlanningNotification($personal, "New IPCR target for {$person->office->name}: {$data['target']}. Review and accept your targets."));
+            }
+            foreach ($plans as $officePlan) {
+                $officePlan->office->head?->notify(new PlanningNotification($officePlan,
+                    "New {$officePlan->level_label} target for {$officePlan->office->name}: {$data['target']}. Review the allocation."));
             }
             $original = $draft->proposal;
             $reviewed = [...$original, 'original_extraction' => $original, 'cd_only' => $directorOnly, 'title' => $data['target'],
@@ -170,7 +210,7 @@ class DocumentTargetAssignment
             }
             $draft->forceFill(['performance_target_id' => $source->id, 'proposal' => $reviewed])->save();
             $this->planning->event($root, $actor, 'Document target assigned and approved', ['document_draft_id' => $draft->id,
-                'reviewed_target' => $data, 'reviewed_hierarchy' => $review, 'recipient_type' => $byOffice ? 'office' : 'individual', 'shares' => $shares->all()]);
+                'reviewed_target' => $data, 'reviewed_hierarchy' => $review, 'recipient_type' => $byOffice ? 'office' : 'individual', 'shares' => $appointmentShares]);
 
             return $source;
         });

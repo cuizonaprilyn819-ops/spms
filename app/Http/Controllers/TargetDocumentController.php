@@ -135,14 +135,13 @@ class TargetDocumentController extends Controller
         $options['recipientIssues'] = [];
         if (!$request->user()->is_demo && $document->status === 'review' && $document->evaluationCycle->planning_enabled) {
             // The picker lists registered users. Keep assignment authorization and AI inputs scoped separately.
-            $eligible = $options['previewOnly'] ? [] : $options['assignmentPeople']->pluck('id')->flip()->all();
-            $options['assignmentPeople'] = User::with(['office:id,name,hierarchy_verified_at,planning_level,head_id,is_active', 'roles'])
-                ->orderBy('name')->orderBy('id')->get(['id', 'name', 'office_id', 'planning_duties']);
-            foreach ($options['assignmentPeople'] as $person) {
-                if (isset($eligible[$person->id]) || $options['director']?->id === $person->id) {
+            $eligible = $options['previewOnly'] ? [] : $options['assignmentPeople']->all();
+            $options['assignmentPeople'] = $options['directory'];
+            foreach ($options['assignmentPeople'] as $key => $person) {
+                if (isset($eligible[$key]) || $options['director']?->id === $key) {
                     continue;
                 }
-                $options['recipientIssues'][$person->id] = match (true) {
+                $options['recipientIssues'][$key] = match (true) {
                     !$person->office?->is_active => 'An active office is required.',
                     !$person->office->hierarchy_verified_at => 'Verify the office hierarchy for IPCR assignment.',
                     !trim($person->planning_duties ?? '') => 'Record verified planning duties for this person.',
@@ -212,21 +211,20 @@ class TargetDocumentController extends Controller
         $root = $assignmentPlan?->office ?? $newRoot;
         $assignment = app(\App\Services\DocumentTargetAssignment::class);
         $director = $root ? $assignment->director($actor, $root) : null;
-        $assignmentPeople = $assignment->recipients($actor);
+        $directory = $assignment->directory($actor);
+        $assignmentPeople = $assignment->recipients($actor, $directory);
         $assignmentOffices = $root ? $assignment->offices($actor, $root) : collect();
         if ($root) {
             $assignmentPeople = $assignmentPeople->whereIn('office_id', $actor->is_demo
                 ? $assignmentPeople->filter(fn ($person) => in_array($root->id, app(PlanningOrganization::class)->ancestors($person->office), true))->pluck('office_id')
-                : $assignmentOffices->pluck('id'))->values();
+                : $assignmentOffices->pluck('id'));
         }
         $previewOnly = !$root || (!$director && $assignmentPeople->isEmpty() && $assignmentOffices->isEmpty());
         if ($previewOnly && !$actor->is_demo && $document->evaluationCycle->planning_enabled) {
             $assignmentOffices = Office::forCampus()->whereIn('id', app(PlanningOrganization::class)->ownedOfficeIds($actor))->orderBy('name')->get();
-            $assignmentPeople = User::with(['office', 'roles'])->whereIn('office_id', $assignmentOffices->pluck('id'))
-                ->where('is_demo', false)->orderBy('name')->get();
         }
 
-        return compact('assignmentPlans', 'assignmentPlan', 'assignmentPeople', 'assignmentOffices', 'previewOnly', 'newRoot', 'setupIssue', 'director');
+        return compact('assignmentPlans', 'assignmentPlan', 'assignmentPeople', 'assignmentOffices', 'previewOnly', 'newRoot', 'setupIssue', 'director', 'directory');
     }
 
     public function approveAssignments(Request $request, TargetDocument $document, \App\Services\AssignmentApproval $approval)

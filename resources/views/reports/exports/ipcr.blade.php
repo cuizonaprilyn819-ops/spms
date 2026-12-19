@@ -64,21 +64,21 @@
             <tbody>
                 @foreach($school['sections'] as $section => $targets)
                     @if($section !== '' && $targets)
-                        <tr><td colspan="8" style="height:15pt"><strong>{{ $section }}</strong></td></tr>
+                        <tr><td colspan="8" style="height:15pt"><strong>{{ $section }}@if(isset($school['weights'][$section]) && !str_ends_with($section, '%)')) ({{ round($school['weights'][$section], 2) }}%)@endif</strong></td></tr>
                     @endif
                     @foreach($targets as $row)
                         @include('reports.exports.ipcr-row', ['number' => $loop->iteration, 'height' => 28])
                     @endforeach
                 @endforeach
                 @foreach(['Total Overall Rating', 'Final Average Rating', 'Adjectival Rating'] as $label)
-                    <tr><td class="middle" style="height:16.5pt">@if($loop->first)<strong>{{ $label }}</strong>@else{{ $label }}@endif</td><td></td><td></td><td></td><td></td><td></td><td class="center middle">{{ $loop->index === 1 ? $school['average'] : '' }}</td><td></td></tr>
+                    <tr><td class="middle" style="height:16.5pt">@if($loop->first)<strong>{{ $label }}</strong>@else{{ $label }}@endif</td><td></td><td></td><td></td><td></td><td></td><td class="center middle">{{ $loop->index === 1 ? $school['average'] : '' }}</td><td>{{ $loop->last ? $school['adjectival'] : '' }}</td></tr>
                 @endforeach
                 <tr><td colspan="8" style="height:16.5pt">&nbsp;</td></tr>
                 <tr><td class="middle" colspan="8" style="height:16.5pt"><strong>Comments and Recommendation for Development Purposes</strong></td></tr>
                 <tr><td class="comments" colspan="8" style="height:48pt">{{ $school['comments'] }}</td></tr>
             </tbody>
         </table>
-        <table>
+        <table style="page-break-inside: avoid">
             <colgroup><col style="width:319.5pt"><col style="width:81.3pt"><col style="width:175.3pt"><col style="width:78.4pt"><col style="width:144.1pt"><col style="width:71.4pt"></colgroup>
             <tr><th class="middle" style="height:16.5pt;width:36.72%"><strong>Discussed with:</strong></th><th class="center middle" style="width:9.35%"><strong>Date</strong></th><th class="middle" style="width:20.15%"><strong>Assessed by:</strong></th><th class="center middle" style="width:9.01%"><strong>Date</strong></th><th class="center middle" style="width:16.56%"><strong>Approved by:</strong></th><th class="center middle" style="width:8.21%"><strong>Date</strong></th></tr>
             <tr>

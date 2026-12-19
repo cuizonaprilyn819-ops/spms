@@ -53,7 +53,9 @@ class PcrTargetMatrix
             $source = $planningSources->get($target->root_target_id ?? $target->id)?->proposal ?? [];
             $hierarchy = $source['goal_hierarchy'] ?? $target->scope_metadata['goal_hierarchy'] ?? [];
             $hierarchy['category'] ??= $target->scope_metadata['category'] ?? $target->scope_metadata['weight_budget']['label'] ?? null;
-            $documents = $target->movs->map(fn ($file) => [
+            $documents = $target->movs
+                ->when($report instanceof Ipcr, fn ($files) => $files->where('uploaded_by', $report->employee_id))
+                ->map(fn ($file) => [
                 'key' => 'mov-'.$file->id, 'name' => $file->original_name, 'description' => $file->description,
                 'url' => route('movs.download', $file),
             ]);
@@ -62,10 +64,14 @@ class PcrTargetMatrix
                     ? $summaries[$target->id]['outputs']->where('performance_target_id', $target->id)
                     : $summaries[$target->id]['outputs'];
                 $documents = $documents->concat($outputs->filter(fn ($output) => filled($output->evidence['name'] ?? null))
-                    ->map(fn ($output) => [
-                        'key' => 'output-'.$output->id, 'name' => $output->evidence['name'], 'description' => $output->details,
-                        'url' => route('planning.output-download', $output),
-                    ]));
+                    ->flatMap(function ($output) {
+                        $files = [$output->evidence, ...($output->evidence['attachments'] ?? [])];
+                        return collect($files)->map(fn ($file, $index) => [
+                            'key' => 'output-'.$output->id.($index ? '-'.$index : ''),
+                            'name' => $file['name'], 'description' => $output->details,
+                            'url' => route('planning.output-download', $index ? [$output, 'attachment' => $index - 1] : [$output]),
+                        ])->all();
+                    }));
             }
             $row = $rows[$index];
             if (isset($campusWording['performance-'.$target->id])) {

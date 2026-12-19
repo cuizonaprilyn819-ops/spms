@@ -230,7 +230,8 @@ class PlanningOrganization
             if ($office?->campus_id !== null) {
                 $offices->where('campus_id', $office->campus_id);
             } else {
-                $offices->where('organization_scope', 'legacy')->whereNotNull('campus')->where('campus', $office?->campus);
+                // Legacy campus numbers can be shared by unrelated office trees.
+                $offices->whereKey($office?->id);
             }
         });
     }

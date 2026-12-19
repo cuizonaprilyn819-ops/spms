@@ -53,6 +53,7 @@ class ExplicitHeadRolesTest extends TestCase
             $head = User::factory()->create(['office_id' => $office->id]);
             $head->assignRole($role);
             $wrong = $type === 'upcr' ? 'dpcr' : 'upcr';
+            $office->update(['head_id' => $head->id]);
             $this->actingAs($head)->get(route($wrong.'s.create'))->assertForbidden();
             $this->post(route($wrong.'s.store'), [])->assertForbidden();
             $this->get(route('opcrs.create'))->assertForbidden();
@@ -61,7 +62,7 @@ class ExplicitHeadRolesTest extends TestCase
             $data = ['employee_id' => $head->id, 'title' => $role.' organizational report'];
             $data[$type === 'upcr' ? 'dpcr_id' : 'opcr_id'] = $type === 'upcr' ? $dpcr->id : $opcr->id;
             $this->post(route($type.'s.store'), $data)->assertSessionHasNoErrors()->assertRedirect();
-            $this->assertDatabaseHas($type.'s', ['prepared_by' => $head->id, 'employee_id' => $head->id, 'title' => $data['title']]);
+            $this->assertDatabaseHas($type.'s', ['prepared_by' => $head->id, 'employee_id' => $head->id, 'title' => $type === 'upcr' ? \App\Models\Upcr::FORM_TITLE : $data['title']]);
         }
     }
 
