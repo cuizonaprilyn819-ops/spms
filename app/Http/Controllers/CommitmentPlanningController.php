@@ -404,7 +404,7 @@ class CommitmentPlanningController extends Controller
         }
         abort_if($target->contributes_only, 422, 'Record a contribution against the accountable owner’s output; do not report another copy.');
         abort_if(PerformanceTarget::where('parent_target_id', $target->id)->whereHas('plan', fn ($q) => $q->where('state', 'approved'))->exists(), 422, 'Record work against its responsible lower-level target, not its parent summary.');
-        $d = $r->validate(['reference' => ['required', 'string', 'max:255'], 'details' => ['required', 'string', 'max:5000'], 'quantity' => ['required', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'], 'numerator' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'], 'denominator' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99'], 'evidence' => ['required', ...\App\Support\MovUpload::IMAGE_RULES]]);
+        $d = $r->validate(['reference' => ['required', 'string', 'max:255'], 'details' => ['required', 'string', 'max:5000'], 'quantity' => ['required', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'], 'numerator' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'], 'denominator' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99']]);
         if ($target->measurement === 'rate') {
             $r->validate(['numerator' => ['required', 'numeric', 'min:0', 'lte:denominator'], 'denominator' => ['required', 'numeric', 'gt:0']]);
         }
@@ -418,10 +418,15 @@ class CommitmentPlanningController extends Controller
         abort_if($p->isPlannerAssigned() && isset($mode['submission_mode']) && $mode['submission_mode'] !== 'cumulative', 422, 'Report the cumulative actual total for this assigned target.');
         $d['submission_mode'] = $mode['submission_mode'] ?? ($p->isPlannerAssigned() ? 'cumulative' : 'incremental');
         $d['reference'] = mb_strtoupper(trim($d['reference']));
-        $path = $r->file('evidence')->store('planning-outputs', 'local');
+        $uploads = app(\App\Support\PlanningEvidenceUpload::class);
+        $files = $uploads->files($r);
+        if ($r->user()->usesTestingWorkspace()) $uploads->assertFits($files);
+        $stored = $uploads->store($files);
+        $evidence = $stored[0];
+        if (count($stored) > 1) $evidence['attachments'] = array_slice($stored, 1);
         $outputId = null;
         try {
-            DB::transaction(function () use ($d, $r, $path, $target, $p, &$outputId) {
+            DB::transaction(function () use ($d, $r, $evidence, $target, $p, &$outputId) {
                 $this->planning->lockRoot($p);
                 $p->refresh();
                 $target->refresh();
@@ -448,14 +453,14 @@ class CommitmentPlanningController extends Controller
                 }
                 abort_if(PlanningOutput::where('root_target_id', $target->root_target_id)->where('reference', $d['reference'])->exists(), 422, 'This output reference is already recorded. Attach a contribution instead of counting it again.');
                 unset($d['evidence']);
-                $out = PlanningOutput::create([...$d, 'performance_target_id' => $target->id, 'root_target_id' => $target->root_target_id, 'evidence' => ['path' => $path, 'name' => $r->file('evidence')->getClientOriginalName()], 'submitted_by' => $r->user()->id]);
+                $out = PlanningOutput::create([...$d, 'performance_target_id' => $target->id, 'root_target_id' => $target->root_target_id, 'evidence' => $evidence, 'submitted_by' => $r->user()->id]);
                 $outputId = $out->id;
                 $this->planning->event($p, $r->user(), 'Output reported', ['output_id' => $out->id, 'reference' => $d['reference']]);
                 $p->reviewer->notify(new PlanningNotification($p, 'Supporting output is ready for validation.'));
                 $this->planning->project($p);
             });
         } catch (\Throwable $e) {
-            Storage::disk('local')->delete($path);
+            Storage::disk('local')->delete(array_column($stored, 'path'));
             throw $e;
         }
 
@@ -498,7 +503,7 @@ class CommitmentPlanningController extends Controller
 
         $file = $output->evidence;
         if ($r->filled('attachment')) {
-            $d = $r->validate(['attachment' => ['required', 'integer', 'min:0', 'max:9']]);
+            $d = $r->validate(['attachment' => ['required', 'integer', 'min:0', 'max:'.(config('spms.respondent_testing') ? 18 : 9)]]);
             $file = $output->evidence['attachments'][$d['attachment']] ?? abort(404);
         }
 
@@ -534,10 +539,11 @@ class CommitmentPlanningController extends Controller
     {
         $plan = $output->target->plan;
         abort_unless($output->submitted_by === $r->user()->id && $plan->cycle->isOpen() && $plan->report->status !== 'approved', 403);
-        $r->validate(['evidence' => ['required', ...\App\Support\MovUpload::IMAGE_RULES]]);
-        $path = $r->file('evidence')->store('planning-outputs', 'local');
+        $uploads = app(\App\Support\PlanningEvidenceUpload::class);
+        $incoming = $uploads->files($r);
+        $stored = $uploads->store($incoming);
         try {
-            DB::transaction(function () use ($output, $plan, $path, $r) {
+            DB::transaction(function () use ($output, $plan, $stored, $incoming, $uploads, $r) {
                 $this->planning->lockRoot($plan);
                 $output = PlanningOutput::whereKey($output->id)->lockForUpdate()->firstOrFail();
                 if ($plan->isPlannerAssigned()) {
@@ -547,8 +553,14 @@ class CommitmentPlanningController extends Controller
                 abort_if($plan->report->fresh()->status === 'approved', 422, 'The final performance report is archived.');
                 $evidence = $output->evidence;
                 $files = $evidence['attachments'] ?? [];
-                abort_if(count($files) >= 10, 422, 'This output already has ten additional files.');
-                $files[] = ['path' => $path, 'name' => $r->file('evidence')->getClientOriginalName()];
+                if ($r->user()->usesTestingWorkspace()) {
+                    $analysis = $output->analysis()->lockForUpdate()->first();
+                    abort_if($analysis?->isProcessing(), 422, 'MOV analysis is still running. Wait for it to finish, then add your files so all evidence can be checked together.');
+                    $uploads->assertFits($incoming, [$evidence, ...$files]);
+                } else {
+                    abort_if(count($files) >= 10, 422, 'This output already has ten additional files.');
+                }
+                $files = [...$files, ...$stored];
                 $output->update(['evidence' => [...$evidence, 'attachments' => $files]]);
                 if ($plan->isPlannerAssigned() && $output->validated_at) {
                     $this->planning->event($plan, $r->user(), 'New evidence requires renewed output validation', $output->only(['id', 'validated_at', 'validated_by']));
@@ -558,7 +570,7 @@ class CommitmentPlanningController extends Controller
                 $plan->reviewer->notify(new PlanningNotification($plan, 'Additional supporting evidence is available. The reported quantity is unchanged.'));
             });
         } catch (\Throwable $e) {
-            Storage::disk('local')->delete($path);
+            Storage::disk('local')->delete(array_column($stored, 'path'));
             throw $e;
         }
 

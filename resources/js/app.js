@@ -9,6 +9,7 @@ import { installBrowserApi } from './browser-api';
 import { installDashboardRefresh } from './dashboard-refresh';
 import { aiChat } from './ai-chat';
 import { planningParentSelection } from './planning-parent-selection';
+import { planningEvidencePicker } from './planning-evidence-picker';
 import { installWorkspaceUi } from './workspace-ui';
 import { installActionButtons } from './action-buttons';
 import { installWorkspacePages } from './workspace-pages';
@@ -18,6 +19,7 @@ installWorkspaceUi();
 window.Alpine = Alpine;
 Alpine.data('aiChat', aiChat);
 Alpine.data('planningParentSelection', planningParentSelection);
+Alpine.data('planningEvidencePicker', planningEvidencePicker);
 
 Alpine.data('searchableSelect', (options, initialValue = '') => ({
     options,
