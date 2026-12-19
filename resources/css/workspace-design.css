@@ -1,0 +1,278 @@
+/* Shared workspace surfaces, kept separate from the printable PCR templates. */
+@media screen {
+    .spms-workspace, .spms-guest, .spms-personal {
+        --ao-muted: #566680;
+        --ao-border: #dce5f0;
+        --ao-blue: #4064d8;
+        --campus-gradient: linear-gradient(108deg, #111e48 0%, #182f65 55%, #244584 100%);
+        --card-shadow: 0 3px 10px #182e5606, 0 1px 3px #182e5604;
+    }
+
+    /* The portal header and the actions supplied by each view. */
+    .spms-workspace .spms-topbar { border-radius: 14px; box-shadow: var(--card-shadow); }
+    .spms-workspace .spms-university { color: #314870; font-weight: 600; font-size: 13px; }
+    .spms-workspace .spms-page-trail { margin-top: 18px; }
+    .spms-workspace .spms-breadcrumb { font-size: 12px; }
+    .spms-workspace .spms-breadcrumb a:hover { color: var(--workspace-primary); text-decoration: underline; }
+    .spms-workspace .spms-banner, .spms-access-brand {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        background: var(--campus-gradient);
+        color: #fff;
+    }
+    .spms-workspace .spms-banner { gap: 18px; margin-top: 12px; padding: 22px 26px; border-radius: 16px; }
+    .spms-banner .ao-campus { right: 1%; opacity: .37; pointer-events: none; }
+    .spms-banner:has(:is(a, button)) .ao-campus { right: 14%; opacity: .22; }
+    .spms-banner .spms-title-icon {
+        display: grid;
+        place-items: center;
+        width: 52px;
+        height: 52px;
+        flex-shrink: 0;
+        border: 1px solid #ffffff30;
+        background: #ffffff13;
+        border-radius: 15px;
+        color: #bde9ff;
+    }
+    .spms-title-icon svg { width: 27px; height: 27px; }
+    .spms-title-content { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+    .spms-banner .spms-title-content :is(h1,h2) { color: white; letter-spacing: -.025em; }
+    .spms-banner .spms-title-content p { color: #dce8ff; font-size: 14px; line-height: 1.55; }
+    .spms-banner .spms-title-content p:first-child:not(:last-child) { color: #b1dfef; font-weight: 700; font-size: 10.5px; }
+    .spms-title-content > .flex { flex-wrap: wrap; }
+    .spms-title-content > .flex > div:first-child { flex: 1 1 55%; }
+    .spms-title-content > .flex > div:nth-child(2) { flex: 1 1 340px; justify-content: flex-end; }
+    .spms-title-content .flex > * { min-width: 0; }
+    .spms-banner .spms-title-content :is(a,button) {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 43px;
+        padding: 9px 16px;
+        border: 1px solid #d8e5fb;
+        border-radius: 9px;
+        color: #1e3971;
+        background: white;
+        font-weight: 650;
+        font-size: 13px;
+        line-height: 1.4;
+        text-align: center;
+    }
+    .spms-banner .spms-title-content :is(a,button):hover { background: #e8f3ff; }
+    .spms-banner .spms-title-content :is(a,button):focus-visible { outline: 3px solid #8de5ff; outline-offset: 3px; }
+    .spms-banner .spms-title-content .flex > p:only-of-type { flex-basis: 100%; }
+    .spms-banner .spms-title-content .flex > a + a { background: #1b376d; border-color: #ffffff75; color: #fff; }
+    .spms-banner .spms-title-content .flex > a + a:hover { background: #284980; }
+
+    /* Section navigation and cards. Keep the sidebar's selected colors. */
+    .spms-workspace main :is(.spms-page-tabs,.spms-section-nav) {
+        padding: 6px;
+        border: 1px solid var(--ao-border);
+        border-radius: 13px;
+        background: #fff;
+        gap: 4px;
+        box-shadow: var(--card-shadow);
+    }
+    .spms-workspace main :is(.spms-page-tabs,.spms-section-nav) > a {
+        border: 0;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 550;
+        padding: 9px 16px;
+        color: #4b5d79;
+        justify-content: center;
+    }
+    .spms-workspace main :is(.spms-page-tabs,.spms-section-nav) > a:is([aria-selected=true],[aria-current=location]) {
+        background: #e7efff;
+        color: #274787;
+        font-weight: 700;
+        box-shadow: inset 0 0 0 1px #d3e1ff;
+    }
+    .spms-workspace main :is(.spms-page-tabs,.spms-section-nav) > a:hover { background: #eef4fd; }
+    .spms-workspace main :is(section,article,div,form).bg-white:is(.border,.shadow-sm,.shadow,.rounded-xl,.rounded-2xl):not([role=listbox]),
+    .spms-workspace main .planning-card, .spms-workspace main .spms-directory-card,
+    .spms-workspace .spms-shortcut-links a, .spms-workspace main .spms-inbox > div {
+        border-radius: 14px;
+        border-color: var(--ao-border);
+        box-shadow: var(--card-shadow);
+    }
+    .spms-workspace main :is(.spms-inbox > .bg-blue-50) { border-inline-start: 4px solid #4064d8; background: #edf4ff; }
+    .spms-workspace main :is(h2,h3).text-lg, .spms-workspace main .planning-card > h2,
+    .spms-workspace main .spms-quick-actions h2 { font-size: 17px; font-weight: 700; letter-spacing: -.02em; }
+    .spms-workspace main .spms-shortcut-links a:hover { border-color: #93aee7; box-shadow: 0 4px 14px #1d377111; }
+    .spms-workspace main .spms-shortcut-links a > span:first-child { font-size: 14px; font-weight: 650; }
+    .spms-workspace main .spms-shortcut-links a small { font-size: 12.5px; }
+    .spms-workspace main .spms-shortcut-links a > span:last-child { color: #34508e; background: #eaf1fb; }
+    .spms-workspace main :is(.spms-alert,[role=alert],[data-api-error]) { border-radius: 10px; }
+    .spms-workspace main :is(.spms-action,.spms-button) { border-radius: 9px; }
+    .spms-workspace main :is(.spms-status,.spms-badge) { border-radius: 999px; padding: 5px 10px; font-weight: 600; }
+    .spms-workspace main .spms-action:not([data-action-icon-only]) { overflow-wrap: normal; }
+    .spms-workspace main .spms-action-label { word-break: normal; overflow-wrap: break-word; }
+
+    /* Form controls, tables and evidence. */
+    .spms-workspace main :is(form,.spms-table-toolbar,.planning-card) label { font-size: 13px; font-weight: 550; }
+    .spms-workspace main form :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea),
+    .spms-workspace main .spms-table-toolbar input, .spms-workspace main .spms-search-box,
+    .spms-guest .spms-sign-in :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea) {
+        border-radius: 9px;
+        max-width: 100%;
+    }
+    .spms-workspace main :is(input:not([type=checkbox],[type=radio]),select,textarea):focus-visible,
+    .spms-guest .spms-sign-in input:focus-visible { outline: 3px solid #92b3fc80; outline-offset: 1px; }
+    .spms-workspace main form input[type=file]:not(.sr-only,.hidden) {
+        padding: 8px;
+        background: #f7faff;
+        border: 1px dashed #a5bcdf;
+        color: #435876;
+        width: 100%;
+        font-size: 13px;
+    }
+    .spms-workspace main form input[type=file]:not(.sr-only,.hidden)::file-selector-button {
+        font: inherit; font-weight: 650; margin: 0 10px 0 0; border: 0; padding: 10px 14px;
+        background: #e0eaff; color: #234379; border-radius: 7px; cursor: pointer;
+    }
+    .spms-workspace main :is(form[method=get i], .spms-table-toolbar) > * { min-width: 0; }
+    .spms-workspace main .spms-directory-filters {
+        padding: 16px 18px;
+        border-radius: 14px;
+        background: #fff;
+        border: 1px solid var(--ao-border);
+    }
+    .spms-workspace main .spms-table-toolbar { background: #fbfcff; border-color: var(--ao-border); border-radius: 14px 14px 0 0; }
+    .spms-workspace main :is(.spms-responsive-table,.planning-table) th { font-weight: 700; color: #405574; font-size: 11px; }
+    .spms-workspace main :is(.spms-responsive-table,.planning-table) thead { background: #eff4fb; }
+    .spms-workspace main :is(.spms-responsive-table,.planning-table) tbody tr:hover { background: #f5f9ff; }
+    .spms-workspace main .spms-responsive-table td[colspan]:only-child { font-size: 14px; color: #566782; padding-block: 26px; }
+    .spms-workspace main details.planning-card > summary { font-weight: 650; color: #203961; }
+    .spms-workspace main details.planning-card[open] > summary { margin-bottom: 16px; padding-bottom: 13px; border-bottom: 1px solid #dee7f4; }
+    .spms-workspace main #target-entry > details { border-left: 4px solid #7e96c5; }
+    .spms-workspace main #target-entry > #import-targets { border-left-color: #119988; }
+    .spms-workspace main .planning-form :is(input,textarea,select) { margin-bottom: 4px; }
+    .spms-workspace main form input[type=file].sr-only { width: 1px; height: 1px; min-height: 0; padding: 0; }
+    .spms-topbar .spms-assistant { flex: none; }
+    .spms-topbar .spms-chat-launcher {
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        color: #2e4c86; background: #edf4ff; border: 1px solid #dae6fa; padding: 0 12px;
+        min-width: 44px; border-radius: 10px; font-weight: 650; font-size: 13px;
+    }
+    .spms-topbar .spms-chat-launcher:is(:hover,[aria-expanded=true]) { background: #dfeaff; }
+    .spms-topbar .spms-assistant #spms-ai-chat {
+        position: absolute; top: calc(100% + 8px); right: 0; z-index: 50;
+        max-height: calc(100dvh - 126px); width: min(100%, 385px);
+    }
+    .spms-assistant #spms-ai-chat > header { background: linear-gradient(110deg,#122454,#264585); }
+    .spms-assistant #spms-ai-chat textarea { border-radius: 9px; }
+
+    /* Report choices and personal progress */
+    .spms-report-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(218px,100%),1fr)); gap: 14px; margin-top: 15px; }
+    .spms-report-option {
+        --text: #3359be;
+        --tint: #e7eeff;
+        display: flex; align-items: center; gap: 12px;
+        padding: 18px; background: #fff; border-radius: 14px; border: 1px solid var(--ao-border);
+        box-shadow: var(--card-shadow);
+    }
+    .spms-report-option[data-report=dpcr] { --text: #08796e; --tint: #ddf6f1; }
+    .spms-report-option[data-report=upcr] { --text: #744ab9; --tint: #f0eaff; }
+    .spms-report-option[data-report=ipcr] { --text: #9e5500; --tint: #fff1d7; }
+    .spms-report-option svg { width: 46px; height: 46px; border-radius: 13px; padding: 11px; color: var(--text); background: var(--tint); }
+    .spms-report-option small { display: block; color: #576986; font-size: 12px; }
+    .spms-report-option strong { display: block; color: #1b3258; font-size: 15px; font-weight: 700; }
+    .spms-report-option span:last-child { color: var(--text); margin-left: auto; font-size: 20px; }
+    .spms-report-option:hover { border-color: var(--text); box-shadow: 0 4px 14px #1d377111; }
+    .spms-form-count { margin-left: 6px; color: #315180; background: #eaf1fb; padding: 4px 9px; border-radius: 14px; font-size: 12px; font-weight: 600; }
+    .spms-workspace #main-content :is(#report-generation-history,#historical-report-forms,#finished-report-forms) {
+        padding: clamp(14px,2vw,24px);
+        border: 1px solid var(--ao-border);
+        border-radius: 14px;
+        background: white;
+        box-shadow: var(--card-shadow);
+    }
+    .spms-personal { margin: 12px 0 20px; font-variant-numeric: tabular-nums; }
+    .spms-personal .ao-banner nav:empty { display: none; }
+    .spms-progress-layout { display: grid; grid-template-columns: 1.45fr 1fr; gap: 18px; margin-bottom: 20px; }
+    .spms-progress-layout > * { min-width: 0; }
+    .spms-progress-layout .ao-ring { max-width: 150px; }
+    .spms-progress-layout .ao-report li { grid-template-columns: 10px 1fr auto 48px; }
+    .spms-summary-list { display: grid; gap: 12px; }
+    .spms-summary-list .ao-card { font-size: 14px; color: #31486b; }
+    .spms-summary-list strong { margin: 0 0 0 auto; font-size: 25px; }
+    .spms-summary-list .ao-card:hover { border-color: var(--ao-border); box-shadow: var(--card-shadow); }
+
+    /* Entry and recovery screens */
+    body.spms-guest { border: 0; background: radial-gradient(ellipse at top left,#e6f0ff,transparent 57%), #f3f7fc; }
+    .spms-access { display: grid; min-height: 100vh; min-height: 100dvh; align-items: center; padding: 30px 20px; }
+    .spms-access-card {
+        width: min(950px,100%); margin-inline: auto; min-width: 0; display: grid;
+        grid-template-columns: 1fr 1fr; border-radius: 22px; overflow: hidden;
+        border: 1px solid #dce5f0; background: white; box-shadow: 0 16px 52px #21355f16;
+    }
+    .spms-access-brand { flex-direction: column; align-items: flex-start; padding: 52px 42px 220px; gap: 32px; }
+    .spms-access-brand .ao-campus { width: 114%; left: -12%; bottom: 10px; height: auto; opacity: .62; }
+    .spms-access-brand img { padding: 5px; background: white; border-radius: 50%; }
+    .spms-access-name { font-size: clamp(32px,4vw,44px); font-weight: 750; letter-spacing: -.04em; margin-top: 10px; }
+    .spms-access-brand p:last-child { color: #d7e7ff; font-size: 15px; }
+    .spms-guest .spms-access .spms-sign-in { box-shadow: none; padding: 40px; align-self: center; min-width: 0; }
+    .spms-access .spms-sign-in h1 { font-size: 28px; text-align: left; }
+    .spms-access .spms-sign-in button[type=submit] { border-radius: 9px; font-weight: 650; }
+}
+@media screen and (min-width: 768px) and (max-width: 1100px) {
+    .spms-progress-layout { grid-template-columns: minmax(0,1fr); }
+    .spms-progress-layout .ao-ring { max-width: 145px; }
+    .spms-summary-list { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .spms-summary-list .ao-card { flex-wrap: wrap; font-size: 13px; }
+    .spms-summary-list .ao-card span { order: 3; flex-basis: 100%; }
+}
+@media screen and (max-width: 1000px) {
+    .spms-workspace .spms-banner { align-items: flex-start; padding: 20px; gap: 14px; }
+    .spms-title-content > .flex > div:nth-child(2) { justify-content: flex-start; }
+    .spms-banner .ao-campus { opacity: .17; }
+    .spms-banner .spms-title-content .flex > * { min-width: 0; max-width: 100%; }
+    .spms-workspace main .spms-directory-filters { grid-template-columns: 1fr; }
+}
+@media screen and (max-width: 1180px) {
+    .spms-topbar .spms-chat-launcher { padding: 0; }
+    .spms-topbar .spms-chat-launcher span { display: none; }
+}
+@media screen and (max-width: 767px) {
+    .spms-workspace .spms-topbar-tools { gap: 3px; }
+    .spms-workspace .spms-period-reference { margin-right: auto; }
+    .spms-workspace .spms-topbar-tools > .relative { margin-left: 0; gap: 2px; }
+    .spms-topbar .spms-assistant #spms-ai-chat { max-height: calc(100dvh - 200px); }
+    .spms-access { padding: 16px; }
+    .spms-access-card { grid-template-columns: 1fr; max-width: 470px; }
+    .spms-access-brand { flex-direction: row; align-items: center; padding: 22px; gap: 16px; }
+    .spms-access-brand img { width: 54px; height: 54px; }
+    .spms-access-brand .ao-campus { width: 70%; left: 42%; opacity: .17; bottom: 0; }
+    .spms-access-brand .ao-kicker { font-size: 9px; letter-spacing: .08em; }
+    .spms-access-name { margin-top: 3px; font-size: 24px; }
+    .spms-access-brand p:last-child { font-size: 12px; }
+    .spms-guest .spms-access .spms-sign-in { padding: 22px; }
+    .spms-workspace .spms-banner { padding: 18px; }
+    .spms-banner .spms-title-icon { display: none; }
+    .spms-title-content > .flex > div:first-child,
+    .spms-title-content > .flex > div:nth-child(2) { flex-basis: auto; }
+    .spms-title-content > .flex > div:nth-child(2).flex { gap: 8px; }
+    .spms-title-content > .flex > div:nth-child(2) > a { flex: 1 1 135px; }
+    .spms-banner .spms-title-content .flex > p:only-of-type { font-size: 12px; }
+    .spms-personal .ao-banner nav:has(> a:only-child) { grid-template-columns: minmax(0,1fr); }
+    .spms-banner .spms-title-content :is(h1,h2) { font-size: 22px; }
+    .spms-banner .spms-title-content p { font-size: 13px; }
+    .spms-workspace main :is(.spms-section-nav,.spms-page-tabs) > a { flex: 1 1 auto; padding-inline: 10px; }
+    .spms-workspace main .spms-page-tabs[aria-label="Report sections"] { display: grid; grid-template-columns: 1fr 1fr; text-align: center; }
+    .spms-report-options { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+    .spms-report-option { flex-wrap: wrap; padding: 13px; gap: 8px; }
+    .spms-report-option:only-child { grid-column: 1/-1; }
+    .spms-report-option:not(:only-child) span:first-of-type { order: 3; width: 100%; }
+    .spms-report-option svg { height: 36px; width: 36px; padding: 8px; }
+    .spms-report-option strong { font-size: 14px; }
+    .spms-progress-layout { grid-template-columns: minmax(0,1fr); gap: 12px; }
+    .spms-progress-layout .ao-report { flex-direction: column; gap: 10px; }
+    .spms-progress-layout .ao-report ul { width: 100%; }
+    .spms-workspace main :is(.planning-card,.bg-white.p-6) { padding: 16px; }
+    .spms-workspace main .planning-card > .flex { flex-wrap: wrap; }
+    .spms-workspace main .spms-inbox > div { padding: 16px; }
+}

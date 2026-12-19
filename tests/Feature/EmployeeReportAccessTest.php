@@ -24,7 +24,10 @@ class EmployeeReportAccessTest extends TestCase
             $this->post(route($resource.'.store'), [])->assertForbidden();
         }
         $this->get(route('ipcrs.create'))->assertOk();
-        $this->get(route('reports.index'))->assertOk()->assertSee('Prepare IPCR')->assertDontSee('Prepare OPCR');
+        $this->get(route('reports.index'))->assertOk()
+            ->assertSee('Prepare IPCR')->assertDontSee('Prepare OPCR')
+            ->assertSee('Generate IPCR')->assertDontSee('Generate OPCR')
+            ->assertDontSee('Generate DPCR')->assertDontSee('Generate UPCR');
         foreach (['reports.show', 'reports.pdf', 'reports.excel'] as $route) {
             $this->get(route($route, 'upcr'))->assertForbidden();
         }
@@ -36,6 +39,20 @@ class EmployeeReportAccessTest extends TestCase
             ->assertDontSee('Another employee private commitment');
         $this->get(route('reports.show', 'ipcr'))->assertOk()
             ->assertSee('My personal commitment')->assertDontSee('Another employee private commitment');
+    }
+
+    public function test_admin_can_open_all_four_report_choices_from_the_current_reports_tab(): void
+    {
+        $this->seed(\Database\Seeders\RoleSeeder::class);
+        $admin = User::factory()->create();
+        $admin->assignRole('Administrator');
+        $response = $this->actingAs($admin)->get(route('reports.index'))->assertOk()
+            ->assertSee('id="current-report-forms"', false)
+            ->assertSee('id="generate-heading"', false);
+        foreach (['opcr', 'dpcr', 'upcr', 'ipcr'] as $type) {
+            $response->assertSee('Generate '.strtoupper($type))
+                ->assertSee('href="'.route('reports.show', $type).'"', false);
+        }
     }
 
     public function test_my_reports_shows_the_forms_users_prepare_for_their_roles(): void

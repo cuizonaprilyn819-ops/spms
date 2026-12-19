@@ -225,6 +225,8 @@ class DashboardTest extends TestCase
             ->assertSee('Total Accomplishments')
             ->assertSee('Accomplished Targets')
             ->assertSee('Target Accomplishment Status')
+            ->assertSee('class="ao-ring"', false)
+            ->assertSee('100.0%')
             ->assertSee('Completed');
     }
 

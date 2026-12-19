@@ -1,4 +1,8 @@
-<div x-data="aiChat" data-endpoint="{{ route('assistant.chat') }}" data-user-id="{{ auth()->id() }}" class="spms-assistant fixed bottom-5 right-5 z-50" @keydown.escape.window="if (open) toggle()">
+<div x-data="aiChat" data-endpoint="{{ route('assistant.chat') }}" data-user-id="{{ auth()->id() }}" class="spms-assistant" @keydown.escape.window="if (open) toggle()" @click.outside="open = false">
+    <button type="button" x-ref="launcher" @click="toggle()" :aria-expanded="open" aria-controls="spms-ai-chat" aria-label="Open SPMS AI assistant" title="SPMS Assistant" class="spms-chat-launcher">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-5 w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h8M8 14h5M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2V11.5a9.5 9.5 0 0 1 19 0Z"/></svg>
+        <span>AI assistant</span>
+    </button>
     <section x-show="open" style="display: none" id="spms-ai-chat" aria-labelledby="spms-ai-title" class="mb-3 flex w-[calc(100vw-2.5rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl" role="region">
         <header class="flex items-center justify-between bg-spms-navy px-4 py-3 text-white">
             <div><h2 id="spms-ai-title" class="font-bold">SPMS Assistant</h2><p class="text-xs text-blue-100">Help with targets and reports</p></div>
@@ -27,7 +31,4 @@
             <p class="mt-2 text-[11px] text-gray-500">Messages are sent to OpenAI. Review AI suggestions before using them. Draft text stays when minimized.</p>
         </div>
     </section>
-    <button type="button" x-ref="launcher" @click="toggle()" :aria-expanded="open" aria-controls="spms-ai-chat" aria-label="Open SPMS AI assistant" class="ml-auto flex h-14 w-14 items-center justify-center rounded-full bg-spms-navy text-white shadow-lg ring-4 ring-white hover:bg-blue-800 focus:outline-none focus:ring-blue-300">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-7 w-7" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h8M8 14h5M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2V11.5a9.5 9.5 0 0 1 19 0Z"/></svg>
-    </button>
 </div>

@@ -8,7 +8,7 @@
     <x-slot name="header">
         <div>
             <h2 class="text-xl font-bold leading-tight text-spms-ink">My Reports</h2>
-            <p class="mt-1 text-sm text-gray-500">Prepare and find your report forms in one place.</p>
+            <p class="mt-1 text-sm text-gray-500">Prepare a form, generate a report or find an approved copy.</p>
         </div>
     </x-slot>
 
@@ -20,21 +20,34 @@
                 @include('historical-pcrs.cards', ['items' => $historicalPcrs->take(4)])
             </section>
             <div id="current-report-forms">
-            <p class="mb-4 text-sm text-slate-500">Generate reports anytime, before or after the evaluation period. Unrecorded accomplishments remain blank. All generations are logged.</p>
-            <div class="mb-6 flex flex-wrap gap-3">
-                @foreach($reports as $type => $title)
-                    <a class="font-semibold text-spms-navy underline" href="{{ route('reports.show', $type) }}">Generate {{ strtoupper($type) }}</a>
-                @endforeach
-            </div>
+            <section class="mb-6" aria-labelledby="generate-heading">
+                <h3 id="generate-heading" class="text-lg font-bold">Generate a report</h3>
+                <p class="mt-1 text-sm text-slate-500">Choose a report to preview it. Missing accomplishments stay blank. Each generation is logged.</p>
+                <div class="spms-report-options" data-action-plain>
+                    @foreach($reports as $type => $title)
+                        @php
+                            [$level, $icon] = match($type) {
+                                'opcr' => ['Office', 'offices'], 'dpcr' => ['Division', 'planning'],
+                                'upcr' => ['Unit', 'employees'], 'ipcr' => ['Individual', 'movs'],
+                            };
+                        @endphp
+                        <a href="{{ route('reports.show', $type) }}" class="spms-report-option" data-report="{{ $type }}">
+                            <x-workspace-icon :section="$icon" />
+                            <span><small>{{ $level }}</small><strong>Generate {{ strtoupper($type) }}</strong></span>
+                            <span aria-hidden="true">→</span>
+                        </a>
+                    @endforeach
+                </div>
+            </section>
             <section class="mb-10" aria-labelledby="my-report-forms-heading">
                 <h3 id="my-report-forms-heading" class="text-lg font-bold text-spms-ink">My report forms</h3>
-                <p class="mt-1 text-sm text-slate-500">Campus Directors prepare OPCR and personal IPCR. Division Heads prepare DPCR and Unit Heads prepare UPCR, each with a personal IPCR. Legacy Supervisors prepare DPCR or UPCR according to their office level. Employees prepare IPCR only.</p>
-                <div class="mt-4 grid gap-4 lg:grid-cols-2">
+                <p class="mt-1 text-sm text-slate-500">Open an existing form{{ Auth::user()->office_id ? ' or prepare a new one for your role' : ' to review its details' }}.</p>
+                <div class="mt-4 grid gap-4 {{ count($myReportTypes) > 1 ? 'lg:grid-cols-2' : '' }}">
                     @foreach ($myReportTypes as $type => $label)
                         <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                             <div class="flex flex-wrap items-start justify-between gap-3">
                                 <div>
-                                    <h4 class="text-base font-bold text-spms-ink">{{ strtoupper($type) }}</h4>
+                                    <h4 class="text-base font-bold text-spms-ink">{{ strtoupper($type) }} <span class="spms-form-count">{{ number_format($myReports[$type]->total()) }} {{ Str::plural('form', $myReports[$type]->total()) }}</span></h4>
                                     <p class="mt-1 text-sm text-slate-500">{{ $label }}</p>
                                 </div>
                                 @if(Auth::user()->office_id)
@@ -45,7 +58,7 @@
                                 @forelse ($myReports[$type] as $report)
                                     <a href="{{ route($type.'s.show', $report) }}" class="flex items-center justify-between gap-3 py-3 text-sm hover:text-spms-navy">
                                         <span class="min-w-0 truncate font-semibold text-spms-ink">{{ $report->title }}</span>
-                                        <span class="spms-badge shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-600" data-tone="neutral">{{ $report->status }}</span>
+                                        <span class="spms-badge shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-600" data-tone="{{ match($report->status) { 'approved' => 'success', 'returned' => 'warning', 'submitted', 'resubmitted' => 'info', default => 'neutral' } }}">{{ $report->status }}</span>
                                     </a>
                                 @empty
                                     <p class="py-4 text-sm text-slate-500">No {{ strtoupper($type) }} forms yet.</p>
@@ -81,7 +94,7 @@
                 </div>
 
                 <div class="mt-4 flex flex-wrap gap-2" aria-label="Filter finished reports">
-                    <a href="{{ route('reports.index') }}" class="rounded-full px-4 py-2 text-xs font-semibold {{ $selectedType === null ? 'bg-spms-navy text-white' : 'bg-white text-spms-navy ring-1 ring-slate-200 hover:bg-spms-tint' }}">All</a>
+                    <a href="{{ route('reports.index') }}#finished-report-forms" class="rounded-full px-4 py-2 text-xs font-semibold {{ $selectedType === null ? 'bg-spms-navy text-white' : 'bg-white text-spms-navy ring-1 ring-slate-200 hover:bg-spms-tint' }}">All</a>
                     @foreach($reports as $type => $title)
                         <a href="{{ route('reports.index', ['type' => $type]) }}" class="rounded-full px-4 py-2 text-xs font-semibold {{ $selectedType === $type ? 'bg-spms-navy text-white' : 'bg-white text-spms-navy ring-1 ring-slate-200 hover:bg-spms-tint' }}">{{ strtoupper($type) }} <span class="opacity-70">{{ number_format($finishedCounts[$type]) }}</span></a>
                     @endforeach

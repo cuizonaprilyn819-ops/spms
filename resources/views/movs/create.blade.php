@@ -157,7 +157,7 @@
                         <x-input-error :messages="$errors->get('file')" class="mt-2" />
                     </div>
 
-                    <div class="flex items-center justify-end gap-3">
+                    <div class="flex flex-wrap items-center justify-end gap-3">
                         <a href="{{ route('movs.index') }}" class="rounded-lg border border-gray-300 px-5 py-3 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Cancel</a>
                         <x-primary-button>{{ $questionnaire ? 'Upload files and analyze answers' : 'Upload MOV and analyze files' }}</x-primary-button>
                     </div>

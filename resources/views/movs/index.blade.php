@@ -7,9 +7,9 @@
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             @if(session('status'))<p role="status" class="mb-4 rounded-lg bg-blue-50 p-4 text-sm">{{ session('status') }}</p>@endif
             <section class="mb-6 rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
-                <div class="flex items-center justify-between gap-4">
+                <div class="flex flex-wrap items-center justify-between gap-4">
                     <h3 class="text-lg font-bold text-spms-ink">My Report Evidence</h3>
-                    <a href="{{ route('movs.create', request()->only('performance_target_id')) }}" class="font-semibold text-spms-navy underline">Upload MOV</a>
+                    <a href="{{ route('movs.create', request()->only('performance_target_id')) }}" class="spms-button spms-button-primary inline-flex">Upload MOV</a>
                 </div>
                 @forelse($reportMovs as $reportMov)
                     <div class="border-b border-gray-100 py-4">

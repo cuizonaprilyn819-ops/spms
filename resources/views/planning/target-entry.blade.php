@@ -34,7 +34,10 @@
             @include('target-documents.upload-form', ['cycles' => $openCycles, 'defaultCycleId' => $defaultCycleId])
         </details>
     @endif
-    <a class="font-semibold text-blue-800 underline" href="{{ route('target-documents.index') }}">Previously uploaded documents</a>
+    <a class="spms-button spms-button-secondary inline-flex" href="{{ route('target-documents.index') }}">
+        <x-workspace-icon section="historical-pcrs" class="h-5 w-5" />
+        Previously uploaded documents
+    </a>
     @if($manualEntries->isNotEmpty())
         <details class="planning-card" @if(request()->has('manual_page')) open @endif>
             <summary>Previously entered targets</summary>

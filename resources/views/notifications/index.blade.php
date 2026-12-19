@@ -23,7 +23,7 @@
                 </div>
             @endif
 
-            <div class="space-y-3">
+            <div class="spms-inbox space-y-3">
                 @forelse ($notifications as $notification)
                     <div class="rounded-lg border {{ $notification->read_at ? 'border-gray-200 bg-white' : 'border-blue-200 bg-blue-50' }} p-5 shadow-sm">
                         <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -57,7 +57,9 @@
                     </div>
                 @empty
                     <div class="rounded-lg border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-500 shadow-sm">
-                        No notifications yet.
+                        <x-workspace-icon section="notifications" class="mx-auto mb-3 h-8 w-8 text-spms-navy" />
+                        <h3 class="font-semibold">No notifications yet.</h3>
+                        <p class="mt-1">Updates about your targets and reports will appear here.</p>
                     </div>
                 @endforelse
             </div>
