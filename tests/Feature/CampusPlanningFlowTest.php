@@ -187,6 +187,53 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertStringContainsString('Approved source passage for review', PerformanceTarget::findOrFail($document->fresh()->performance_target_id)->source_evidence);
     }
 
+    public function test_document_prefill_maps_supported_units_to_verified_branches_and_confirms_edited_values_once(): void
+    {
+        $root = $this->root();
+        $document = \App\Models\TargetDocument::create(['created_by' => $this->admin->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'original_name' => 'source.pdf', 'path' => 'source.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
+        $input = $document->drafts()->create(['proposal' => ['title' => 'Extracted title', 'success_indicator' => 'Two documented deployments',
+            'source_excerpt' => 'Source passage', 'suggested_offices' => [
+                ['office_id' => $this->unit->id, 'reason' => 'Recorded deployment duties'],
+                ['office_id' => $this->otherCampus->id, 'reason' => 'Outside this campus'],
+            ]]]);
+        $prefill = app(GuidedTargetPlanning::class)->documentPrefill($root, $input->proposal);
+        $this->assertSame([$this->department->id], $prefill['recipient_ids']);
+        $this->assertSame([$this->campus->campus_id], $prefill['campus_ids']);
+        $this->assertStringContainsString('Recorded deployment duties', $prefill['matching_reason']);
+        $this->assertSame('Two documented deployments', $prefill['standards']);
+        $this->assertSame([], $prefill['allocation_quantities']);
+        $direct = app(GuidedTargetPlanning::class)->documentPrefill($root, ['suggested_offices' => [
+            ['office_id' => $this->department->id, 'reason' => 'Source allocation', 'allocated_target_value' => 2],
+        ]]);
+        $this->assertSame([$this->department->id => 2], $direct['allocation_quantities']);
+        $data = [...$this->data(), 'document_draft_id' => $input->id, 'confirm_now' => 1, 'target' => 'Human edited title',
+            'allocation_quantities' => [$this->department->id => 2]];
+        $this->actingAs($this->admin)->post(route('planning.scope-store', $root), $data)->assertSessionHasErrors('confirmed');
+        $this->assertDatabaseCount('target_scope_drafts', 0);
+        $this->post(route('planning.scope-store', $root), [...$data, 'confirmed' => 1])->assertSessionHasNoErrors()->assertRedirect(route('planning.show', $root));
+        $target = PerformanceTarget::findOrFail($input->fresh()->performance_target_id);
+        $this->assertSame('Human edited title', $target->target);
+        $this->assertEquals(2, $target->scope_metadata['allocation_quantities'][$this->department->id]);
+        $this->assertSame('draft', $root->fresh()->state);
+        $this->assertDatabaseHas('target_eligibilities', ['performance_target_id' => $target->id, 'office_id' => $this->department->id]);
+        $this->post(route('planning.scope-store', $root), [...$data, 'confirmed' => 1])->assertForbidden();
+        $this->assertDatabaseCount('performance_targets', 1);
+        $this->assertDatabaseCount('target_scope_drafts', 1);
+    }
+
+    public function test_reviewed_department_shares_cannot_exceed_total_or_include_another_branch(): void
+    {
+        $root = $this->root();
+        $this->actingAs($this->admin);
+        foreach ([[$this->department->id => 3], [$this->otherCampus->id => 1], [$this->department->id => 1.5]] as $shares) {
+            $this->post(route('planning.scope-store', $root), [...$this->data(), 'allocation_quantities' => $shares,
+                'confirm_now' => 1, 'confirmed' => 1])->assertSessionHasErrors('scope');
+        }
+        $this->assertDatabaseCount('performance_targets', 0);
+        $this->assertDatabaseCount('target_scope_drafts', 0);
+    }
+
     public function test_individual_proposal_moves_unit_department_campus_before_any_parent_plan_exists(): void
     {
         $this->actingAs($this->employee)->post('/api/planning/proposals', [...$this->data(), 'evaluation_cycle_id' => $this->cycle->id])->assertSuccessful();

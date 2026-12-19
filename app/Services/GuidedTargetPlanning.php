@@ -29,6 +29,42 @@ class GuidedTargetPlanning
         ];
     }
 
+    public function documentPrefill(CommitmentPlan $plan, array $proposal): array
+    {
+        $context = $this->reviewContext($plan);
+        $suggestions = collect($proposal['suggested_offices'] ?? []);
+        $selected = collect();
+        $reasons = [];
+        $allocations = [];
+        foreach ($suggestions as $suggestion) {
+            $office = Office::whereKey($suggestion['office_id'] ?? null)->where('is_active', true)->first();
+            if (! $office || ! $office->hierarchy_verified_at) {
+                continue;
+            }
+            $branch = $context['offices']->first(fn ($department) => $department->is_active
+                && $department->hierarchy_verified_at
+                && in_array($department->id, $this->planning->organization->ancestors($office), true));
+            if ($branch) {
+                $selected->put($branch->id, $branch);
+                $reasons[] = $office->name.': '.($suggestion['reason'] ?? 'Review the source responsibility.');
+                if ($office->is($branch) && is_numeric($suggestion['allocated_target_value'] ?? null)) {
+                    $allocations[$branch->id] = $suggestion['allocated_target_value'];
+                }
+            }
+        }
+
+        return [
+            'coverage' => 'departments',
+            'campus_ids' => $selected->pluck('campus_id')->filter()->unique()->values()->all(),
+            'recipient_ids' => $selected->keys()->all(),
+            'allocation_quantities' => $allocations,
+            'quantity_basis' => 'total',
+            'matching_reason' => mb_substr(implode("\n", $reasons), 0, 5000),
+            'standards' => $proposal['success_indicator'] ?? '',
+            'measurement' => in_array(mb_strtolower(trim($proposal['unit_of_measure'] ?? '')), ['%', 'percent', 'percentage']) ? 'rate' : 'count',
+        ];
+    }
+
     public function normalize(CommitmentPlan $plan, array $data): array
     {
         abort_unless($plan->level === 'opcr' && ! $plan->parent_id, 422, 'Set scope on the root OPCR; campus plans fetch their parent targets.');
@@ -76,6 +112,17 @@ class GuidedTargetPlanning
         }
         $metadata = ['coverage' => $data['coverage'], 'campus_ids' => $campuses, 'recipient_ids' => $ids,
             'entered_quantity' => $entered, 'quantity_basis' => $data['quantity_basis'], 'matching_reason' => $data['matching_reason']];
+        $allocations = collect($data['allocation_quantities'] ?? [])->filter(fn ($value) => $value !== null && $value !== '');
+        if ($allocations->isNotEmpty()) {
+            if ($data['measurement'] !== 'count' || $data['quantity_basis'] !== 'total'
+                || $allocations->keys()->contains(fn ($id) => ! in_array((int) $id, $ids, true))
+                || $allocations->contains(fn ($value) => ! is_numeric($value) || $value <= 0 || (($data['whole_numbers'] ?? true) && floor((float) $value) !== (float) $value))
+                || round($allocations->sum(), 2) > round($total, 2)) {
+                $this->fail('Review department quantities: use selected departments, preserve count precision and do not exceed the combined total.');
+            }
+            $metadata['allocation_quantities'] = $allocations->all();
+        }
+        unset($data['allocation_quantities']);
         unset($data['coverage'], $data['campus_ids'], $data['recipient_ids'], $data['quantity_basis'], $data['matching_reason']);
 
         return [...$data, 'quantity' => $total, 'scope_metadata' => $metadata];

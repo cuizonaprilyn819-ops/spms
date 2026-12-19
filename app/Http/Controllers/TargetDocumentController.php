@@ -358,6 +358,9 @@ class TargetDocumentController extends Controller
 
             return view('planning.import', [
                 'draft' => $draft, 'plans' => $plans, 'scope' => $scope, 'scopeDraft' => $scopeDraft,
+                'approvedPlans' => CommitmentPlan::where('evaluation_cycle_id', $cycle->id)->where('level', 'opcr')
+                    ->whereNull('parent_id')->where('state', 'approved')->with('office')->get()
+                    ->filter(fn ($existing) => app(PlanningOrganization::class)->canPrepare($request->user(), $existing)),
                 'preview' => $scopeDraft ? $guided->normalize($plan, $scopeDraft->payload) : null,
             ]);
         }

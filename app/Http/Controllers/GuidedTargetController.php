@@ -60,6 +60,9 @@ class GuidedTargetController extends Controller
     {
         $this->manage($r, $plan);
         $data = $r->validate(CommitmentPlanningController::targetRules() + self::scopeRules());
+        if ($r->boolean('confirm_now')) {
+            $r->validate(['confirmed' => ['accepted']]);
+        }
         $this->guided->normalize($plan, $data);
         $document = $r->filled('document_draft_id') ? TargetDocumentDraft::findOrFail($r->integer('document_draft_id')) : null;
         $proposal = $r->filled('proposal_id') ? TargetProposal::findOrFail($r->integer('proposal_id')) : null;
@@ -70,7 +73,18 @@ class GuidedTargetController extends Controller
         if ($document) {
             abort_unless(! $document->performance_target_id && $document->document->evaluation_cycle_id === $plan->evaluation_cycle_id && ($r->user()->hasRole('Administrator') || $document->document->created_by === $r->user()->id), 403);
         }
-        $draft = TargetScopeDraft::create(['commitment_plan_id' => $plan->id, 'plan_revision' => $plan->revision, 'created_by' => $r->user()->id, 'document_draft_id' => $document?->id, 'proposal_id' => $proposal?->id, 'payload' => $data]);
+        $draft = \Illuminate\Support\Facades\DB::transaction(function () use ($plan, $r, $document, $proposal, $data) {
+            $draft = TargetScopeDraft::create(['commitment_plan_id' => $plan->id, 'plan_revision' => $plan->revision, 'created_by' => $r->user()->id, 'document_draft_id' => $document?->id, 'proposal_id' => $proposal?->id, 'payload' => $data]);
+            if ($r->boolean('confirm_now')) {
+                $this->guided->confirm($draft, $r->user());
+            }
+
+            return $draft;
+        });
+
+        if ($r->boolean('confirm_now')) {
+            return redirect()->route('planning.show', $plan)->with('status', 'Reviewed target and recipient relevance added to the OPCR draft. Commitment approval is still required.');
+        }
 
         if ($document && $r->boolean('unified_review')) {
             return redirect()->route('target-drafts.review', ['draft' => $document, 'plan' => $plan->id]);
@@ -86,6 +100,8 @@ class GuidedTargetController extends Controller
             'campus_ids' => ['sometimes', 'array', 'max:100'], 'campus_ids.*' => ['integer', Rule::exists('campuses', 'id')->where('is_active', true)],
             'recipient_ids' => ['required', 'array', 'min:1', 'max:100'], 'recipient_ids.*' => ['integer', 'distinct', Rule::exists('offices', 'id')],
             'quantity_basis' => ['required', Rule::in(['total', 'per_department'])], 'matching_reason' => ['required', 'string', 'max:5000'],
+            'allocation_quantities' => ['sometimes', 'array', 'max:100'],
+            'allocation_quantities.*' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'],
         ];
     }
 

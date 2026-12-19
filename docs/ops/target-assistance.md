@@ -50,3 +50,11 @@ retain their original scope with the feature disabled through phpunit.xml. Run b
 the full suite and focused assistance tests against disposable PostgreSQL, not an
 institutional database. Browser QA must use isolated data and label stubbed AI
 results separately from actual provider availability.
+
+## Editable document-to-OPCR review
+
+For planning-enabled periods, upload and analyze a source document, then open an extracted target against an editable root OPCR. The review prefills extracted target values, standards from the source indicator, supported department branches and participating campuses. Supported direct department quantity suggestions are editable; lower-office suggestions map to a verified department branch without inventing its quantity. Combined quantity meaning remains visible for review.
+
+Review and edit the fields, check the confirmation box, and choose **Confirm and add to OPCR draft**. The operation saves and confirms atomically, records relevance for the selected immediate branches, and leaves commitment approval separate. **Save private draft and review total** remains available. Confirmed combined department quantities prefill the department draft's linked-target quantity; they are suggestions, not reserved shares. Approval still checks availability and capacity.
+
+Workload/capacity entry is optional for workload-based calculations. Missing workload is never invented or required for manual quantities. Approved OPCRs remain protected: the import page links to an amendment instead of implying that another root can be created. Existing periods, data and approvals are unchanged; this release does not create a new testing period or open an amendment automatically.

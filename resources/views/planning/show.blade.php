@@ -48,7 +48,7 @@
 @forelse($sources as $source)
 @php($t=$source['target'])<div class="my-4 rounded border p-4"><h3>#{{ $t->id }} · {{ $t->target }}</h3><p>{{ $t->success_indicator }}</p><p>{{ $t->quantity }} {{ $t->unit }} · {{ $t->standards }}</p><p>Unallocated: {{ $source['summary']['unallocated'] ?? 'Not a divisible count' }}</p>
 @if($source['eligible'])<form class="planning-form" method="post" action="{{ route('planning.target',$plan) }}">
-@csrf<input type="hidden" name="parent_target_id" value="{{ $t->id }}"><label>Local target title (optional)<input name="local_target" maxlength="255" placeholder="Use wording appropriate to your office"></label><label>Your committed quantity<input type="number" name="quantity" min="0.01" step="0.01" value="{{ $t->measurement==='count' ? '' : $t->quantity }}" required></label>
+@csrf<input type="hidden" name="parent_target_id" value="{{ $t->id }}"><label>Local target title (optional)<input name="local_target" maxlength="255" placeholder="Use wording appropriate to your office"></label><label>Your committed quantity<input type="number" name="quantity" min="0.01" step="0.01" value="{{ $t->measurement==='count' ? ($t->scope_metadata['allocation_quantities'][$plan->office_id] ?? '') : $t->quantity }}" required></label>
 @foreach($source['suggestion']['drivers'] as $id=>$driver)
 @if($driver['office_id']===$plan->office_id && ($driver['employee_id'] ?? null)===$plan->employee_id)<p>Suggested share: {{ $source['suggestion']['shares'][$id] ?? 'Manual entry needed' }} · {{ $driver['name'] }}: {{ $driver['value'] }} · Source: {{ $driver['source'] }}</p>
 @endif
@@ -103,7 +103,7 @@
 @if($e->employee_id) · Person #{{ $e->employee_id }}
 @endif — {{ $e->reason }}</p>
 @endforeach</details>
-@if($t->measurement==='count')<details class="mt-4"><summary>Record workload / capacity for suggested shares</summary><form class="planning-form" method="post" action="{{ route('planning.driver',$t) }}">
+@if($t->measurement==='count')<details class="mt-4"><summary>Optional: workload / capacity for calculated shares</summary><p>Use this only when workload-based suggestions are needed. Reviewed source allocations and manual quantities do not require these extra inputs.</p><form class="planning-form" method="post" action="{{ route('planning.driver',$t) }}">
 @csrf
 @include('planning.recipient')<label>Common driver name and unit<input name="name" placeholder="Expected applications (cases)" required></label><div class="grid gap-3 sm:grid-cols-2"><label>Recorded driver value<input name="value" type="number" min="0.01" step="0.01" required></label><label>Maximum output capacity (optional)<input name="capacity" type="number" min="0" step="0.01"></label></div><label>Data source and period<textarea name="source" required></textarea></label><label>Valid until<input name="valid_until" type="date" min="{{ today()->toDateString() }}" required></label><button>Confirm allocation input</button></form></details>
 @endif

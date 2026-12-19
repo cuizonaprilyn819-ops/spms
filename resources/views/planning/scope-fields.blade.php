@@ -19,6 +19,7 @@
             @php($suggestion = $officeSuggestions[$office->id])
             <p class="ml-6 text-sm text-slate-600">AI suggestion @if(isset($suggestion['allocation_percentage'])) · {{ $suggestion['allocation_percentage'] }}%@endif @if(isset($suggestion['allocated_target_value'])) ({{ $suggestion['allocated_target_value'] }} of the total)@endif. {{ $suggestion['reason'] }}</p>
         @endif
+        <label class="ml-6">Suggested department quantity (optional; combined counts only)<input type="number" name="allocation_quantities[{{ $office->id }}]" min="0.01" step="0.01" value="{{ old('allocation_quantities.'.$office->id, $scope['allocation_quantities'][$office->id] ?? '') }}"></label>
         @empty<p class="spms-alert" data-tone="warning">No department branches are configured. Verify their reporting relationships and mandates before confirming a target.</p>@endforelse
     </fieldset>
     <label>What does the entered quantity mean?<select name="quantity_basis" required>
