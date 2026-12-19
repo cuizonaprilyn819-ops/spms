@@ -42,7 +42,7 @@
                     {{ $slot }}
                     <x-target-assistance />
                 </main>
-                <footer class="spms-workspace-footer"><span>SLSU SPMS</span><span>Institution-wide performance management</span></footer>
+                <footer class="spms-workspace-footer"><span>SLSU SPMS</span><span>-HINUNANGAN CAMPUS Performance Management</span></footer>
             </div>
         </div>
         @auth
