@@ -1,4 +1,7 @@
 <x-app-layout>
+    @if (isset($counts))
+        @include('admin.dashboard')
+    @else
     @if (PHP_SAPI === 'cli-server')
         {{-- The Windows PHP development server handles one request at a time. --}}
         <div class="px-6 pt-4 text-xs text-gray-500">
@@ -39,71 +42,6 @@
             @endhasanyrole
             <x-workspace-shortcuts />
             @include('planning.dashboard')
-            @role('Administrator')
-                @php
-                    $palette = ['#34508e', '#22736d', '#a16207', '#b42318', '#526475', '#687b8e'];
-                @endphp
-
-                <div class="px-4 sm:px-0">
-                    <div class="spms-dashboard-intro">
-                        <div>
-                            <p class="text-xs font-medium text-slate-500">System administrator overview</p>
-                            <h1 class="mt-1 text-xl font-semibold">All SPMS records at a glance</h1>
-                            <p class="mt-1 text-sm text-slate-500">Review personnel, reports, and supporting work across the university.</p>
-                        </div>
-                    </div>
-
-                    <section class="mt-8" aria-labelledby="system-totals">
-                        <h2 id="system-totals" class="text-lg font-bold text-spms-ink">System totals</h2>
-                        <div class="mt-4 grid grid-cols-2 overflow-hidden rounded-lg border border-slate-200 sm:grid-cols-3 lg:grid-cols-4">
-                            @foreach($counts as $label => $count)
-                                <div class="spms-dashboard-count" data-tone="{{ match($label) { 'Employees','Offices','Position Titles'=>'info','OPCRs','DPCRs','UPCRs','IPCRs'=>'primary','Accomplishments'=>'success','MOV Files'=>'warning',default=>'neutral' } }}">
-                                    <p>{{ number_format($count) }}</p>
-                                    <p>{{ $label }}</p>
-                                </div>
-                            @endforeach
-                        </div>
-                    </section>
-
-                    <details class="mt-6 rounded-lg border border-slate-200 bg-white p-5" aria-labelledby="system-charts">
-                        <summary class="cursor-pointer">
-                        <h2 id="system-charts" class="text-lg font-bold text-spms-ink">System distributions</h2>
-                        <p class="mt-1 text-sm text-slate-500">Counts and shares for each category.</p>
-                        </summary>
-                        <div class="mt-4 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-                            @foreach($charts as $chart)
-                                @php
-                                    $chartTotal = array_sum($chart['values']);
-                                @endphp
-                                <article class="rounded-lg border border-slate-200 bg-white p-5">
-                                    <div class="flex items-start justify-between gap-4">
-                                        <h3 class="font-bold text-spms-ink">{{ $chart['title'] }}</h3>
-                                        <span class="rounded-full bg-spms-tint px-3 py-1 text-xs font-bold text-spms-navy">{{ number_format($chartTotal) }} total</span>
-                                    </div>
-                                    <div class="mt-5 space-y-3 text-xs">
-                                        @forelse($chart['values'] as $label => $value)
-                                            @php
-                                                $percent = $chartTotal ? $value / $chartTotal * 100 : 0;
-                                            @endphp
-                                            <div>
-                                                <div class="mb-1.5 flex items-center justify-between gap-3">
-                                                    <span class="min-w-0 truncate font-medium text-slate-600" title="{{ $label }}">{{ ucfirst($label) }}</span>
-                                                    <span class="shrink-0 font-semibold text-spms-ink">{{ number_format($value) }} <span class="font-normal text-slate-400">({{ number_format($percent, 1) }}%)</span></span>
-                                                </div>
-                                                <div class="h-2 overflow-hidden rounded-full bg-slate-100" role="meter" aria-label="{{ $label }} share" aria-valuenow="{{ round($percent, 1) }}" aria-valuemin="0" aria-valuemax="100">
-                                                    <div class="h-full rounded-full" style="width: {{ $percent }}%; background-color: {{ $palette[$loop->index % count($palette)] }}"></div>
-                                                </div>
-                                            </div>
-                                        @empty
-                                            <p class="rounded-lg bg-slate-50 px-3 py-4 text-center text-slate-500">No records yet</p>
-                                        @endforelse
-                                    </div>
-                                </article>
-                            @endforeach
-                        </div>
-                    </details>
-                </div>
-            @else
             @php
                 $personalTotal = array_sum($personalDashboard['progress']);
                 $personalPalette = ['#22736d', '#a16207', '#64748b'];
@@ -222,10 +160,10 @@
                     </section>
                 @endif
             </div>
-            @endrole
         </div>
     </div>
-    <div class="px-6 pb-6">
+    @endif
+    <div @class(['pb-6', 'px-6' => !isset($counts)])>
         <x-office-target-progress :rows="$officeProgress" />
         <x-target-activity-log :activity="$targetActivity" />
     </div>

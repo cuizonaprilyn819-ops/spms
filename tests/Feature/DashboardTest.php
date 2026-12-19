@@ -6,6 +6,8 @@ use App\Models\Office;
 use App\Models\Accomplishment;
 use App\Models\Ipcr;
 use App\Models\PerformanceTarget;
+use App\Models\PlanningOutput;
+use App\Models\Upcr;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
@@ -147,7 +149,38 @@ class DashboardTest extends TestCase
             ->assertSee('System totals')
             ->assertSee('System distributions')
             ->assertSee('Performance records')
+            ->assertSee('No records yet')
+            ->assertSee('class="ao-ring"', false)
             ->assertSee('Employees by role');
+    }
+
+    public function test_admin_charts_count_all_report_levels_and_each_planning_file(): void
+    {
+        Role::create(['name' => 'Administrator']);
+        Role::create(['name' => 'Employee']);
+        $admin = User::factory()->create();
+        $admin->assignRole('Administrator', 'Employee');
+        $unit = Upcr::factoryLike()->create(['status' => 'approved']);
+        $target = PerformanceTarget::factoryLike()->create(['targetable' => $unit]);
+        Accomplishment::factoryLike()->create([
+            'performance_target' => $target, 'submitted_by_user' => $admin, 'completion_percentage' => 0.5,
+        ]);
+        PlanningOutput::create([
+            'performance_target_id' => $target->id, 'root_target_id' => $target->id,
+            'submitted_by' => $admin->id, 'reference' => 'TEST', 'details' => 'Training', 'quantity' => 1,
+            'evidence' => ['path' => 'training.png', 'attachments' => [['path' => 'attendance.png']]],
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('dashboard'))->assertOk();
+        $charts = collect($response->viewData('charts'))->pluck('values', 'title');
+        $this->assertSame(1, $charts['Performance records']['UPCR']);
+        $this->assertSame(array_sum($charts['Performance records']), array_sum($charts['Report status']));
+        $this->assertSame(1, $charts['Accomplishment progress']['In progress']);
+        $this->assertSame(2, $charts['MOV files by source']['Planning outputs']);
+        $this->assertSame(2, $response->viewData('counts')['MOV Files']);
+        $this->assertSame(User::count(), $response->viewData('counts')['Employees']);
+        $this->assertSame(1, $charts['Employees by role']['Administrator']);
+        $this->assertSame(1, $charts['Employees by role']['Employee']);
     }
 
     public function test_non_administrator_keeps_the_standard_dashboard(): void
@@ -157,6 +190,7 @@ class DashboardTest extends TestCase
         $this->actingAs($user)->get(route('dashboard'))
             ->assertOk()
             ->assertSee("Welcome, {$user->name}.")
+            ->assertDontSee('class="admin-overview"', false)
             ->assertDontSee('System distributions');
     }
 

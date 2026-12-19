@@ -38,8 +38,11 @@ class TargetActivityLogTest extends TestCase
             $events = $log->forUser($viewer);
             $this->assertSame(2, $events->total());
             $this->assertSame(['MOV attached'], collect($events->items())->pluck('action')->unique()->values()->all());
-            $this->actingAs($viewer)->get(route('dashboard'))->assertOk()
+            $response = $this->actingAs($viewer)->get(route('dashboard'))->assertOk()
                 ->assertSee('attendance.pdf')->assertSee('report.pdf')->assertDontSee('Marked complete');
+            if ($viewer->is($admin)) {
+                $this->assertSame(2, $response->viewData('counts')['MOV Files']);
+            }
         }
         $this->assertNull($target->assignedEmployees()->whereKey($employee->id)->first()->pivot->completed_at);
         $target->assignedEmployees()->updateExistingPivot($employee->id, ['completed_at' => now()]);

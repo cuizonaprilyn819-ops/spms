@@ -12,6 +12,7 @@ use App\Models\Office;
 use App\Models\OfficeTarget;
 use App\Models\Opcr;
 use App\Models\PerformanceTarget;
+use App\Models\PlanningOutput;
 use App\Models\PositionTitle;
 use App\Models\TargetMov;
 use App\Models\Upcr;
@@ -59,10 +60,12 @@ class DashboardController extends Controller
             }
             $summary->selectSub($countQuery->selectRaw('COUNT(*)'), 'total_'.$index);
         }
-        $summary->selectSub(Office::where('is_active', true)->selectRaw('COUNT(*)'), 'active_offices')
+        $summary->selectSub(TargetMov::query()->selectRaw('COUNT(*)'), 'target_files')
+            ->selectSub($this->planningFileCount(), 'planning_files')
+            ->selectSub(Office::where('is_active', true)->selectRaw('COUNT(*)'), 'active_offices')
             ->selectSub(Office::where('is_active', false)->selectRaw('COUNT(*)'), 'inactive_offices')
             ->selectSub(Accomplishment::where('completion_percentage', '>=', 100)->selectRaw('COUNT(*)'), 'completed')
-            ->selectSub(Accomplishment::whereBetween('completion_percentage', [1, 99.99])->selectRaw('COUNT(*)'), 'in_progress')
+            ->selectSub(Accomplishment::where('completion_percentage', '>', 0)->where('completion_percentage', '<', 100)->selectRaw('COUNT(*)'), 'in_progress')
             ->selectSub(Accomplishment::where('completion_percentage', '<=', 0)->selectRaw('COUNT(*)'), 'not_started');
         $totals = $summary->first();
         $counts = [];
@@ -70,13 +73,19 @@ class DashboardController extends Controller
             $counts[$label] = (int) $totals->{'total_'.$index};
         }
 
+        $fileSources = [
+            'Office targets' => (int) $totals->target_files,
+            'Report targets' => $counts['MOV Files'],
+            'Planning outputs' => (int) $totals->planning_files,
+        ];
+        $counts['MOV Files'] = array_sum($fileSources);
         $groups = $this->chartGroups();
         $charts = [
             $this->chart('Performance records', [
                 'OPCR' => $counts['OPCRs'], 'DPCR' => $counts['DPCRs'],
                 'UPCR' => $counts['UPCRs'], 'IPCR' => $counts['IPCRs'],
             ]),
-            $this->chart('Commitment status', $groups['status'] ?? []),
+            $this->chart('Report status', $groups['status'] ?? []),
             $this->chart('Evaluation periods', $groups['periods'] ?? []),
             $this->chart('Offices', [
                 'Active' => $totals->active_offices,
@@ -90,10 +99,24 @@ class DashboardController extends Controller
                 'Not started' => $totals->not_started,
             ]),
             $this->chart('Evaluation ratings', $groups['ratings'] ?? []),
-            $this->chart('MOV file types', $groups['files'] ?? []),
+            $this->chart('Report MOV file types', $groups['files'] ?? []),
+            $this->chart('MOV files by source', $fileSources),
         ];
 
         return view('dashboard', compact('counts', 'charts', 'officeProgress', 'targetActivity'));
+    }
+
+    private function planningFileCount(): \Illuminate\Database\Eloquent\Builder
+    {
+        // Each output stores its first file at the root and only additional files in attachments.
+        $extra = match (DB::connection()->getDriverName()) {
+            'pgsql' => "jsonb_array_length(evidence::jsonb->'attachments')",
+            'sqlite' => "json_array_length(evidence, '$.attachments')",
+            default => "JSON_LENGTH(evidence, '$.attachments')",
+        };
+
+        return PlanningOutput::query()->whereNotNull('evidence->path')
+            ->selectRaw("COALESCE(SUM(1 + COALESCE($extra, 0)), 0)");
     }
 
     private function chartGroups(): array
@@ -105,6 +128,7 @@ class DashboardController extends Controller
         foreach ([
             [Opcr::class, 'status', 'status'],
             [Dpcr::class, 'status', 'status'],
+            [Upcr::class, 'status', 'status'],
             [Ipcr::class, 'status', 'status'],
             [EvaluationCycle::class, 'status', 'periods'],
             [Evaluation::class, 'adjectival_rating', 'ratings'],
@@ -125,8 +149,9 @@ class DashboardController extends Controller
                     'ratings' => 'Unrated', 'files' => 'Unknown', default => 'Unspecified',
                 };
             }
-            if ($row->bucket === 'status') $label = ucfirst($label);
-            if ($row->bucket === 'targets') $label = class_basename($label);
+            if (in_array($row->bucket, ['status', 'periods'], true)) $label = ucfirst(str_replace('_', ' ', $label));
+            if ($row->bucket === 'targets') $label = strtoupper(class_basename($label));
+            if ($row->bucket === 'files') $label = strtoupper($label);
             $groups[$row->bucket][$label] = ($groups[$row->bucket][$label] ?? 0) + $row->total;
         }
 
