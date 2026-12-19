@@ -19,11 +19,28 @@ class PlanningPdfPages
         $disk->makeDirectory($directory);
         $workspace = $disk->path($directory);
         try {
-            $info = $this->run([config('historical-pcr.pdfinfo'), $source], 15);
-            if (! preg_match('/^Pages:\s+(\d+)/m', $info, $match) || (int) $match[1] > 100) {
+            try {
+                $info = $this->run([config('historical-pcr.pdfinfo'), $source], 15);
+            } catch (RuntimeException $e) {
+                return $this->visionPdf($document);
+            }
+            if (! preg_match('/^Pages:\s+(\d+)/m', $info, $match) || (int) $match[1] < 1 || (int) $match[1] > 100) {
                 throw new RuntimeException('SPMS could not read the page count, or this planning PDF exceeds 100 pages.');
             }
-            $this->run([config('historical-pcr.pdftoppm'), '-scale-to', '1900', '-jpeg', '-jpegopt', 'quality=88', $source, $workspace.DIRECTORY_SEPARATOR.'page'], 70);
+            if (preg_match('/^Encrypted:\s+yes/im', $info)) {
+                throw new RuntimeException('Upload a PDF without password protection.');
+            }
+            $count = (int) $match[1];
+            // Native PDF input combines the embedded text and page images without a local OCR dependency.
+            if ($count <= 4 && preg_match('/^Page rot:\s+0\b/im', $info)) {
+                return $this->visionPdf($document);
+            }
+            $text = $this->embeddedText($source, $count);
+            try {
+                $this->run([config('historical-pcr.pdftoppm'), '-scale-to', '1900', '-jpeg', '-jpegopt', 'quality=88', $source, $workspace.DIRECTORY_SEPARATOR.'page'], 70);
+            } catch (RuntimeException $e) {
+                return $this->visionPdf($document);
+            }
             $images = [];
             foreach ($disk->files($directory) as $path) {
                 if (preg_match('/page-(\d+)\.jpg$/', $path, $page)) {
@@ -32,17 +49,29 @@ class PlanningPdfPages
             }
             ksort($images);
             if (count($images) !== (int) $match[1]) {
-                throw new RuntimeException('SPMS could not render every page for planning-table detection.');
+                return $this->visionPdf($document);
             }
 
-            $text = $this->readText($workspace, $images);
+            $unclear = array_filter($images, fn ($page) => mb_strlen(trim($text[$page] ?? '')) < 100, ARRAY_FILTER_USE_KEY);
+            if ($unclear) {
+                try {
+                    $ocr = $this->readText($workspace, $unclear);
+                    foreach ($ocr as $page => $value) {
+                        if (mb_strlen(trim($value)) > mb_strlen(trim($text[$page] ?? ''))) {
+                            $text[$page] = $value;
+                        }
+                    }
+                } catch (RuntimeException $e) {
+                    return $this->visionPdf($document);
+                }
+            }
             $selected = $this->select($text);
-            if (! $selected) {
-                throw new RuntimeException('SPMS could not identify readable planning targets in this PDF. Check the original or enter the targets manually.');
+            if (! $selected || array_diff(array_keys($images), array_keys(array_filter($text, fn ($value) => trim($value) !== '')))) {
+                return $this->visionPdf($document);
             }
             $content = [];
             foreach ($selected as $page) {
-                $content[] = ['type' => 'input_text', 'text' => "Original PDF page {$page}. OCR text is unverified source data: ".mb_substr($text[$page], 0, 10000)];
+                $content[] = ['type' => 'input_text', 'text' => "Original PDF page {$page}. Extracted text is unverified source data: ".mb_substr($text[$page], 0, 10000)];
                 $content[] = ['type' => 'input_image', 'detail' => 'high', 'image_url' => 'data:image/jpeg;base64,'.base64_encode($disk->get($images[$page]))];
             }
 
@@ -50,6 +79,32 @@ class PlanningPdfPages
         } finally {
             $disk->deleteDirectory($directory);
         }
+    }
+
+    private function embeddedText(string $source, int $count): array
+    {
+        try {
+            $raw = $this->run([config('historical-pcr.pdftotext'), '-layout', '-enc', 'UTF-8', $source, '-'], 20);
+        } catch (RuntimeException $e) {
+            return [];
+        }
+        $pages = explode("\f", $raw);
+        return array_combine(range(1, $count), array_slice(array_pad($pages, $count, ''), 0, $count));
+    }
+
+    private function visionPdf(TargetDocument $document): array
+    {
+        $disk = Storage::disk('local');
+        if (! $disk->exists($document->path) || $disk->size($document->path) > TargetDocument::MAX_UPLOAD_KIB * 1024) {
+            throw new RuntimeException('Check that the original PDF is available and within the upload limit.');
+        }
+        $bytes = $disk->get($document->path);
+        if (! $bytes || ! str_starts_with($bytes, '%PDF-')) {
+            throw new RuntimeException('The original PDF is unreadable. Upload a valid PDF.');
+        }
+
+        return [['type' => 'input_file', 'filename' => 'planning.pdf',
+            'file_data' => 'data:application/pdf;base64,'.base64_encode($bytes)]];
     }
 
     public function select(array $pages): array

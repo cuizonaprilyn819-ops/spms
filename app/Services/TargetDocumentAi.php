@@ -42,6 +42,7 @@ class TargetDocumentAi
             $instructions .= ' Use Hinunangan Campus (Campus 6) offices only.';
         }
         $source = $this->sourceContent($document);
+        $instructions .= ' Use both embedded text and page images. Rotate sideways tables mentally. Skip annexes, sample evidence, signature blocks and rating scales. Preserve each printed target ID in title. Read Target Weight from its own column, never from Success Indicators. For a Strategic Goal heading, use category and category_weight, with objective for its strategic objective. Return required_mov as a string copied from Remarks / MOV, or null if absent. Keep percentages as numbers with unit_of_measure "%". Keep reasons concise. Flag ambiguous cells in warnings for human review.';
         $period = ['label' => $cycle->label, 'starts_on' => $cycle->periodStart()->toDateString(), 'ends_on' => $cycle->periodEnd()->toDateString()];
         $batched = $document->mime_type === 'application/pdf' && count($source) > 8;
         $instructions .= ' For planning-enabled personnel suggestions, return suggested_people for every target as an array of {user_id, quantity, reason}. Use only the supplied personnel catalogue IDs. Suggest people only when source responsibility and recorded duties support the match. Quantity is an editable proposal, never a verified capacity or an assignment. Do not invent workload. When individual quantities are printed, preserve them. Otherwise recommend a complete count distribution using source responsibilities and supplied duties, explicitly describing it as an editable recommendation rather than a source fact. Never infer workload or maximum capacity. If responsibilities and duties cannot support a match, leave only that missing quantity null and explain the missing information. For known count totals, recommended distinct shares must sum exactly to the target total; do not divide percentages or multiply shared outputs. Never assign a CD-only target to other personnel.';
@@ -50,7 +51,7 @@ class TargetDocumentAi
                 'roles' => $person->roles->pluck('name')->all(), 'duties' => $person->planning_duties])->all()], JSON_THROW_ON_ERROR)];
         $result = $batched
             ? $this->analyzePageBatches($instructions, array_chunk($source, 2), $context)
-            : $this->request($instructions, [...$source, $context], config('spms.ai.document_model'), 32000);
+            : $this->request($instructions, [...$source, $context], config('spms.ai.document_model'), 32000, 210);
         $validator = Validator::make($result, [
             'summary' => ['required', 'string', 'max:6000'], 'warnings' => ['present', 'nullable', 'string', 'max:6000'],
             'targets' => ['present', 'array', 'max:120'],
@@ -62,6 +63,7 @@ class TargetDocumentAi
             'targets.*.success_indicator' => ['required', 'string', 'max:5000'],
             'targets.*.source_excerpt' => ['required', 'string', 'max:6000'],
             'targets.*.source_responsibility' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'targets.*.required_mov' => ['sometimes', 'nullable', 'string', 'max:3000'],
             'targets.*.target_value' => ['present', 'nullable', 'numeric', 'gt:0', 'max:9999999999.99'],
             'targets.*.unit_of_measure' => ['present', 'nullable', 'string', 'max:100'],
             'targets.*.weight' => ['present', 'nullable', 'numeric', 'gt:0', 'max:100'],
