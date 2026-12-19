@@ -80,11 +80,14 @@ class CommitmentPlanningController extends Controller
             && ($ownedOffices->contains($office) || ($office->id === $user->office_id && trim($user->planning_duties ?? '') !== '')));
         $cycles = EvaluationCycle::orderByDesc('year')->get();
         $openPlanningCycles = $cycles->filter(fn ($cycle) => $cycle->planning_enabled && $cycle->isOpen());
-        $parents = $plans;
+        $parents = $plans->whereNull('employee_id')->whereIn('level', ['opcr', 'dpcr', 'upcr'])
+            ->whereIn('evaluation_cycle_id', $openPlanningCycles->modelKeys());
         if ($openPlanningCycles->isNotEmpty() && $planOffices->isNotEmpty()) {
             $parentOfficeIds = $offices->filter(fn ($office) => $ownedOffices->contains($office) || $office->id === $user->office_id)
                 ->flatMap(fn ($office) => [$office->id, $office->parent_office_id])->filter()->unique()->all();
             $parents = $parents->merge(CommitmentPlan::with('office')->whereIn('office_id', $parentOfficeIds)
+                ->whereNull('employee_id')->whereIn('level', ['opcr', 'dpcr', 'upcr'])
+                ->whereIn('evaluation_cycle_id', $openPlanningCycles->modelKeys())
                 ->whereKeyNot($plans->modelKeys())->get());
         }
         $people = User::with('office')->orderBy('name')

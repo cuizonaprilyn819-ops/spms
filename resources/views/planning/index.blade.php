@@ -42,7 +42,21 @@
 @endforelse
 </tbody></table></div></section>
 @if($canCreate)
-<details id="new-plan" class="planning-card"><summary>{{ $managesPlanning ? 'Create OPCR or other commitment plan' : 'Create a commitment plan' }}</summary><p class="mt-2 text-sm text-slate-500">Select the immediate parent for a plan below the OPCR root.</p><form class="planning-form" method="post" action="{{ route('planning.store') }}">
+@php
+    $parentSelectionData = [
+        'plans' => $parentPlans->map(fn ($p) => ['id' => $p->id, 'evaluation_cycle_id' => $p->evaluation_cycle_id,
+            'office_id' => $p->office_id, 'level' => $p->level, 'parent_id' => $p->parent_id,
+            'organization_scope' => $p->office->organization_scope,
+            'label' => '#'.$p->id.' '.strtoupper($p->level).' · '.$p->office->name.' · '.$p->state])->values(),
+        'offices' => $planOffices->map(fn ($o) => $o->only(['id', 'parent_office_id', 'planning_level', 'organization_scope', 'head_id']))->values(),
+        'periods' => $creationCycles->map(fn ($c) => ['id' => $c->id, 'multi_campus_enabled' => $c->multi_campus_enabled,
+            'uses_university_opcr' => $c->usesUniversityOpcr(), 'university_office_id' => $c->university_office_id])->values(),
+        'people' => $people->map(fn ($person) => ['id' => $person->id, 'office_id' => $person->office_id,
+            'has_planning_duties' => trim($person->planning_duties ?? '') !== ''])->values(),
+        'current_user_id' => $user->id,
+    ];
+@endphp
+<details id="new-plan" class="planning-card"><summary>{{ $managesPlanning ? 'Create OPCR or other commitment plan' : 'Create a commitment plan' }}</summary><p class="mt-2 text-sm text-slate-500">Parent choices follow the selected period, office and level. A head’s personal IPCR uses the commitment at their actual office level.</p><form class="planning-form" method="post" action="{{ route('planning.store') }}" x-data="planningParentSelection(@js($parentSelectionData))" @change="changed($event)">
 @csrf
 <div class="grid gap-3 sm:grid-cols-3"><label>Period<select name="evaluation_cycle_id" required>
 @foreach($creationCycles as $c)<option value="{{ $c->id }}">{{ $c->label }} · {{ $c->usesUniversityOpcr() ? 'University-based' : 'Campus-based' }}</option>
@@ -62,20 +76,22 @@
 @endforeach</select></label>
 @endif
 </div>
-<label>Parent plan (blank only for the root OPCR)<select name="parent_id"><option value="">No parent</option>
-@foreach($parentPlans as $p)<option value="{{ $p->id }}">#{{ $p->id }} {{ strtoupper($p->level) }} · {{ $p->office->name }} · {{ $p->state }}</option>
-@endforeach</select></label>
+<label>Parent plan<select name="parent_id" x-model="parentId" :required="!rootAllowed" :disabled="rootAllowed || parents.length === 0">
+<option value="" x-text="rootAllowed ? 'No parent (root OPCR)' : (parents.length ? 'Select a parent plan' : 'No valid parent plan available')">Select a parent plan</option>
+<template x-for="parent in parents" :key="parent.id"><option :value="String(parent.id)" x-text="parent.label"></option></template>
+</select></label>
+<p x-show="!rootAllowed && parents.length === 0" class="text-sm text-amber-800" role="status" x-text="needsEmployee ? 'Select an employee from this office to find their parent plan.' : 'No valid parent plan for this level, office and period. Check the selections or prepare the immediate parent first.'"></p>
 @if($planLevels->count() === 1 && $people->count() === 1)
     <input type="hidden" name="employee_id" value="{{ $user->id }}">
 @else
-<label>Employee (IPCR only)<select name="employee_id"><option value="">Office commitment</option>
+<label>Employee (IPCR only)<select name="employee_id" :disabled="level !== 'ipcr'"><option value="">Office commitment</option>
 @foreach($people as $person)<option value="{{ $person->id }}" @selected($planLevels->first()==='ipcr' && $person->id===auth()->id())>{{ $person->name }} — {{ $person->office?->name }}</option>
 @endforeach</select></label>
 @endif
 @if($managesPlanning || $hasOwnedPersonnel)
     <label>Head’s actual-level IPCR explanation, when applicable<textarea name="head_exception_reason"></textarea></label>
 @endif
-<button>Create draft</button></form></details>
+<button :disabled="!rootAllowed && !parentId">Create draft</button></form></details>
 @endif
 @if($canPropose)
 <details id="proposals" class="planning-card"><summary>Propose a target</summary><p class="mt-2 text-sm text-gray-600">Start from your planned IPCR work. Your unit head reviews it for UPCR, the department head reviews it for DPCR, and the campus head reviews it for Campus OPCR. You can propose before any plan exists. A campus-based period stops at Campus OPCR; university-based periods continue to the University OPCR. Approved commitments change through reviewed amendments.</p>
