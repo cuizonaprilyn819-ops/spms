@@ -7,6 +7,13 @@
     <h2 class="text-lg font-bold">Review AI suggestions</h2>
     <p class="mt-2 text-sm">Upload → AI fills → Review / edit → Assign → Next target</p>
     <p class="mt-2 text-sm">Review the suggested details and recipients. Change only what needs correcting.</p>
+    @if(!auth()->user()->is_demo && $assignmentOffices->isNotEmpty() && $pending->contains(fn ($item) => empty($item->proposal['cd_only']) && empty($item->proposal['suggested_offices'])))
+        <form method="POST" action="{{ route('target-documents.suggest-offices', $document) }}" class="planning-form mt-3" x-data="{busy:false}" @submit="busy=true">
+            @csrf
+            <p class="text-sm">This sends unmatched target details, responsible personnel and the accessible office catalogue (names, descriptions and mandates) to OpenAI. Run before editing. This reloads the page and clears unsaved edits.</p>
+            <button type="submit" :disabled="busy" x-text="busy ? 'Matching offices…' : 'Suggest offices with AI'">Suggest offices with AI</button>
+        </form>
+    @endif
     <p class="mt-2 text-sm">Assign also approves the commitments. Employees only accept, report actual accomplishments and upload MOV; final performance approval remains separate.</p>
     @if(($pendingAssignmentApproval ?? false) && $document->evaluationCycle->isOpen())
     <form method="POST" action="{{ route('target-documents.approve-assignments', $document) }}" class="planning-form mt-3">@csrf

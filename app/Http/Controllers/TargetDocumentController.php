@@ -131,6 +131,36 @@ class TargetDocumentController extends Controller
         $document->setRelation('drafts', $document->drafts()->orderBy('id')->get());
         app(\App\Services\TargetWeightDistribution::class)->suggestFromGoals($document->drafts);
 
+        return view('target-documents.show', ['document' => $document,
+            'officeMatches' => $request->session()->get("office_matches.{$request->user()->id}.{$document->id}", []),
+            'pendingAssignmentApproval' => app(\App\Services\AssignmentApproval::class)->plansForDocument($document)->where('state', 'draft')->exists(),
+            ...$this->assignmentOptions($request, $document)]);
+    }
+
+    public function suggestOffices(Request $request, TargetDocument $document, TargetDocumentAi $ai)
+    {
+        $this->authorizeDocument($request, $document);
+        abort_unless(!$request->user()->is_demo && !$document->isManual() && $document->status === 'review'
+            && $document->evaluationCycle->planning_enabled, 403);
+        $drafts = $document->drafts()->whereNull('performance_target_id')->whereNull('office_target_id')->get()
+            ->reject(fn ($draft) => ($draft->proposal['cd_only'] ?? false) || !empty($draft->proposal['suggested_offices']));
+        $offices = $this->assignmentOptions($request, $document)['assignmentOffices'];
+        if ($drafts->isEmpty() || $offices->isEmpty()) {
+            return back()->withErrors(['office' => 'No unmatched targets or accessible offices are available.']);
+        }
+        try {
+            $matches = $ai->suggestOffices($drafts, $offices);
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['office' => $e->getMessage()]);
+        }
+        $request->session()->put("office_matches.{$request->user()->id}.{$document->id}", $matches);
+
+        return redirect()->route('target-documents.show', $document)->with('status',
+            count($matches).' office suggestions for this session. Review each allocation before assigning.');
+    }
+
+    private function assignmentOptions(Request $request, TargetDocument $document): array
+    {
         $assignmentPlans = CommitmentPlan::where('evaluation_cycle_id', $document->evaluation_cycle_id)->where('level', 'opcr')
             ->whereNull('parent_id')->where(fn ($q) => $q->where('state', 'draft')->orWhere(fn ($published) => $published->where('state', 'approved')->where('approval_method', 'planning_officer_assignment')))->with('office')->get()
             ->filter(fn ($plan) => $document->evaluationCycle->isOpen() && app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
@@ -151,10 +181,7 @@ class TargetDocumentController extends Controller
                 ->where('is_demo', false)->orderBy('name')->get();
         }
 
-        return view('target-documents.show', ['document' => $document, 'assignmentPlans' => $assignmentPlans,
-            'assignmentPlan' => $assignmentPlan,
-            'pendingAssignmentApproval' => app(\App\Services\AssignmentApproval::class)->plansForDocument($document)->where('state', 'draft')->exists(),
-            ...compact('assignmentPeople', 'assignmentOffices', 'previewOnly')]);
+        return compact('assignmentPlans', 'assignmentPlan', 'assignmentPeople', 'assignmentOffices', 'previewOnly');
     }
 
     public function approveAssignments(Request $request, TargetDocument $document, \App\Services\AssignmentApproval $approval)

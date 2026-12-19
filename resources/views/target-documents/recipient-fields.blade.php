@@ -1,5 +1,8 @@
 @php
     $p = $draft->proposal;
+    if (empty($p['suggested_offices']) && isset($officeMatches[$draft->id])) {
+        $p['suggested_offices'] = [$officeMatches[$draft->id]];
+    }
     $source = trim($p['source_responsibility'] ?? '');
     $rate = in_array(strtolower(trim($p['unit_of_measure'] ?? '')), ['%', 'percent', 'percentage'], true);
     $choices = [
@@ -33,7 +36,7 @@
             return ['id' => (string)$id, 'qty' => $rate ? $total : ($qty ?? ($suggestions->count() <= 1 ? $total : null)), 'reason' => $suggestion['reason'] ?? ''];
         })->values()->all();
     }
-    $mode = auth()->user()->is_demo || $rows['individual'] || (!$rows['office'] && $assignmentPeople->isNotEmpty()) ? 'individual' : 'office';
+    $mode = auth()->user()->is_demo || (!$rows['office'] && $assignmentPeople->isNotEmpty()) ? 'individual' : 'office';
     if ($allowOld && in_array(old('recipient_type'), ['office', 'individual'], true)) $mode = old('recipient_type');
     $unmatched = !$rows['individual'] && !$rows['office'];
     foreach ($rows as &$list) {
@@ -44,6 +47,11 @@
 <fieldset x-data="{ mode: @js($mode), rows: @js($rows) }">
     <legend class="font-semibold">Recipients and allocation</legend>
     <p>Responsible in document: <strong>{{ $source ?: 'Not specified' }}</strong></p>
+    @foreach($p['suggested_offices'] ?? [] as $suggestion)
+        @if($choices['office']->has($suggestion['office_id']))
+            <p class="text-sm"><strong>AI suggested office · {{ $choices['office'][$suggestion['office_id']] }}</strong> — {{ $suggestion['reason'] ?? '' }}</p>
+        @endif
+    @endforeach
     @if($unmatched)<p class="text-sm">No unique recipient matched. Choose an office or individual and review the proposed allocation.</p>@endif
     @if($previewOnly)
         <p role="status" class="spms-alert my-3" data-tone="warning">Preview only. Changes here are not saved.
@@ -76,7 +84,7 @@
                                 @endforeach
                             </select>
                         </label>
-                        <small x-text="row.reason"></small>
+                        @if($kind === 'individual')<small x-text="row.reason"></small>@endif
                         <label>Allocation ({{ $p['unit_of_measure'] ?? 'quantity' }})
                             <input type="number" min="0.01" step="0.01" required x-model="row.qty" :name="'{{ $key }}[' + row.id + ']'" :disabled="mode !== '{{ $kind }}'">
                         </label>

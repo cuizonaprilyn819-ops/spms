@@ -282,6 +282,25 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertEqualsCanonicalizing([$this->employee->id, $this->unit->head_id], $recipients->modelKeys());
     }
 
+    public function test_personnel_only_target_gets_an_editable_office_suggestion_without_mutating_the_draft(): void
+    {
+        $this->root();
+        $doc = \App\Models\TargetDocument::create(['created_by' => $this->admin->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'original_name' => 'targets.pdf', 'path' => 'targets.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
+        $proposal = ['title' => 'Two deployments', 'source_responsibility' => 'Employee', 'target_value' => 2, 'suggested_offices' => []];
+        $draft = $doc->drafts()->create(['proposal' => $proposal]);
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.document_model' => 'test']);
+        $response = fn ($id) => ['status' => 'completed', 'output' => [['type' => 'message', 'content' => [['type' => 'output_text',
+            'text' => json_encode(['matches' => [['draft_id' => $draft->id, 'office_id' => $id, 'reason' => 'Deployment support']]])]]]]];
+        Http::fakeSequence()->push($response($this->unit->id))->push($response($this->otherCampus->id));
+        $url = route('target-documents.suggest-offices', $doc);
+        $this->actingAs($this->admin)->post($url)->assertSessionHasNoErrors()->assertRedirect();
+        $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('AI suggested office')->assertSee('Deployment support');
+        $this->post($url)->assertSessionHasErrors('office');
+        $this->assertSame($proposal, $draft->fresh()->proposal);
+        $this->assertDatabaseCount('performance_targets', 0);
+    }
+
     public function test_document_office_assignment_requires_a_root_and_stops_at_the_selected_unit(): void
     {
         $planner = User::factory()->create(['office_id' => $this->campus->id]);
