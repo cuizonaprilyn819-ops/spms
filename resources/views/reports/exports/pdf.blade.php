@@ -77,7 +77,7 @@
                     <strong>{{ $form['approved_by'] }}</strong><br>
                     {{ $form['approved_position'] }}
                 </td>
-                <td></td>
+                <td>{{ $form['approval_date'] ?? '' }}</td>
             </tr>
         </table>
 

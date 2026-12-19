@@ -114,6 +114,7 @@
             </table>
             <p class="legend">Legend &nbsp; 1- Quality &nbsp;&nbsp;&nbsp; 2 – Efficiency &nbsp;&nbsp;&nbsp; 3 – Timeliness &nbsp;&nbsp;&nbsp; 4 - Average</p>
         </div>
+        @if ($school['evidence'] || $form['approved'])
         <div class="page">
             <h2 class="support">Supporting Documents</h2>
             @if ($school['evidence'])
@@ -127,6 +128,7 @@
                 @endforeach
             @endif
         </div>
+        @endif
     </section>
 @empty
     <h1>{{ $division ? 'DEVELOPMENT PERFORMANCE COMMITMENT AND REVIEW (DPCR)' : 'UNIT PERFORMANCE COMMITMENT AND REVIEW (UPCR)' }}</h1>

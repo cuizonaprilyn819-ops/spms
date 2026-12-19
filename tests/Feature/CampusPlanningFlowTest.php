@@ -518,7 +518,18 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($personal->report->fresh()));
         $preview = $this->get(route('reports.show', ['type' => 'ipcr', 'plan' => $personal->id]))->assertOk()->assertSee('AI-supported: 3');
         $this->assertCount(2, $preview->viewData('forms')[0]['mov_appendix']);
-        Http::assertSent(fn ($request) => str_contains(json_encode($request->data()), 'reported_quantity') && str_contains(json_encode($request->data()), 'assigned_quantity'));
+        Http::assertSent(function ($request) {
+            $format = $request['text']['format'];
+            $this->assertSame('json_schema', $format['type']);
+            $this->assertTrue($format['strict']);
+            $this->assertContains('verified_completed_value', $format['schema']['required']);
+            $this->assertContains('reported_quantity_supported', $format['schema']['required']);
+            $content = collect($request['input'][0]['content']);
+            $this->assertCount(2, $content->where('type', 'input_image'));
+            $claim = json_decode($content->last()['text'], true, flags: JSON_THROW_ON_ERROR);
+
+            return $claim['reported_quantity'] == 3 && $claim['assigned_quantity'] == 2 && $request['store'] === false;
+        });
         $this->patch(route('report-workflow.submit', ['ipcr', $personal->report_id]))->assertSessionHasNoErrors();
         $this->assertSame('submitted', $personal->report->fresh()->status);
         $this->assertNull($output->validated_at);

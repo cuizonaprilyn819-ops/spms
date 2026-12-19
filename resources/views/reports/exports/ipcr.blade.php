@@ -63,7 +63,7 @@
             </thead>
             <tbody>
                 @foreach($school['sections'] as $section => $targets)
-                    @if($section !== '' && $targets)
+                    @if($section !== '' && $section !== 'Unclassified Targets' && $targets)
                         <tr><td colspan="8" style="height:15pt"><strong>{{ $section }}@if(isset($school['weights'][$section]) && !str_ends_with($section, '%)')) ({{ round($school['weights'][$section], 2) }}%)@endif</strong></td></tr>
                     @endif
                     @foreach($targets as $row)

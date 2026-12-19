@@ -501,9 +501,12 @@ class ReportController extends Controller
             'evaluation_period' => $this->periodLabel($type, $record),
             'prepared_name' => (string) ($record->preparedBy?->name ?? $this->employeeLabel($type, $record)),
             'prepared_position' => $this->preparedPosition($type, $record),
-            'reviewed_by' => $type === 'ipcr' ? ($record->office_target_id ? $record->approvedBy?->name ?? 'Reviewer' : $record->upcr?->employee?->name ?? 'Reviewer') : null,
-            'approved_by' => (string) ($record->approvedBy?->name ?? $this->defaultApprover($type)),
-            'approved_position' => $this->approvedPosition($type),
+            'reviewed_by' => $type === 'ipcr' ? ($record->commitmentPlan?->reviewer?->name ?? ($record->office_target_id ? $record->approvedBy?->name ?? 'Reviewer' : $record->upcr?->employee?->name ?? 'Reviewer')) : null,
+            'approved_by' => (string) ($record->approvedBy?->name ?? $record->commitmentPlan?->reviewer?->name ?? $this->defaultApprover($type)),
+            'approved_position' => $record->commitmentPlan
+                ? (($record->approvedBy ?? $record->commitmentPlan->reviewer)?->positionTitle?->title ?? 'Designated reviewer')
+                : $this->approvedPosition($type),
+            'approval_date' => $record->isApproved() ? $record->approved_at?->format('F j, Y') : null,
             'rating_scale' => ['5 - Outstanding', '4 - Very Satisfactory', '3 - Satisfactory', '2 - Unsatisfactory', '1 - Poor'],
             'rows' => $rows,
             'mov_appendix' => $matrix['appendix'],
@@ -561,7 +564,8 @@ class ReportController extends Controller
             }
             if ($planningStatements !== '') $accomplishment .= "\n\n".$planningStatements;
             if ($outputs->isEmpty() && ! $latestAccomplishment && ! $latestEvaluation) $accomplishment = '';
-            $remarks = trim($remarks.' Root OPCR target #'.$target->root_target_id.'; source #'.$target->parent_target_id.'; revision '.$target->plan_revision.($target->needs_reconciliation ? '; reconciliation required' : ''));
+            $source = $target->parent_target_id ? '; source #'.$target->parent_target_id : '';
+            $remarks = trim($remarks.' Root OPCR target #'.$target->root_target_id.$source.'; revision '.$target->plan_revision.($target->needs_reconciliation ? '; reconciliation required' : ''));
         }
 
         if ($type === 'ipcr') {

@@ -116,6 +116,14 @@ class AiWorkflowRequirementsTest extends TestCase
         $this->assertNull($draft->proposal['deadline']);
         $this->assertSame('2027-01-01', $draft->proposal['source_deadline']);
         Http::assertSent(function ($request) use ($office, $other) {
+            $format = $request['text']['format'];
+            $this->assertSame('json_schema', $format['type']);
+            $this->assertTrue($format['strict']);
+            $target = $format['schema']['properties']['targets']['items'];
+            $this->assertFalse($target['additionalProperties']);
+            foreach (['weight_reason', 'goal_hierarchy', 'suggested_people', 'suggested_offices', 'required_mov'] as $field) {
+                $this->assertContains($field, $target['required']);
+            }
             $context = json_decode($request['input'][0]['content'][1]['text'], true);
             return array_column($context['offices'], 'id') === [$office->id]
                 && $context['evaluation_period']['starts_on'] === '2026-07-01'

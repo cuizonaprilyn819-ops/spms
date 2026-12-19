@@ -104,7 +104,7 @@ class IpcrWordLayout
         ], 13, true);
 
         foreach ($school['sections'] as $section => $targets) {
-            if ($section !== '' && $targets !== []) {
+            if ($section !== '' && $section !== 'Unclassified Targets' && $targets !== []) {
                 $label = isset($school['weights'][$section]) && !str_ends_with($section, '%)')
                     ? $section.' ('.round($school['weights'][$section], 2).'%)' : $section;
                 $rows .= $this->fullRow($label, 15, true);

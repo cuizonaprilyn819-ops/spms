@@ -99,7 +99,12 @@ class OrganizationalWordLayout
                 '(Position Title of the parent office Head)' => $school['approver_position'],
             ]);
             $this->fillRow($xpath, $closingRows->item(4), [5 => "Date:\n".$school['approval_date']]);
-            $root->insertBefore($pageBreak, $support);
+            if ($school['evidence'] || $form['approved']) {
+                $root->insertBefore($pageBreak, $support);
+            } else {
+                $root->removeChild($pageBreak);
+                $root->removeChild($support);
+            }
             foreach ($school['evidence'] as $file) {
                 $paragraph = $document->createElementNS(self::WORD, 'w:p');
                 $paragraph->appendChild($document->createElementNS(self::WORD, 'w:r'));

@@ -34,6 +34,7 @@ class TargetDocumentAi
         $instructions .= ' '.self::VARIABLE_LAYOUT.' '.self::GOAL_HIERARCHY.' If the format is a narrative list, work plan, memo, or another format without a table, extract each explicitly planned action with its stated measure. Copy only the headings that actually apply. Use null for fields or hierarchy levels absent in the source. A past accomplishment, evidence item or vague aspiration is not a planned target. Set source_layout on each target to program_outcome, mfo_pap, or other.';
         $instructions .= ' Return source_responsibility for each target. Copy the responsible office, position, or person exactly as printed in the corresponding responsibility cell or statement. Use null if the source does not clearly name one. Use that source evidence when suggesting catalogue offices. If no catalogue office can be supported, return an empty suggested_offices array and explain why.';
         $instructions .= self::OFFICE_MATCH;
+        $instructions .= ' Check every responsibility field on the target card, including separate Responsible office and Responsible personnel rows. Preserve both in source_responsibility. If the source names a unique catalogue person in that office and prints their allocation, include that person and quantity in suggested_people even when an office suggestion is present. Return empty arrays when there is no supported match.';
         $cycle = $document->evaluationCycle;
         if ($cycle->multi_campus_enabled) {
             $instructions .= ' Use only the supplied verified university and campus office catalogue and recorded mandates. Coverage and recipients require guided OPCR confirmation; extracted targets never create assignments.';
@@ -53,7 +54,7 @@ class TargetDocumentAi
                 'roles' => $person->roles->pluck('name')->all(), 'duties' => $person->planning_duties])->all()], JSON_THROW_ON_ERROR)];
         $result = $batched
             ? $this->analyzePageBatches($instructions, array_chunk($source, 2), $context)
-            : $this->request($instructions, [...$source, $context], config('spms.ai.document_model'), 32000, 210);
+            : $this->request($instructions, [...$source, $context], config('spms.ai.document_model'), 32000, 210, SpmsAiFormat::planning());
         $validator = Validator::make($result, [
             'summary' => ['required', 'string', 'max:6000'], 'warnings' => ['present', 'nullable', 'string', 'max:6000'],
             'targets' => ['present', 'array', 'max:120'],
@@ -211,7 +212,7 @@ class TargetDocumentAi
             mb_strlen(trim(strstr($page['text'] ?? '', ':') ?: '')) >= 75)) {
             $textOnly = array_values(array_filter($content, fn ($part) => $part['type'] === 'input_text'));
             try {
-                $result = $this->request($instructions.' Use the provided OCR text. It can reorder cells. Leave uncertain values or groupings null and never borrow text from a nearby unrelated cell.', $textOnly, config('spms.ai.document_model'), 10000, 45);
+                $result = $this->request($instructions.' Use the provided OCR text. It can reorder cells. Leave uncertain values or groupings null and never borrow text from a nearby unrelated cell.', $textOnly, config('spms.ai.document_model'), 10000, 45, SpmsAiFormat::planning());
                 if (! empty($result['targets'])) {
                     $warnings[] = "Batch {$number} was read from OCR text. Verify its target wording, quantities and grouping against the original.";
 
@@ -224,7 +225,7 @@ class TargetDocumentAi
             }
         }
 
-        return $this->request($instructions, $content, config('spms.ai.document_model'), 10000, 40);
+        return $this->request($instructions, $content, config('spms.ai.document_model'), 10000, 40, SpmsAiFormat::planning());
     }
 
     public function suggestOffices(\Illuminate\Support\Collection $drafts, \Illuminate\Support\Collection $offices): array
@@ -467,7 +468,7 @@ class TargetDocumentAi
         return $explanation;
     }
 
-    private function request(string $instructions, array $content, ?string $model = null, int $maxTokens = 16000, int $timeout = 120): array
+    private function request(string $instructions, array $content, ?string $model = null, int $maxTokens = 16000, int $timeout = 120, ?array $format = null): array
     {
         $model ??= config('spms.ai.model');
         if (! config('spms.ai.enabled') || ! config('spms.ai.api_key') || ! $model) {
@@ -478,7 +479,7 @@ class TargetDocumentAi
             $response = Http::withToken(config('spms.ai.api_key'))->connectTimeout(10)->timeout($timeout)
                 ->post('https://api.openai.com/v1/responses', [
                     'model' => $model, 'store' => false, 'max_output_tokens' => $maxTokens,
-                    'instructions' => $instructions, 'text' => ['format' => ['type' => 'json_object']],
+                    'instructions' => $instructions, 'text' => ['format' => $format ?? ['type' => 'json_object']],
                     'input' => [['role' => 'user', 'content' => $content]],
                 ]);
         } catch (\Illuminate\Http\Client\ConnectionException $exception) {
