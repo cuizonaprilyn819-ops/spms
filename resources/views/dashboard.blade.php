@@ -27,16 +27,13 @@
 
     <x-slot name="header">
         <div>
-            <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ ($processOnly ?? false) ? 'My process' : 'Dashboard' }}</h2>
+            <h2 class="text-xl font-bold leading-tight text-spms-ink">Dashboard</h2>
             <p class="mt-1 text-xs font-medium text-slate-500">{{ $officeRoleLabel }}</p>
         </div>
     </x-slot>
 
     <div class="py-8">
         <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-            @if($processOnly ?? false)
-                <div class="px-4 sm:px-0"><x-role-process /></div>
-            @else
             <x-workspace-shortcuts />
             @include('planning.dashboard')
             @role('Administrator')
@@ -223,13 +220,10 @@
                 @endif
             </div>
             @endrole
-            @endif
         </div>
     </div>
-    @unless($processOnly ?? false)
     <div class="px-6 pb-6">
         <x-office-target-progress :rows="$officeProgress" />
         <x-target-activity-log :activity="$targetActivity" />
     </div>
-    @endunless
 </x-app-layout>

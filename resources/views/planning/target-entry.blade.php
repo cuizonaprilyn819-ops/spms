@@ -1,5 +1,5 @@
 <section id="target-entry" class="space-y-4">
-    <h2 class="text-lg font-semibold">Upload → AI fills → Review / edit → Assign → Next target</h2>
+    <h2 class="text-lg font-semibold">Prepare targets</h2>
     @php
         $openCycles = $cycles->filter(fn ($cycle) => $cycle->isOpen());
         $defaultCycleId = $openCycles->sortByDesc(fn ($cycle) => [$cycle->opened_at?->timestamp, $cycle->id])->first()?->id;
@@ -7,13 +7,8 @@
     @if($openCycles->isEmpty())
         <p class="text-sm text-slate-600">Open an evaluation period to prepare targets.</p>
     @else
-        <section id="import-targets" class="planning-card">
-            <h3 class="font-semibold">1. Import targets from a document</h3>
-            <p class="mt-2 text-sm text-slate-600">AI analysis and editable target assignments follow on the document page. Recipients accept the assigned targets and report their work with MOV.</p>
-            @include('target-documents.upload-form', ['cycles' => $openCycles, 'defaultCycleId' => $defaultCycleId])
-        </section>
         <details id="manual-entry" class="planning-card" @if(old('title')) open @endif>
-            <summary>Add a target manually (alternative)</summary>
+            <summary>Add a target manually</summary>
             <form method="post" action="{{ route('target-drafts.manual') }}" class="planning-form">
                 @csrf
                 <label>Evaluation period
@@ -33,6 +28,10 @@
                 <label>Source or supporting note (optional)<textarea name="source_excerpt" maxlength="5000">{{ old('source_excerpt') }}</textarea></label>
                 <button>Review target</button>
             </form>
+        </details>
+        <details id="import-targets" class="planning-card" @if($errors->has('file')) open @endif>
+            <summary>Import targets from a document</summary>
+            @include('target-documents.upload-form', ['cycles' => $openCycles, 'defaultCycleId' => $defaultCycleId])
         </details>
     @endif
     <a class="font-semibold text-blue-800 underline" href="{{ route('target-documents.index') }}">Previously uploaded documents</a>

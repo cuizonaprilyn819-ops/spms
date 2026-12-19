@@ -1,5 +1,5 @@
 <x-app-layout>
-<x-slot name="header"><h1 class="text-2xl font-bold">Targets &amp; progress</h1><p class="mt-1 text-sm text-gray-600">Open your assigned targets to accept, record accomplishment and upload MOV. <a class="font-semibold text-blue-800 underline" href="{{ route('dashboard') }}">View my role's process</a></p></x-slot>
+<x-slot name="header"><h1 class="text-2xl font-bold">Commitment Planning</h1><p class="mt-1 text-sm text-gray-600">Agree on relevant targets, share responsibility, and follow their progress.</p></x-slot>
 <div class="planning-page mx-auto max-w-7xl space-y-6 p-6">
 @include('planning.messages')
 @php
@@ -13,9 +13,6 @@
     $hasReviews = $plansToReview->isNotEmpty() || $reviewProposals->isNotEmpty();
     $activationCycles = $managesPlanning ? $cycles->where('planning_enabled', false)->where('status', 'open') : collect();
     $hasSetup = $setupOffices->isNotEmpty() || $activationCycles->isNotEmpty() || $user->hasRole('Administrator');
-    $currentPlans = $plans->filter(fn ($plan) => $plan->cycle->isOpen());
-    $pastPlans = $plans->reject(fn ($plan) => $plan->cycle->isOpen());
-    $personalPlans = $currentPlans->where('employee_id', $user->id)->where('level', 'ipcr');
 @endphp
 <nav class="spms-section-nav" aria-label="Planning sections">
     @if($user->usesMyReports() || $assignedOfficeTargets->total())
@@ -23,21 +20,14 @@
     @endif
     <a href="#plans" @if(!$user->usesMyReports() && !$assignedOfficeTargets->total()) aria-current="location" @endif>My commitments</a>
     @if($managesPlanning)<a href="#target-entry">Prepare targets</a>@endif
+    @if($canCreate)<a href="#new-plan">{{ $managesPlanning ? 'Create OPCR or other plan' : 'Create a plan' }}</a>@endif
+    @if($canPropose)<a href="#proposals">Propose a target</a>@endif
     @if($hasReviews)<a href="#reviews">Targets to review</a>@endif
     @if($myProposals->isNotEmpty())<a href="#my-proposals">My proposals</a>@endif
-    @if($canCreate || $canPropose)<a href="#advanced-planning">Advanced tools</a>@elseif($hasSetup)<a href="#office-setup">Advanced setup</a>@endif
+    @if($hasSetup)<a href="#office-setup">Office setup</a>@endif
 </nav>
 @if($managesPlanning)
     @include('planning.target-entry')
-@endif
-@if($personalPlans->isNotEmpty())
-<section class="planning-card" aria-labelledby="my-personal-targets">
-    <h2 id="my-personal-targets">My personal targets — start here</h2>
-    <p class="text-sm text-slate-600">Open your IPCR targets to accept them, enter your actual accomplished quantity, upload MOV and review AI findings.</p>
-    @foreach($personalPlans as $personalPlan)
-        <a class="mt-3 block rounded-lg border border-slate-200 p-4 font-semibold text-blue-800 underline" href="{{ route('planning.show', $personalPlan) }}">{{ $personalPlan->cycle->label }} · {{ $personalPlan->office->name }} · {{ ucfirst($personalPlan->state) }} → Open my targets</a>
-    @endforeach
-</section>
 @endif
 @if($user->usesMyReports() || $assignedOfficeTargets->total())
 <section id="assigned-targets" class="planning-card">
@@ -46,21 +36,11 @@
     <x-assigned-office-target-list :office-targets="$assignedOfficeTargets" show-period />
 </section>
 @endif
-<section id="plans" class="planning-card"><div class="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 class="!mb-1">Current commitments &amp; monitoring</h2><p class="text-sm text-slate-500">Open a plan to view assigned targets, reported accomplishments and validated evidence. Only open evaluation periods are listed here.</p></div><span class="text-xs text-slate-500">{{ $currentPlans->count() }} {{ Str::plural('plan', $currentPlans->count()) }}</span></div><div class="overflow-x-auto"><table data-workspace-table class="planning-table planning-plan-list"><thead><tr><th>Plan</th><th>Office / person</th><th>Period</th><th>Commitments</th><th>Revision</th></tr></thead><tbody>
-@forelse($currentPlans as $p)<tr><td data-label="Plan"><a class="font-semibold text-blue-800 underline decoration-blue-200 underline-offset-4 hover:decoration-blue-700" href="{{ route('planning.show',$p) }}">{{ strtoupper($p->level) }} #{{ $p->id }}</a></td><td data-label="Office / person"><span class="font-medium">{{ $p->office->name }}</span>@if($p->employee)<span class="block text-xs text-slate-500">{{ $p->employee->name }}</span>@endif</td><td data-label="Period">{{ $p->cycle->label }}</td><td data-label="Commitments"><x-planning-status :state="$p->state" /></td><td data-label="Revision">{{ $p->revision }}</td></tr>
-@empty<tr><td colspan="5" class="!py-8"><p class="font-medium">No plans are available to you in an open period yet.</p></td></tr>
+<section id="plans" class="planning-card"><div class="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 class="!mb-1">My commitments</h2><p class="text-sm text-slate-500">Open a plan to review its targets, allocation, and supporting work.</p></div><span class="text-xs text-slate-500">{{ $plans->count() }} {{ Str::plural('plan', $plans->count()) }} on this page</span></div><div class="overflow-x-auto"><table data-workspace-table class="planning-table planning-plan-list"><thead><tr><th>Plan</th><th>Office / person</th><th>Period</th><th>Commitments</th><th>Revision</th></tr></thead><tbody>
+@forelse($plans as $p)<tr><td data-label="Plan"><a class="font-semibold text-blue-800 underline decoration-blue-200 underline-offset-4 hover:decoration-blue-700" href="{{ route('planning.show',$p) }}">{{ strtoupper($p->level) }} #{{ $p->id }}</a></td><td data-label="Office / person"><span class="font-medium">{{ $p->office->name }}</span>@if($p->employee)<span class="block text-xs text-slate-500">{{ $p->employee->name }}</span>@endif</td><td data-label="Period">{{ $p->cycle->label }}</td><td data-label="Commitments"><x-planning-status :state="$p->state" /></td><td data-label="Revision">{{ $p->revision }}</td></tr>
+@empty<tr><td colspan="5" class="!py-8"><p class="font-medium">No plans are available to you yet.</p></td></tr>
 @endforelse
 </tbody></table></div></section>
-@if($pastPlans->isNotEmpty())
-<details class="planning-card"><summary>Previous evaluation periods</summary><ul class="mt-3 space-y-3">
-@foreach($pastPlans as $pastPlan)<li><a class="text-sm font-semibold text-blue-800 underline" href="{{ route('planning.show', $pastPlan) }}">{{ strtoupper($pastPlan->level) }} · {{ $pastPlan->employee?->name ?? $pastPlan->office->name }} · {{ $pastPlan->cycle->label }}</a></li>@endforeach
-</ul></details>
-@endif
-@if($canCreate || $canPropose)
-<details id="advanced-planning" class="planning-card" @if($errors->has('parent_id') || $errors->has('level') || $errors->has('employee_id')) open @endif>
-<summary>Advanced tools — manual plans and target proposals</summary>
-<p class="mt-2 text-sm text-slate-600">For work outside the document assignment process. Targets assigned by the Planning Officer are already approved; recipients accept them and record accomplishment with MOV.</p>
-@endif
 @if($canCreate)
 @php
     $parentSelectionData = [
@@ -76,7 +56,7 @@
         'current_user_id' => $user->id,
     ];
 @endphp
-<details id="new-plan" class="planning-card"><summary>{{ $managesPlanning ? 'Create OPCR or other plan' : 'Create a commitment plan' }}</summary><p class="mt-2 text-sm text-slate-500">Parent choices follow the selected period, office and level. A head’s personal IPCR uses the commitment at their actual office level.</p><form class="planning-form" method="post" action="{{ route('planning.store') }}" x-data="planningParentSelection(@js($parentSelectionData))" @change="changed($event)">
+<details id="new-plan" class="planning-card"><summary>{{ $managesPlanning ? 'Create OPCR or other commitment plan' : 'Create a commitment plan' }}</summary><p class="mt-2 text-sm text-slate-500">Parent choices follow the selected period, office and level. A head’s personal IPCR uses the commitment at their actual office level.</p><form class="planning-form" method="post" action="{{ route('planning.store') }}" x-data="planningParentSelection(@js($parentSelectionData))" @change="changed($event)">
 @csrf
 <div class="grid gap-3 sm:grid-cols-3"><label>Period<select name="evaluation_cycle_id" required>
 @foreach($creationCycles as $c)<option value="{{ $c->id }}">{{ $c->label }} · {{ $c->usesUniversityOpcr() ? 'University-based' : 'Campus-based' }}</option>
@@ -122,7 +102,6 @@
 <label>Existing OPCR target ID to amend (optional)<input name="amends_target_id" type="number" min="1"></label>
 @include('planning.target-fields')<button>Send proposal</button></form></details>
 @endif
-@if($canCreate || $canPropose)</details>@endif
 @foreach(['reviews' => $reviewProposals, 'my-proposals' => $myProposals] as $sectionId => $proposals)
 @if($proposals->isNotEmpty() || ($sectionId === 'reviews' && $plansToReview->isNotEmpty()))
 <div id="{{ $sectionId }}" class="space-y-4">
@@ -157,9 +136,8 @@
 @endif
 @endforeach
 @if($hasSetup)
-<details id="office-setup" class="planning-card">
-<summary>Advanced setup — reporting structure and period readiness</summary>
-<p class="mt-2 text-sm text-slate-600">Set up once before assignment. These configuration forms are separate from recipients' accomplishment and MOV steps.</p>
+<div id="office-setup" class="space-y-4 pt-3">
+<h2 class="text-lg font-semibold">Reporting structure and setup</h2>
 @role('Administrator')
     <p><a class="spms-button spms-button-secondary inline-flex" href="{{ route('offices.index') }}">Manage offices and personnel duties</a></p>
     <p><a class="spms-button spms-button-secondary inline-flex" href="{{ route('planning.campuses') }}">Campuses and planning access</a></p>
@@ -196,6 +174,6 @@
 @csrf<h3>{{ $c->label }}</h3><label>Readiness record: policy checked, reporting structure, reviewers and allocation inputs<textarea name="planning_readiness" required minlength="20"></textarea></label><label><input type="checkbox" name="confirmed" value="1" required> I verified readiness and will review missing data before allocations.</label><button>Enable for this period</button></form>
 @endforeach</details>
 @endif
-</details>
+</div>
 @endif
 </div></x-app-layout>

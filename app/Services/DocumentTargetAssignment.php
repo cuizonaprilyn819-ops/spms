@@ -13,14 +13,14 @@ class DocumentTargetAssignment
 {
     public function __construct(private CommitmentPlanning $planning, private GuidedTargetPlanning $guided) {}
 
-    public function recipients(User $actor, bool $sample): \Illuminate\Support\Collection
+    public function recipients(User $actor): \Illuminate\Support\Collection
     {
-        return User::with(['office', 'roles'])->whereNotNull('office_id')->get()->filter(function ($person) use ($actor, $sample) {
+        return User::with(['office', 'roles'])->whereNotNull('office_id')->get()->filter(function ($person) use ($actor) {
             return $person->office->is_active && $person->office->hierarchy_verified_at && trim($person->planning_duties ?? '') !== ''
                 && ($person->office->planning_level === 'unit'
                     || ($person->office->planning_level === 'division' && $person->office->head_id === $person->id))
                 && $this->planning->organization->isOwner($actor, $person->office)
-                && (! $sample || ($person->is_demo && $person->hasAnyRole(['Division Head', 'Unit Head', 'Employee'])));
+                && (! $actor->is_demo || ($person->is_demo && $person->hasAnyRole(['Division Head', 'Unit Head', 'Employee'])));
         })->values();
     }
 
@@ -45,7 +45,7 @@ class DocumentTargetAssignment
             if ($shares->keys()->contains(fn ($id) => ! ctype_digit((string) $id) || (string) (int) $id !== (string) $id)) {
                 throw ValidationException::withMessages(['assignment' => 'Choose registered personnel from the displayed list.']);
             }
-            $people = $this->recipients($actor, (bool) $actor->is_demo)->whereIn('id', $shares->keys());
+            $people = $this->recipients($actor)->whereIn('id', $shares->keys());
             if ($shares->isEmpty() || $people->count() !== $shares->count()
                 || ($data['measurement'] === 'count' && (int) round($shares->sum() * 100) !== (int) round($data['quantity'] * 100))
                 || ($data['measurement'] === 'rate' && $shares->contains(fn ($value) => (float) $value !== (float) $data['quantity']))) {

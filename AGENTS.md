@@ -14,6 +14,7 @@
 
 ## Repository and data boundaries
 
+- Change the final system only when the user explicitly requests it.
 - This is a Laravel application. Use its session authentication, authorization, CSRF protection, request validation, Eloquent/query builder, and existing web/API response contract.
 - Preserve historical reports, assignments, ratings, evidence, identifiers, and unconfigured lineage. Commitment planning is activated per evaluation period after explicit readiness verification.
 - Separate planning approval from final performance review. Do not invent office relationships, duties, approval evidence, allocation inputs, or ratings.

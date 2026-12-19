@@ -22,7 +22,7 @@ class TargetDocumentAi
         $offices = Office::forCampus()->get(['id', 'name', 'code', 'campus', 'description', 'campus_id', 'organization_scope', 'parent_office_id', 'mandate', 'hierarchy_verified_at']);
         $author = \App\Models\User::findOrFail($document->created_by);
         $people = $document->evaluationCycle->planning_enabled
-            ? app(DocumentTargetAssignment::class)->recipients($author, (bool) $author->is_demo) : collect();
+            ? app(DocumentTargetAssignment::class)->recipients($author) : collect();
         if ($document->evaluationCycle?->multi_campus_enabled) {
             $organization = app(PlanningOrganization::class);
             $roots = $organization->rootOfficeIds($document->evaluationCycle);

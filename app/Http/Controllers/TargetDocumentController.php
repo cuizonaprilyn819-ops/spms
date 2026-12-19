@@ -139,7 +139,7 @@ class TargetDocumentController extends Controller
         return view('target-documents.show', ['document' => $document, 'assignmentPlans' => $assignmentPlans,
             'assignmentPlan' => $assignmentPlan,
             'pendingAssignmentApproval' => app(\App\Services\AssignmentApproval::class)->plansForDocument($document)->where('state', 'draft')->exists(),
-            'assignmentPeople' => app(\App\Services\DocumentTargetAssignment::class)->recipients($request->user(), (bool) $request->user()->is_demo)]);
+            'assignmentPeople' => app(\App\Services\DocumentTargetAssignment::class)->recipients($request->user())]);
     }
 
     public function approveAssignments(Request $request, TargetDocument $document, \App\Services\AssignmentApproval $approval)

@@ -2,13 +2,6 @@
 <x-slot name="header"><div class="flex flex-wrap items-center justify-between gap-3"><div><h1 class="text-2xl font-bold">{{ $plan->level_label }} · {{ $plan->office->name }}</h1><p class="text-sm text-gray-600">@if($plan->employee){{ $plan->employee->name }} · @endif{{ $plan->cycle->label }} · Revision {{ $plan->revision }}</p></div><a class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50" href="{{ route('planning.index') }}">All plans</a></div></x-slot>
 <div class="planning-page mx-auto max-w-7xl space-y-6 p-6">
 @include('planning.messages')
-@if($plan->isPlannerAssigned() && $plan->employee_id === auth()->id())
-<section class="planning-card" aria-label="My target process">
-    <h2>Accept → Accomplishment + MOV → AI findings → IPCR</h2>
-    <p class="text-sm text-slate-600">{{ $plan->agreed_at ? 'Your acceptance is recorded. Open a target below to record your actual accomplished quantity and attach MOV.' : 'Start by accepting your approved targets below. Then record your actual accomplishment and attach MOV on each target.' }}</p>
-    <nav class="mt-3 flex flex-wrap gap-4 text-sm font-semibold text-blue-800" aria-label="Accomplishment steps"><a class="underline" href="#responsibility">{{ $plan->agreed_at ? 'Accepted' : 'Accept targets' }}</a><a class="underline" href="#plan-targets">Accomplishment, MOV &amp; AI</a><a class="underline" href="#performance-review">Prepare IPCR</a><a class="underline" href="{{ route('dashboard') }}">My process overview</a></nav>
-</section>
-@endif
 @if($needsAssignmentPublication ?? false)<p class="spms-alert" data-tone="info">The Planning Officer needs to activate approval for these older assignments once, using Approve existing assigned commitments on the uploaded document. You do not need to submit another commitment review. After activation, accept your targets and upload your accomplishment with MOV.</p>@endif
 @php
     $canReviewOffice = !auth()->user()->hasRole('Campus Director') || app(\App\Services\TargetHierarchy::class)->isParentOfficeHead(auth()->user(), $plan->office);
@@ -126,47 +119,22 @@
 @endif
 <label>Actual accomplished quantity<input name="quantity" type="number" step="0.01" min="0.01" value="{{ $t->measurement==='rate' ? 1 : '' }}" required></label>
 @if($t->measurement==='rate')<div class="grid gap-3 sm:grid-cols-2"><label>Cases meeting the standard<input name="numerator" type="number" step="0.01" min="0" required></label><label>Total cases<input name="denominator" type="number" step="0.01" min="0.01" required></label></div>
-@endif
-@if(auth()->user()->usesTestingWorkspace())
-<x-planning-evidence-picker />
-<p class="text-sm text-slate-600">All selected files support this one reported total. AI checks them together; uploading several files does not count the accomplishment several times.</p>
-@else
-<label>Supporting evidence (JPEG, PNG, or WebP)<input type="file" name="evidence" required accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}"></label>
-@endif
-<button>Submit reported output</button></form></details>
+@endif<label>Supporting evidence (JPEG, PNG, or WebP)<input type="file" name="evidence" required accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}"></label><button>Submit reported output</button></form></details>
 @endif
 @if($canManage && $t->measurement==='shared')<details class="mt-4"><summary>Record a contribution without counting another output</summary><form class="planning-form" method="post" action="{{ route('planning.contribution', $s['outputs']->first()?->id ?? 0) }}">
 @csrf<input type="hidden" name="performance_target_id" value="{{ $t->id }}"><label>Contribution details<textarea name="details" required></textarea></label><p>Use the accountable owner’s output record. If none is listed below, its owner must report it first.</p><button
 @disabled($s['outputs']->isEmpty())>Record contribution</button></form></details>
 @endif
-@foreach($s['outputs'] as $out)<div class="mt-3 border-t pt-3"><p><strong>{{ $out->reference }}</strong> · {{ $out->validated_at ? 'Validated' : 'Reported, pending validation' }} · {{ $out->details }}</p><a class="text-blue-700 underline" href="{{ route('planning.output-download',$out) }}">{{ auth()->user()->usesTestingWorkspace() ? ($out->evidence['name'] ?? 'Supporting evidence') : 'Supporting evidence' }}</a>
-@unless(auth()->user()->usesTestingWorkspace())<x-evidence-analysis :evidence="$out" />@endunless
+@foreach($s['outputs'] as $out)<div class="mt-3 border-t pt-3"><p><strong>{{ $out->reference }}</strong> · {{ $out->validated_at ? 'Validated' : 'Reported, pending validation' }} · {{ $out->details }}</p><a class="text-blue-700 underline" href="{{ route('planning.output-download',$out) }}">Supporting evidence</a>
+<x-evidence-analysis :evidence="$out" />
 @foreach($out->evidence['attachments'] ?? [] as $index=>$file)
 <a class="ml-3 text-blue-700 underline" href="{{ route('planning.output-download',$out) }}?attachment={{ $index }}">{{ $file['name'] }}</a>
 @endforeach
-@if(auth()->user()->usesTestingWorkspace())
-    @if($out->submitted_by===auth()->id() && in_array($plan->report->status, ['draft','returned']) && $plan->cycle->isOpen())
-        @php($remainingFiles = max(0, \App\Support\PlanningEvidenceUpload::MAX_FILES - 1 - count($out->evidence['attachments'] ?? [])))
-        <section class="mt-4 rounded-lg border border-slate-200 p-4" aria-label="Add MOV files to this accomplishment">
-            <h3 class="font-semibold">Add MOV files to this accomplishment</h3>
-            <p class="mt-2 text-sm text-slate-600">Keep your existing files and add more supporting evidence. Your reported quantity stays the same. If analysis is running, wait for it to finish before submitting more files.</p>
-            @if($remainingFiles > 0)
-                <form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output-evidence',$out) }}">@csrf
-                    <x-planning-evidence-picker :max-files="$remainingFiles" />
-                    <button>Add files and re-analyze MOV</button>
-                </form>
-            @else
-                <p class="mt-2 text-sm">This accomplishment already has 20 MOV files.</p>
-            @endif
-        </section>
-    @endif
-    <x-evidence-analysis :evidence="$out" />
-@endif
 @if($out->submitted_by===auth()->id() && $plan->report->status!=='approved')
 @if($plan->isPlannerAssigned() && $plan->report->status==='draft' && !$out->validated_at && $out->target->measurement==='count' && $out->submission_mode==='cumulative')
 <details class="mt-3"><summary>Correct my reported quantity</summary><form class="planning-form" method="post" action="{{ route('planning.output-claim',$out) }}">@csrf @method('PATCH')<label>Correct actual total<input name="quantity" type="number" min="0.01" step="0.01" value="{{ $out->quantity }}" required></label><button>Correct claim and recheck MOV</button></form></details>
 @endif
-@unless(auth()->user()->usesTestingWorkspace())<details class="mt-3"><summary>Add supporting file without changing quantity</summary><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output-evidence',$out) }}">@csrf<label>Additional evidence (JPEG, PNG, or WebP)<input type="file" name="evidence" accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}" required></label><button>Add supporting file</button></form></details>@endunless
+<details class="mt-3"><summary>Add supporting file without changing quantity</summary><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output-evidence',$out) }}">@csrf<label>Additional evidence (JPEG, PNG, or WebP)<input type="file" name="evidence" accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}" required></label><button>Add supporting file</button></form></details>
 @endif
 
 @if($out->target->plan->reviewer_id===auth()->id() && !$out->validated_at)<form class="planning-form" method="post" action="{{ route('planning.output-validate',$out) }}">

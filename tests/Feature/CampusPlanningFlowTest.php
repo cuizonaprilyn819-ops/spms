@@ -275,10 +275,11 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertNull($next->fresh()->performance_target_id);
         $this->assertDatabaseCount('performance_targets', 5);
         $this->assertSame('approved', CommitmentPlan::where('level', 'upcr')->sole()->state);
+        $planner->forceFill(['is_demo' => true])->save();
         $this->employee->forceFill(['is_demo' => true])->save();
         $this->unit->head->forceFill(['is_demo' => true])->save();
-        $testRecipients = app(\App\Services\DocumentTargetAssignment::class)->recipients($planner, true);
-        $this->assertEqualsCanonicalizing([$this->employee->id, $this->unit->head_id], $testRecipients->pluck('id')->all());
+        $recipients = app(\App\Services\DocumentTargetAssignment::class)->recipients($planner);
+        $this->assertEqualsCanonicalizing([$this->employee->id, $this->unit->head_id], $recipients->modelKeys());
     }
 
     public function test_inline_rate_assignment_inherits_the_standard_without_summing_percentages(): void
@@ -329,84 +330,6 @@ class CampusPlanningFlowTest extends TestCase
     private function proofImage(): UploadedFile
     {
         return UploadedFile::fake()->createWithContent('proof.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII='));
-    }
-
-    public function test_testing_mov_batch_is_one_accomplishment_and_added_files_are_analyzed_together(): void
-    {
-        [$document, $planner, $personal, $target] = $this->assignedEmployeeScenario();
-        $this->employee->forceFill(['is_demo' => true])->save();
-        config(['spms.respondent_testing' => true, 'spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test', 'spms.mov.connection' => 'sync']);
-        Http::fake(['api.openai.com/*' => Http::response($this->quantityAiResponse(3, true))]);
-        $this->actingAs($this->employee)->post(route('planning.transition', [$personal, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
-        $this->get(route('planning.show', $personal))->assertOk()->assertSee('name="files[]" multiple', false)->assertSee('Add more files');
-        $this->post(route('planning.output', $target), ['quantity' => 3, 'files' => [$this->proofImage(), $this->proofImage()]])->assertSessionHasNoErrors();
-        $output = PlanningOutput::sole();
-        $original = $output->evidence;
-        $this->assertCount(1, $original['attachments']);
-        $this->assertEquals(3, $output->quantity);
-        Http::assertSent(fn ($request) => count(collect($request['input'][0]['content'])->where('type', 'input_image')) === 2);
-        $output->update(['validated_at' => now(), 'validated_by' => $this->admin->id]);
-        $this->get(route('planning.show', $personal))->assertOk()->assertSee('Add MOV files to this accomplishment')->assertSee('Add files and re-analyze MOV');
-        $this->post(route('planning.output-evidence', $output), ['files' => [$this->proofImage(), $this->proofImage()]])->assertSessionHasNoErrors();
-        $output->refresh();
-        $this->assertDatabaseCount('planning_outputs', 1);
-        $this->assertCount(3, $output->evidence['attachments']);
-        $this->assertEquals(3, $output->quantity);
-        $this->assertSame($original['path'], $output->evidence['path']);
-        $this->assertNull($output->validated_at);
-        $this->assertTrue($output->analysis->isReady());
-        $this->assertTrue($output->analysis->findings['reported_quantity_supported']);
-        Http::assertSentCount(2);
-        Http::assertSent(fn ($request) => count(collect($request['input'][0]['content'])->where('type', 'input_image')) === 4);
-        foreach ([$output->evidence, ...$output->evidence['attachments']] as $file) Storage::disk('local')->assertExists($file['path']);
-        $this->get(route('planning.output-download', $output).'?attachment=2')->assertOk();
-        $this->post(route('planning.output-evidence', $output), ['files' => array_map(fn () => $this->proofImage(), range(1, 16))])->assertSessionHasNoErrors();
-        $this->assertCount(19, $output->fresh()->evidence['attachments']);
-        Http::assertSent(fn ($request) => count(collect($request['input'][0]['content'])->where('type', 'input_image')) === 20);
-        $this->get(route('planning.output-download', $output).'?attachment=18')->assertOk();
-        $outsider = User::factory()->create()->assignRole('Employee');
-        $this->actingAs($outsider)->get(route('planning.output-download', $output).'?attachment=2')->assertForbidden();
-    }
-
-    public function test_testing_mov_rejects_invalid_or_oversized_batches_and_cleans_files_on_rollback(): void
-    {
-        [$document, $planner, $personal, $target] = $this->assignedEmployeeScenario();
-        $this->employee->forceFill(['is_demo' => true])->save();
-        config(['spms.respondent_testing' => true]);
-        $this->actingAs($this->employee)->post(route('planning.transition', [$personal, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
-        $this->post(route('planning.output', $target), ['quantity' => 3, 'files' => [$this->proofImage(), UploadedFile::fake()->create('bad.pdf', 1, 'application/pdf')]])->assertSessionHasErrors('files.1');
-        $this->post(route('planning.output', $target), ['quantity' => 3, 'files' => array_map(fn () => $this->proofImage(), range(1, 21))])->assertSessionHasErrors('files');
-        $this->post(route('planning.output', $target), ['quantity' => 3, 'files' => array_map(fn () => UploadedFile::fake()->image('large.png')->size(10240), range(1, 4))])->assertSessionHasErrors('files');
-        $this->assertDatabaseCount('planning_outputs', 0);
-        $this->assertCount(0, Storage::disk('local')->allFiles('planning-outputs'));
-        $this->post(route('planning.output', $target), ['reference' => 'UNIQUE-BATCH', 'quantity' => 3, 'files' => [$this->proofImage(), $this->proofImage()]])->assertSessionHasNoErrors();
-        $this->post(route('planning.output', $target), ['reference' => 'UNIQUE-BATCH', 'quantity' => 3, 'files' => [$this->proofImage(), $this->proofImage()]])->assertStatus(422);
-        $this->assertDatabaseCount('planning_outputs', 1);
-        $this->assertCount(2, Storage::disk('local')->allFiles('planning-outputs'));
-        $output = PlanningOutput::sole();
-        $before = $output->evidence;
-        $this->post(route('planning.output-evidence', $output), ['files' => array_map(fn () => $this->proofImage(), range(1, 19))])->assertSessionHasErrors('files');
-        $this->assertSame($before, $output->fresh()->evidence);
-        $this->assertCount(2, Storage::disk('local')->allFiles('planning-outputs'));
-        $output->analysis()->updateOrCreate([], ['status' => 'analyzing', 'analysis_token' => 'current-analysis']);
-        $this->post(route('planning.output-evidence', $output), ['files' => [$this->proofImage()]])->assertStatus(422);
-        $this->assertSame($before, $output->fresh()->evidence);
-        $this->assertCount(2, Storage::disk('local')->allFiles('planning-outputs'));
-    }
-
-    public function test_final_system_keeps_its_single_file_mov_form_and_rejects_testing_batch_requests(): void
-    {
-        [$document, $planner, $personal, $target] = $this->assignedEmployeeScenario();
-        $this->employee->forceFill(['is_demo' => true])->save();
-        config(['spms.respondent_testing' => false]);
-        $this->actingAs($this->employee)->post(route('planning.transition', [$personal, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
-        $this->get(route('planning.show', $personal))->assertOk()->assertSee('name="evidence" required', false)->assertDontSee('data-planning-evidence-picker', false);
-        $this->post(route('planning.output', $target), ['quantity' => 3, 'files' => [$this->proofImage(), $this->proofImage()]])->assertStatus(422);
-        $this->assertDatabaseCount('planning_outputs', 0);
-        $this->post(route('planning.output', $target), ['quantity' => 3, 'evidence' => $this->proofImage()])->assertSessionHasNoErrors();
-        $output = PlanningOutput::sole();
-        $this->assertArrayNotHasKey('attachments', $output->evidence);
-        $this->get(route('planning.show', $personal))->assertOk()->assertSee('Add supporting file without changing quantity')->assertDontSee('data-planning-evidence-picker', false);
     }
 
     public function test_employee_accepts_planner_approved_targets_then_reports_extra_output_and_prepares_ipcr(): void

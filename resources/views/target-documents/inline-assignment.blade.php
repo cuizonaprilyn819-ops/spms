@@ -15,7 +15,6 @@
         <button>Approve existing assigned commitments</button>
     </form>
     @endif
-    @if(auth()->user()->is_demo)<p class="mt-2 text-sm">Testing recipients: Division Head, Unit Head and Employee only.</p>@endif
     @if(!$assignmentPlan && $pending->isNotEmpty())<p role="status" class="spms-alert mt-3" data-tone="warning">Administrator setup is needed before assignment. Your uploaded document is safe. Existing periods and approved plans have not been changed.</p>@endif
     @if($pending->isEmpty())<p class="mt-3 font-semibold text-green-800">All targets have been assigned / imported. Existing targets are preserved.</p>@endif
     <div class="mt-4 flex flex-wrap gap-2" aria-label="Targets">

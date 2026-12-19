@@ -13,11 +13,6 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
-    public function usesTestingWorkspace(): bool
-    {
-        return (bool) config('spms.respondent_testing', false) && $this->is_demo;
-    }
-
     public function canProposeOfficeTarget(): bool
     {
         return $this->office && $this->office->is_active && (int) $this->office->campus === (int) config('hinunangan.campus_id')
