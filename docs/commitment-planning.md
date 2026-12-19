@@ -24,12 +24,14 @@ No live period is enabled by installing the code or migrating. Missing configura
 
 ## Cascade and review
 
+One-page document assignment uses the [Planning Officer approval and employee acceptance workflow](ops/assignment-acceptance.md): Assign publishes the commitments, the employee accepts, then reports an actual cumulative quantity and uploads MOV. AI checks target fulfillment and the complete claim, including overachievement, before IPCR preparation. Final performance review remains separate. The traditional manual planning-review path below is retained for existing plans.
+
 - The parent head confirms which subordinate offices or personnel are eligible for each target, citing a mandate or duty. Lower plans expose only eligible source lines.
 - **Get relevant targets** creates linked drafts with source/root references and the parent revision. Inherited standards, measurement meaning and deadlines remain traceable. Local titles and weights are reviewed separately; quantity shares are not rating weights.
 - Ordinary employees obtain targets through their unit UPCR. A head's own IPCR may originate from their actual accountable level, with a recorded explanation and a trace to OPCR.
 - Drafts may be prepared against pending parents, but confirmation requires the current parent commitments to be approved. Confirmed child shares are checked again under a root-plan database lock.
 - Reviewers may endorse reconciled child drafts while a parent amendment is pending. An endorsement does not reserve a new share or permit execution. Parent approval publishes already-endorsed descendants together under the same root lock, after rechecking all quantities. This permits coordinated reductions without silently releasing previously confirmed shares.
-- Each IPCR employee records agreement before commitment approval. Changing its draft target lines clears the agreement.
+- In the traditional manual planning path, each IPCR employee records agreement before commitment approval. Changing its draft target lines clears the agreement.
 - Commitment approval leaves the performance report in draft. After execution, supporting outputs are validated, reviewer Q/E/T ratings are recorded, and the final performance report is submitted and approved separately.
 
 An amendment preserves prior target rows, approvals and evidence. It opens a new revision and flags descendants for reconciliation. Previously confirmed shares remain reserved until replaced by a new approved revision. A different measurement/unit needs a separate target, rather than changing the meaning of an existing output lineage. Archived final reports cannot be amended through planning.

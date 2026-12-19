@@ -7,6 +7,14 @@
     <h2 class="text-lg font-bold">Review AI suggestions</h2>
     <p class="mt-2 text-sm">Upload → AI fills → Review / edit → Assign → Next target</p>
     <p class="mt-2 text-sm">Review the suggested details and recipients. Change only what needs correcting.</p>
+    <p class="mt-2 text-sm">Assign also approves the commitments. Employees only accept, report actual accomplishments and upload MOV; final performance approval remains separate.</p>
+    @if(($pendingAssignmentApproval ?? false) && $document->evaluationCycle->isOpen())
+    <form method="POST" action="{{ route('target-documents.approve-assignments', $document) }}" class="planning-form mt-3">@csrf
+        <p>These assignments were created before approval-at-assignment was enabled. Confirm once to approve the existing document-linked commitments in their plans. No MOV, ratings or final reports are approved by this action.</p>
+        <label><input name="confirmed" type="checkbox" value="1" required> I approve these previously assigned commitments.</label>
+        <button>Approve existing assigned commitments</button>
+    </form>
+    @endif
     @if(auth()->user()->is_demo)<p class="mt-2 text-sm">Testing recipients: Division Head, Unit Head and Employee only.</p>@endif
     @if(!$assignmentPlan && $pending->isNotEmpty())<p role="status" class="spms-alert mt-3" data-tone="warning">Administrator setup is needed before assignment. Your uploaded document is safe. Existing periods and approved plans have not been changed.</p>@endif
     @if($pending->isEmpty())<p class="mt-3 font-semibold text-green-800">All targets have been assigned / imported. Existing targets are preserved.</p>@endif

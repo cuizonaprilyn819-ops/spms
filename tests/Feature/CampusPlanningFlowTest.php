@@ -258,8 +258,10 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertDatabaseCount('performance_targets', 5);
         $this->assertDatabaseCount('target_eligibilities', 4);
         foreach (CommitmentPlan::all() as $plan) {
-            $this->assertSame('draft', $plan->state);
+            $this->assertSame('approved', $plan->state);
+            $this->assertTrue($plan->isPlannerAssigned());
             $this->assertNull($plan->agreed_at);
+            $this->assertSame('draft', $plan->report->status);
         }
         $this->assertEquals(2, CommitmentPlan::where('level', 'upcr')->sole()->targets()->sole()->quantity);
         $this->post(route('target-drafts.assign-inline', $draft), $payload)->assertStatus(422);
@@ -268,8 +270,8 @@ class CampusPlanningFlowTest extends TestCase
         $this->post(route('target-drafts.assign-inline', $next), $invalid)->assertSessionHasErrors('assignment');
         $this->assertNull($next->fresh()->performance_target_id);
         $this->assertDatabaseCount('performance_targets', 5);
-        CommitmentPlan::where('level', 'upcr')->update(['state' => 'approved']);
-        $this->post(route('target-drafts.assign-inline', $next), $payload)->assertSessionHasErrors('planning');
+        CommitmentPlan::where('level', 'upcr')->update(['state' => 'approved', 'approval_method' => null]);
+        $this->post(route('target-drafts.assign-inline', $next), [...$payload, 'target' => 'Different source target', 'source_evidence' => 'Different source passage'])->assertSessionHasErrors('planning');
         $this->assertNull($next->fresh()->performance_target_id);
         $this->assertDatabaseCount('performance_targets', 5);
         $this->assertSame('approved', CommitmentPlan::where('level', 'upcr')->sole()->state);
@@ -296,6 +298,134 @@ class CampusPlanningFlowTest extends TestCase
             $this->assertEquals(90, $target->quantity);
             $this->assertSame('rate', $target->measurement);
         }
+    }
+
+    private function assignedEmployeeScenario(): array
+    {
+        $root = $this->root();
+        $planner = User::factory()->create(['office_id' => $this->campus->id])->assignRole('Planning Officer');
+        PlanningGrant::create(['user_id' => $planner->id, 'scope' => 'campus', 'campus_id' => $this->campus->campus_id,
+            'granted_by' => $this->admin->id, 'reason' => 'Testing approval at assignment']);
+        $document = \App\Models\TargetDocument::create(['created_by' => $planner->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'original_name' => 'assignment.pdf', 'path' => 'assignment.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
+        $draft = $document->drafts()->create(['proposal' => ['title' => 'Two deployments', 'source_excerpt' => 'Test source']]);
+        $this->actingAs($planner)->post(route('target-drafts.assign-inline', $draft), [...$this->data(),
+            'person_shares' => [$this->employee->id => 2], 'confirmed' => 1])->assertSessionHasNoErrors();
+        $personal = CommitmentPlan::where('employee_id', $this->employee->id)->sole();
+
+        return [$document, $planner, $personal, $personal->targets()->sole()];
+    }
+
+    private function quantityAiResponse(int $verified, bool $claimSupported): array
+    {
+        return ['status' => 'completed', 'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode([
+            'summary' => 'Synthetic file analysis.', 'statement' => 'Documented '.$verified.' deployments.',
+            'supported' => true, 'satisfies_target' => $verified >= 2, 'target_assessment' => 'Synthetic quantity comparison.',
+            'source_excerpts' => ['proof.png: dated deployment records'], 'limitations' => '',
+            'verified_completed_value' => $verified, 'reported_quantity_supported' => $claimSupported,
+        ])]]]]];
+    }
+
+    private function proofImage(): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent('proof.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII='));
+    }
+
+    public function test_employee_accepts_planner_approved_targets_then_reports_extra_output_and_prepares_ipcr(): void
+    {
+        [$document, $planner, $personal, $target] = $this->assignedEmployeeScenario();
+        $this->assertSame($this->employee->id, $personal->report->prepared_by);
+        $this->actingAs($this->employee)->get(route('planning.show', $personal))->assertOk()
+            ->assertSee('Accept assigned targets')->assertDontSee('Submit commitments for review');
+        $this->post(route('planning.output', $target), [])->assertStatus(422);
+        $this->post(route('planning.transition', [$personal, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test', 'spms.mov.connection' => 'sync']);
+        Http::fake(['api.openai.com/*' => Http::response($this->quantityAiResponse(3, true))]);
+        $this->post(route('planning.output', $target), ['submission_mode' => 'incremental', 'quantity' => 3, 'evidence' => $this->proofImage()])->assertStatus(422);
+        $this->post(route('planning.output', $target), ['submission_mode' => 'cumulative', 'quantity' => 3, 'evidence' => $this->proofImage()])->assertSessionHasNoErrors();
+        $output = PlanningOutput::sole();
+        $this->assertTrue($output->analysis->isReady());
+        $this->assertTrue($output->analysis->findings['reported_quantity_supported']);
+        $this->assertEquals(1, $this->engine->summary($target)['extra']);
+        $this->assertEquals(0, $this->engine->summary($target)['validated']);
+        $this->assertEquals(2, $target->fresh()->quantity);
+        $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($personal->report->fresh()));
+        $this->get(route('reports.show', ['type' => 'ipcr', 'plan' => $personal->id]))->assertOk()->assertSee('AI-supported: 3');
+        Http::assertSent(fn ($request) => str_contains(json_encode($request->data()), 'reported_quantity') && str_contains(json_encode($request->data()), 'assigned_quantity'));
+        $this->patch(route('report-workflow.submit', ['ipcr', $personal->report_id]))->assertSessionHasNoErrors();
+        $this->assertSame('submitted', $personal->report->fresh()->status);
+        $this->assertNull($output->validated_at);
+    }
+
+    public function test_unsupported_extra_claim_blocks_ipcr_and_supplement_rechecks_all_images(): void
+    {
+        [$document, $planner, $personal, $target] = $this->assignedEmployeeScenario();
+        $this->actingAs($this->employee)->post(route('planning.transition', [$personal, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test', 'spms.mov.connection' => 'sync']);
+        Http::fakeSequence()->push($this->quantityAiResponse(2, true))->push($this->quantityAiResponse(3, true));
+        $this->post(route('planning.output', $target), ['submission_mode' => 'cumulative', 'quantity' => 3, 'evidence' => $this->proofImage()])->assertSessionHasNoErrors();
+        $output = PlanningOutput::sole();
+        $this->assertFalse($output->analysis->findings['reported_quantity_supported']);
+        $this->assertTrue($output->analysis->findings['satisfies_target']);
+        $this->patch(route('report-workflow.submit', ['ipcr', $personal->report_id]))->assertSessionHasErrors('mov');
+        $this->actingAs($this->admin)->post(route('planning.output-validate', $output))->assertStatus(422);
+        $report = $personal->report->fresh();
+        $report->update(['status' => 'submitted']);
+        $this->patch(route('report-workflow.approve', ['ipcr', $report->id]))->assertSessionHasErrors('mov');
+        $report->update(['status' => 'draft']);
+        $this->actingAs($this->employee)->post(route('planning.output-evidence', $output), ['evidence' => $this->proofImage()])->assertSessionHasNoErrors();
+        Http::assertSentCount(2);
+        $this->assertTrue($output->fresh()->analysis->findings['reported_quantity_supported']);
+        Http::assertSent(fn ($request) => count(collect($request['input'][0]['content'])->where('type', 'input_image')) === 2);
+        $this->assertDatabaseCount('planning_outputs', 1);
+        $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($personal->report->fresh()));
+    }
+
+    public function test_next_assignment_stays_approved_preserves_old_targets_and_requires_fresh_acceptance(): void
+    {
+        [$document, $planner, $personal, $target] = $this->assignedEmployeeScenario();
+        $this->actingAs($this->employee)->post(route('planning.transition', [$personal, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $next = $document->drafts()->create(['proposal' => ['title' => 'A separate deliverable', 'source_excerpt' => 'Separate source']]);
+        $this->actingAs($planner)->post(route('target-drafts.assign-inline', $next), [...$this->data(),
+            'target' => 'A separate deliverable', 'source_evidence' => 'Separate source', 'quantity' => 1,
+            'person_shares' => [$this->employee->id => 1], 'confirmed' => 1])->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('commitment_plans', 4);
+        $this->assertDatabaseCount('performance_targets', 8);
+        $this->assertEquals(2, $target->fresh()->quantity);
+        $this->assertSame('approved', $personal->fresh()->state);
+        $this->assertNull($personal->fresh()->agreed_at);
+        $this->assertSame(2, $personal->targets()->count());
+    }
+
+    public function test_only_authorized_planner_can_confirm_previously_assigned_drafts_without_inventing_external_approvals(): void
+    {
+        [$document, $planner, $personal, $target] = $this->assignedEmployeeScenario();
+        CommitmentPlan::query()->update(['state' => 'draft', 'approval_method' => null, 'assignment_approved_by' => null, 'approved_revision' => null, 'approved_at' => null]);
+        $ids = PerformanceTarget::pluck('id')->all();
+        $this->actingAs($this->employee)->get(route('planning.show', $personal))->assertOk()->assertSee('activate approval for these older assignments once')->assertDontSee('Submit commitments for review');
+        $this->actingAs($this->employee)->post(route('target-documents.approve-assignments', $document), ['confirmed' => 1])->assertForbidden();
+        $this->actingAs($planner)->post(route('target-documents.approve-assignments', $document), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->assertSame('approved', $personal->fresh()->state);
+        $this->assertSame($ids, PerformanceTarget::pluck('id')->all());
+        $this->assertSame($planner->id, $personal->fresh()->assignment_approved_by);
+        $this->assertNull($personal->fresh()->agreed_at);
+        $this->assertFalse($personal->events()->where('action', 'Commitments approved')->exists());
+    }
+
+    public function test_employee_can_correct_an_unvalidated_claim_but_cannot_change_a_validated_one(): void
+    {
+        [$document, $planner, $personal, $target] = $this->assignedEmployeeScenario();
+        $this->actingAs($this->employee)->post(route('planning.transition', [$personal, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test', 'spms.mov.connection' => 'sync']);
+        Http::fakeSequence()->push($this->quantityAiResponse(2, false))->push($this->quantityAiResponse(2, true));
+        $this->post(route('planning.output', $target), ['submission_mode' => 'cumulative', 'quantity' => 3, 'evidence' => $this->proofImage()])->assertSessionHasNoErrors();
+        $output = PlanningOutput::sole();
+        $this->patch(route('planning.output-claim', $output), ['quantity' => 2])->assertSessionHasNoErrors();
+        $this->assertEquals(2, $output->fresh()->quantity);
+        $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($personal->report->fresh()));
+        $this->assertTrue($personal->events()->where('action', 'Reported claim corrected before validation')->exists());
+        $this->actingAs($this->admin)->post(route('planning.output-validate', $output))->assertSessionHasNoErrors();
+        $this->actingAs($this->employee)->patch(route('planning.output-claim', $output), ['quantity' => 1])->assertStatus(422);
     }
 
     public function test_individual_proposal_moves_unit_department_campus_before_any_parent_plan_exists(): void

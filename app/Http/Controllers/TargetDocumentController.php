@@ -132,13 +132,23 @@ class TargetDocumentController extends Controller
         app(\App\Services\TargetWeightDistribution::class)->suggestFromGoals($document->drafts);
 
         $assignmentPlans = CommitmentPlan::where('evaluation_cycle_id', $document->evaluation_cycle_id)->where('level', 'opcr')
-            ->whereNull('parent_id')->where('state', 'draft')->with('office')->get()
+            ->whereNull('parent_id')->where(fn ($q) => $q->where('state', 'draft')->orWhere(fn ($published) => $published->where('state', 'approved')->where('approval_method', 'planning_officer_assignment')))->with('office')->get()
             ->filter(fn ($plan) => $document->evaluationCycle->isOpen() && app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
         $assignmentPlan = $this->documentPlan($request, $document, $assignmentPlans);
 
         return view('target-documents.show', ['document' => $document, 'assignmentPlans' => $assignmentPlans,
             'assignmentPlan' => $assignmentPlan,
+            'pendingAssignmentApproval' => app(\App\Services\AssignmentApproval::class)->plansForDocument($document)->where('state', 'draft')->exists(),
             'assignmentPeople' => app(\App\Services\DocumentTargetAssignment::class)->recipients($request->user(), (bool) $request->user()->is_demo)]);
+    }
+
+    public function approveAssignments(Request $request, TargetDocument $document, \App\Services\AssignmentApproval $approval)
+    {
+        $this->authorizeDocument($request, $document);
+        $request->validate(['confirmed' => ['accepted']]);
+        $approval->publishDocument($document, $request->user());
+
+        return back()->with('status', 'Previously assigned commitments are now Planning Officer-approved. Employees can accept their targets and upload accomplishments with MOV.');
     }
 
     private function documentPlan(Request $request, TargetDocument $document, \Illuminate\Support\Collection $plans): ?CommitmentPlan
@@ -163,7 +173,7 @@ class TargetDocumentController extends Controller
         abort_unless($draft->document->evaluationCycle->planning_enabled, 422);
         if (! $request->filled('plan_id')) {
             $plans = CommitmentPlan::where('evaluation_cycle_id', $draft->document->evaluation_cycle_id)
-                ->where('level', 'opcr')->whereNull('parent_id')->where('state', 'draft')->get()
+                ->where('level', 'opcr')->whereNull('parent_id')->where(fn ($q) => $q->where('state', 'draft')->orWhere(fn ($published) => $published->where('state', 'approved')->where('approval_method', 'planning_officer_assignment')))->get()
                 ->filter(fn ($plan) => app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
             $resolved = $this->documentPlan($request, $draft->document, $plans);
             if (! $resolved) {
@@ -192,7 +202,7 @@ class TargetDocumentController extends Controller
         $next = $draft->document->drafts()->whereNull('performance_target_id')->whereNull('office_target_id')->orderBy('id')->value('id');
 
         return redirect(route('target-documents.show', $draft->document).($next ? '#assign-target-'.$next : '#assignment-complete'))
-            ->with('status', $next ? 'Target assigned to linked drafts. Continue with the next target below.' : 'All extracted targets assigned. Personnel agreement and commitment approval remain required.');
+            ->with('status', $next ? 'Target assigned and approved. The employee accepts it before reporting work. Continue with the next target.' : 'Targets assigned and approved. Employees can accept, report actual accomplishments and upload MOV. Final performance review remains separate.');
     }
 
     public function destroy(Request $request, TargetDocument $document)

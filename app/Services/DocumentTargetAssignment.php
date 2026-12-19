@@ -32,7 +32,8 @@ class DocumentTargetAssignment
             abort_unless($root->level === 'opcr' && ! $root->parent_id
                 && $root->evaluation_cycle_id === $draft->document->evaluation_cycle_id
                 && $this->planning->organization->canPrepare($actor, $root), 403);
-            $this->planning->writable($root);
+            $approval = app(AssignmentApproval::class);
+            $approval->openForAssignment($root, $actor);
             $review = \Illuminate\Support\Arr::only($data, ['review_hierarchy', 'review_program', 'review_program_outcome']);
             $data = \Illuminate\Support\Arr::except($data, array_keys($review));
             abort_if($draft->performance_target_id || $draft->office_target_id, 422, 'This target was already assigned.');
@@ -74,6 +75,7 @@ class DocumentTargetAssignment
                 'campus_ids' => $departments->pluck('campus_id')->filter()->unique()->values()->all(),
                 'recipient_ids' => $departments->pluck('id')->all(), 'quantity_basis' => 'total', 'matching_reason' => $reason]);
             $source = $this->planning->addTarget($root, $actor, $normalized);
+            $approval->publish($root, $actor);
             $targets = [$root->office_id => $source];
             $plans = [$root->office_id => $root];
             foreach ($people as $person) {
@@ -85,10 +87,11 @@ class DocumentTargetAssignment
                         $level = ['division' => 'dpcr', 'unit' => 'upcr'][$office->planning_level] ?? abort(422);
                         $plan = $this->planning->createPlan($actor, $root->cycle, $office, $level, $parent);
                         $plan->refresh();
-                        $this->planning->writable($plan);
+                        $approval->openForAssignment($plan, $actor);
                         abort_unless($plan->parent_id === $parent->id, 422);
                         $targets[$office->id] = $this->planning->addTarget($plan, $actor,
                             ['target' => $data['target'], 'quantity' => $branches[$office->id], 'weight' => $data['weight']], $parentTarget);
+                        $approval->publish($plan, $actor);
                         $plans[$office->id] = $plan;
                     }
                     $parent = $plans[$office->id];
@@ -98,10 +101,11 @@ class DocumentTargetAssignment
                 $personal = $this->planning->createPlan($actor, $root->cycle, $person->office, 'ipcr', $parent, $person,
                     $person->office->head_id === $person->id ? 'Personal deliverable assigned from the uploaded source at the head’s actual office level.' : null);
                 $personal->refresh();
-                $this->planning->writable($personal);
+                $approval->openForAssignment($personal, $actor);
                 abort_unless($personal->parent_id === $parent->id, 422);
                 $this->planning->addTarget($personal, $actor, ['target' => $data['target'],
                     'quantity' => $shares[$person->id], 'weight' => $data['weight']], $parentTarget);
+                $approval->publish($personal, $actor);
             }
             $original = $draft->proposal;
             $reviewed = [...$original, 'original_extraction' => $original, 'title' => $data['target'],
@@ -113,7 +117,7 @@ class DocumentTargetAssignment
                 }
             }
             $draft->forceFill(['performance_target_id' => $source->id, 'proposal' => $reviewed])->save();
-            $this->planning->event($root, $actor, 'Document target assigned to personnel drafts', ['document_draft_id' => $draft->id,
+            $this->planning->event($root, $actor, 'Document target assigned and approved', ['document_draft_id' => $draft->id,
                 'reviewed_target' => $data, 'reviewed_hierarchy' => $review, 'shares' => $shares->all()]);
 
             return $source;

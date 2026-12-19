@@ -8,6 +8,11 @@ class CommitmentPlan extends Model
 {
     protected $guarded = [];
 
+    public function isPlannerAssigned(): bool
+    {
+        return $this->approval_method === 'planning_officer_assignment';
+    }
+
     protected function casts(): array
     {
         return ['agreed_at' => 'datetime', 'approved_at' => 'datetime'];

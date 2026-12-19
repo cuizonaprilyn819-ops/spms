@@ -154,6 +154,9 @@ class ReportWorkflowController extends Controller
             $this->authorizeReviewer($request, $form);
         }
         if ($plan = $form->commitmentPlan) {
+            if ($plan->isPlannerAssigned() && $form instanceof Ipcr) {
+                app(\App\Services\ReportEvidence::class)->ensureReady($form);
+            }
             foreach ($plan->targets as $target) {
                 $summary = app(CommitmentPlanning::class)->summary($target);
                 abort_if($summary['outputs']->whereNull('validated_at')->isNotEmpty() || ! $target->evaluations()->exists(), 422, 'Validate supporting outputs and record reviewer ratings before final approval.');

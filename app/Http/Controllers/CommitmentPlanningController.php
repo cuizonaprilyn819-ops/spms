@@ -194,10 +194,13 @@ class CommitmentPlanningController extends Controller
     public function show(Request $r, CommitmentPlan $plan)
     {
         $this->viewPlan($r, $plan);
+        $needsAssignmentPublication = $plan->state === 'draft' && ! $plan->isPlannerAssigned()
+            && \App\Models\PlanningEvent::whereIn('commitment_plan_id', PerformanceTarget::whereIn('id', $plan->targets()->select('root_target_id'))->select('commitment_plan_id'))
+                ->whereIn('action', ['Document target assigned to personnel drafts', 'Document target assigned and approved'])->exists();
         $sources = $plan->parent?->targets()->get() ?? collect();
         $sources = $sources->filter(fn ($t) => $this->planning->eligible($t, $plan))->map(fn ($t) => ['target' => $t, 'eligible' => true, 'summary' => $this->planning->summary($t), 'suggestion' => $this->planning->suggestion($t)]);
 
-        return view('planning.show', ['plan' => $plan, 'lines' => $plan->targets()->get()->map(fn ($t) => ['target' => $t, 'summary' => $this->planning->summary($t)]), 'sources' => $sources, 'canManage' => $this->planning->organization->canPrepare($r->user(), $plan), 'offices' => Office::forCampus()->where('parent_office_id', $plan->office_id)->get(), 'people' => User::where('office_id', $plan->office_id)->get(), 'eligibilities' => DB::table('target_eligibilities')->whereIn('performance_target_id', $plan->targets()->pluck('id'))->get(), 'scopeDrafts' => TargetScopeDraft::where('commitment_plan_id', $plan->id)->where('plan_revision', $plan->revision)->where('created_by', $r->user()->id)->whereNull('performance_target_id')->latest()->get(), 'recipientOffices' => Office::where('planning_level', 'division')->with('campusRecord')->get()->filter(fn ($o) => in_array($plan->office_id, $this->planning->organization->ancestors($o), true)), 'campuses' => Campus::where('is_active', true)->get(), 'events' => $plan->events()->with('actor')->paginate(20)]);
+        return view('planning.show', ['needsAssignmentPublication' => $needsAssignmentPublication, 'plan' => $plan, 'lines' => $plan->targets()->get()->map(fn ($t) => ['target' => $t, 'summary' => $this->planning->summary($t)]), 'sources' => $sources, 'canManage' => $this->planning->organization->canPrepare($r->user(), $plan), 'offices' => Office::forCampus()->where('parent_office_id', $plan->office_id)->get(), 'people' => User::where('office_id', $plan->office_id)->get(), 'eligibilities' => DB::table('target_eligibilities')->whereIn('performance_target_id', $plan->targets()->pluck('id'))->get(), 'scopeDrafts' => TargetScopeDraft::where('commitment_plan_id', $plan->id)->where('plan_revision', $plan->revision)->where('created_by', $r->user()->id)->whereNull('performance_target_id')->latest()->get(), 'recipientOffices' => Office::where('planning_level', 'division')->with('campusRecord')->get()->filter(fn ($o) => in_array($plan->office_id, $this->planning->organization->ancestors($o), true)), 'campuses' => Campus::where('is_active', true)->get(), 'events' => $plan->events()->with('actor')->paginate(20)]);
     }
 
     public function target(Request $r, CommitmentPlan $plan)
@@ -347,10 +350,17 @@ class CommitmentPlanningController extends Controller
         if ($action === 'submit') {
             $this->planning->submit($plan, $r->user());
         } elseif ($action === 'agree') {
-            abort_unless($plan->employee_id === $r->user()->id && in_array($plan->state, ['draft', 'submitted']) && $plan->cycle->isOpen(), 403);
+            abort_unless($plan->employee_id === $r->user()->id && (in_array($plan->state, ['draft', 'submitted']) || ($plan->state === 'approved' && $plan->isPlannerAssigned())) && $plan->cycle->isOpen(), 403);
             $r->validate(['confirmed' => ['accepted']]);
-            $plan->update(['agreed_at' => now()]);
-            $this->planning->event($plan, $r->user(), 'Employee agreed');
+            DB::transaction(function () use ($plan, $r) {
+                $this->planning->lockRoot($plan);
+                $plan->refresh();
+                abort_unless($plan->cycle->isOpen() && ! $plan->targets()->where('needs_reconciliation', true)->exists()
+                    && $plan->report->status !== 'approved', 422, 'The assignments changed or the final report is archived.');
+                $plan->update(['agreed_at' => now()]);
+                $this->planning->event($plan, $r->user(), 'Employee agreed');
+                if ($plan->isPlannerAssigned()) $this->planning->project($plan);
+            });
         } elseif ($action === 'approve') {
             $d = $r->validate(['pmt_reviewer' => ['nullable', 'string', 'max:255'], 'university_approver' => ['nullable', 'string', 'max:255'], 'approved_on' => ['nullable', 'date', 'before_or_equal:today'], 'evidence' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240']]);
             $path = $r->file('evidence')?->store('planning-approvals', 'local');
@@ -385,6 +395,13 @@ class CommitmentPlanningController extends Controller
         $p = $target->plan;
         abort_unless(($p->employee_id ? $p->employee_id === $r->user()->id : $p->office->head_id === $r->user()->id), 403);
         abort_unless($p->state === 'approved' && $p->cycle->isOpen() && $target->plan_revision === $p->revision && ! $target->needs_reconciliation, 422, 'Approve and reconcile commitments before reporting output.');
+        abort_if($p->isPlannerAssigned() && $p->employee_id && ! $p->agreed_at, 422, 'Accept your assigned targets before recording accomplishments.');
+        if ($p->isPlannerAssigned()) {
+            $r->merge([
+                'reference' => $r->filled('reference') ? $r->input('reference') : 'OUTPUT-'.\Illuminate\Support\Str::uuid(),
+                'details' => $r->filled('details') ? $r->input('details') : 'User-reported accomplishment; quantity supplied separately. Evidence verification pending.',
+            ]);
+        }
         abort_if($target->contributes_only, 422, 'Record a contribution against the accountable owner’s output; do not report another copy.');
         abort_if(PerformanceTarget::where('parent_target_id', $target->id)->whereHas('plan', fn ($q) => $q->where('state', 'approved'))->exists(), 422, 'Record work against its responsible lower-level target, not its parent summary.');
         $d = $r->validate(['reference' => ['required', 'string', 'max:255'], 'details' => ['required', 'string', 'max:5000'], 'quantity' => ['required', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'], 'numerator' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'], 'denominator' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99'], 'evidence' => ['required', ...\App\Support\MovUpload::IMAGE_RULES]]);
@@ -398,7 +415,8 @@ class CommitmentPlanningController extends Controller
             abort_if(floor((float) $d['quantity']) !== (float) $d['quantity'], 422, 'Record a whole output quantity.');
         }
         $mode = $r->validate(['submission_mode' => ['sometimes', Rule::in(['incremental', 'cumulative'])]]);
-        $d['submission_mode'] = $mode['submission_mode'] ?? 'incremental';
+        abort_if($p->isPlannerAssigned() && isset($mode['submission_mode']) && $mode['submission_mode'] !== 'cumulative', 422, 'Report the cumulative actual total for this assigned target.');
+        $d['submission_mode'] = $mode['submission_mode'] ?? ($p->isPlannerAssigned() ? 'cumulative' : 'incremental');
         $d['reference'] = mb_strtoupper(trim($d['reference']));
         $path = $r->file('evidence')->store('planning-outputs', 'local');
         $outputId = null;
@@ -407,7 +425,12 @@ class CommitmentPlanningController extends Controller
                 $this->planning->lockRoot($p);
                 $p->refresh();
                 $target->refresh();
+                if ($p->isPlannerAssigned()) {
+                    $report = $p->report->newQuery()->whereKey($p->report_id)->lockForUpdate()->firstOrFail();
+                    abort_unless(in_array($report->status, ['draft', 'returned'], true), 422, 'The performance report is under review or archived.');
+                }
                 abort_unless($p->state === 'approved' && $p->cycle->isOpen() && ! $target->needs_reconciliation && $p->report->status !== 'approved', 422, 'Commitments changed or the final report is archived. Refresh before reporting.');
+                abort_if($p->isPlannerAssigned() && $p->employee_id && ! $p->agreed_at, 422, 'Accept your assigned targets before recording accomplishments.');
                 PerformanceTarget::whereKey($target->root_target_id)->lockForUpdate()->firstOrFail();
                 $identityIds = [$target->id];
                 $previous = $target;
@@ -451,6 +474,12 @@ class CommitmentPlanningController extends Controller
             $this->planning->lockRoot($p);
             abort_if($p->report->status === 'approved', 422, 'The final performance report is archived.');
             $output = PlanningOutput::whereKey($output->id)->lockForUpdate()->firstOrFail();
+            if ($p->isPlannerAssigned() && $output->target->measurement === 'count') {
+                abort_unless($output->analysis?->isReady() && ($output->analysis->findings['reported_quantity_supported'] ?? false),
+                    422, 'AI has not verified the complete reported quantity. Review or add supporting evidence first.');
+                abort_unless(is_numeric($output->analysis->findings['verified_completed_value'] ?? null)
+                    && $output->analysis->findings['verified_completed_value'] >= $output->quantity, 422, 'The verified quantity does not cover this claim.');
+            }
             if ($output->validated_at) {
                 return;
             }
@@ -476,6 +505,31 @@ class CommitmentPlanningController extends Controller
         return Storage::disk('local')->download($file['path'], $file['name']);
     }
 
+    public function correctClaim(Request $r, PlanningOutput $output)
+    {
+        $plan = $output->target->plan;
+        abort_unless($plan->isPlannerAssigned() && $output->submitted_by === $r->user()->id && $plan->cycle->isOpen(), 403);
+        $data = $r->validate(['quantity' => ['required', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2']]);
+        DB::transaction(function () use ($plan, $output, $data, $r) {
+            $this->planning->lockRoot($plan);
+            $output->refresh();
+            $report = $plan->report->newQuery()->whereKey($plan->report_id)->lockForUpdate()->firstOrFail();
+            abort_unless($report->status === 'draft' && ! $output->validated_at, 422, 'A reviewed or submitted claim cannot be changed here.');
+            abort_unless($output->target->measurement === 'count' && $output->submission_mode === 'cumulative'
+                && ! PlanningOutput::where('performance_target_id', $output->performance_target_id)->where('id', '>', $output->id)->exists(), 422, 'Correct only the latest cumulative claim.');
+            abort_if($output->target->whole_numbers && floor((float) $data['quantity']) !== (float) $data['quantity'], 422, 'Enter a whole output quantity.');
+            $validated = PlanningOutput::where('performance_target_id', $output->performance_target_id)->whereNotNull('validated_at')->max('quantity') ?? 0;
+            abort_if($data['quantity'] < $validated, 422, 'A previously validated total needs reviewer reconciliation before it can decrease.');
+            $before = $output->quantity;
+            $output->update(['quantity' => $data['quantity']]);
+            $this->planning->event($plan, $r->user(), 'Reported claim corrected before validation', ['output_id' => $output->id, 'previous_quantity' => $before, 'corrected_quantity' => $data['quantity']]);
+            $this->planning->project($plan);
+        });
+        app(\App\Services\EvidenceProcessing::class)->queue($output->fresh(), (bool) config('spms.ai.enabled'));
+
+        return back()->with('status', 'Claim corrected and queued for evidence reanalysis.');
+    }
+
     public function supplement(Request $r, PlanningOutput $output)
     {
         $plan = $output->target->plan;
@@ -486,12 +540,20 @@ class CommitmentPlanningController extends Controller
             DB::transaction(function () use ($output, $plan, $path, $r) {
                 $this->planning->lockRoot($plan);
                 $output = PlanningOutput::whereKey($output->id)->lockForUpdate()->firstOrFail();
+                if ($plan->isPlannerAssigned()) {
+                    $report = $plan->report->newQuery()->whereKey($plan->report_id)->lockForUpdate()->firstOrFail();
+                    abort_unless(in_array($report->status, ['draft', 'returned'], true), 422, 'The performance report is under review or archived.');
+                }
                 abort_if($plan->report->fresh()->status === 'approved', 422, 'The final performance report is archived.');
                 $evidence = $output->evidence;
                 $files = $evidence['attachments'] ?? [];
                 abort_if(count($files) >= 10, 422, 'This output already has ten additional files.');
                 $files[] = ['path' => $path, 'name' => $r->file('evidence')->getClientOriginalName()];
                 $output->update(['evidence' => [...$evidence, 'attachments' => $files]]);
+                if ($plan->isPlannerAssigned() && $output->validated_at) {
+                    $this->planning->event($plan, $r->user(), 'New evidence requires renewed output validation', $output->only(['id', 'validated_at', 'validated_by']));
+                    $output->update(['validated_at' => null, 'validated_by' => null]);
+                }
                 $this->planning->event($plan, $r->user(), 'Supporting file added without changing output quantity', ['output_id' => $output->id]);
                 $plan->reviewer->notify(new PlanningNotification($plan, 'Additional supporting evidence is available. The reported quantity is unchanged.'));
             });
@@ -500,7 +562,9 @@ class CommitmentPlanningController extends Controller
             throw $e;
         }
 
-        return back()->with('status', 'Supporting file added. The output was not counted again.');
+        app(\App\Services\EvidenceProcessing::class)->queue($output->fresh(), (bool) config('spms.ai.enabled'));
+
+        return back()->with('status', 'Supporting file added and queued for analysis with the original MOV. The output was not counted again.');
     }
 
     public function contribution(Request $r, PlanningOutput $output)

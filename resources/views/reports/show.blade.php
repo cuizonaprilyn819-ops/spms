@@ -7,8 +7,10 @@
             </div>
             <div class="flex flex-wrap gap-2">
                 @php($exportParams = $ratedOnly ? ['type' => $type, 'mode' => 'final'] : $type)
+                @if(!$archiveId && request()->filled('plan'))@php($exportParams = array_merge(is_array($exportParams) ? $exportParams : ['type' => $type], ['plan' => request()->query('plan')]))@endif
                 @if($type === 'ipcr' && !$archiveId)
-                    <a class="spms-button spms-button-secondary" href="{{ $ratedOnly ? route('reports.show', 'ipcr') : route('reports.show', ['type' => 'ipcr', 'mode' => 'final']) }}">{{ $ratedOnly ? 'View IPCR draft' : 'View final IPCR · Rated targets' }}</a>
+                    @php($modeParams = array_merge(['type' => 'ipcr'], $ratedOnly ? [] : ['mode' => 'final'], request()->filled('plan') ? ['plan' => request()->query('plan')] : []))
+                    <a class="spms-button spms-button-secondary" href="{{ route('reports.show', $modeParams) }}">{{ $ratedOnly ? 'View IPCR draft' : 'View final IPCR · Rated targets' }}</a>
                 @endif
                 @if($canExport)
                 <a href="{{ $archiveId ? route('reports.finished.pdf', [$type, $archiveId]) : route('reports.pdf', $exportParams) }}" class="rounded-lg bg-spms-navy px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-spms-navy-hover">Export PDF</a>

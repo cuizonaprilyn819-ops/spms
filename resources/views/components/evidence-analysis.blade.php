@@ -15,6 +15,8 @@
             $pendingQuestions = ! empty($analysis->findings['followup_questions']);
             $unreadable = ! empty($analysis->findings['unreadable_evidence']);
             $sufficient = ! $unreadable && ! $pendingQuestions && ($analysis->findings['satisfies_target'] ?? false) && ($analysis->findings['supported'] ?? false);
+            $isAssignedCount = $type === 'planning-output' && $evidence->target->plan?->isPlannerAssigned() && $evidence->target->measurement === 'count';
+            if ($isAssignedCount && ! ($analysis->findings['reported_quantity_supported'] ?? false)) $sufficient = false;
             $canComplete = false;
             if ($sufficient && $owner && $type === 'target-mov' && (int) $evidence->office_id === (int) Auth::user()->office_id
                 && (config('spms.ai.enabled') || ($evidence->submission_context['flow'] ?? null) === 'files-first')) {
@@ -30,6 +32,15 @@
         <div class="mt-3 rounded-lg border p-4 {{ $sufficient ? 'border-green-200 bg-green-50' : 'border-amber-200 bg-amber-50' }}">
             <p @if($unreadable) role="alert" @endif class="font-semibold {{ $sufficient ? 'text-green-800' : 'text-amber-800' }}">{{ $unreadable ? 'AI could not read the MOV. Provide a clearer image.' : ($sufficient ? 'Evidence meets the target' : ($pendingQuestions ? 'A few details are needed' : 'More evidence is needed')) }}</p>
             <p class="mt-2 text-sm leading-relaxed text-gray-700">{{ \Illuminate\Support\Str::limit($analysis->summary, 240) }}</p>
+            @if($isAssignedCount)
+            <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+                <div><dt>Allocated</dt><dd class="font-semibold">{{ $evidence->target->quantity }} {{ $evidence->target->unit }}</dd></div>
+                <div><dt>Your actual claim</dt><dd class="font-semibold">{{ $evidence->quantity }}</dd></div>
+                <div><dt>Quantity supported by MOV</dt><dd class="font-semibold">{{ $analysis->findings['verified_completed_value'] ?? 'Not established' }}</dd></div>
+            </dl>
+            @if(!($analysis->findings['reported_quantity_supported'] ?? false))<p class="mt-2 font-semibold text-amber-800">The MOV does not support the entire claim yet, including any extra outputs.</p>@endif
+            @if($sufficient && $owner)<a class="mt-3 inline-block font-semibold underline" href="{{ route('reports.show', ['type' => 'ipcr', 'plan' => $evidence->target->commitment_plan_id]) }}">Prepare IPCR</a>@endif
+            @endif
             @if(isset($evidence->submission_context['reported_completed_value']) && array_key_exists('reported_quantity_supported', $analysis->findings ?? []))
                 <dl class="mt-3 flex flex-wrap gap-x-8 gap-y-2 text-sm">
                     <div><dt class="text-gray-600">Reported total</dt><dd class="font-semibold">{{ $evidence->submission_context['reported_completed_value'] }}</dd></div>

@@ -33,11 +33,23 @@ class ReportEvidence
         }
         $targets = $report->commitmentPlan ? $report->commitmentPlan->targets()->get() : $report->performanceTargets()->get();
         if ($targets->isEmpty()) return ['Add the report targets and upload MOV before submitting for review.'];
+        if ($report->commitmentPlan?->isPlannerAssigned() && $report instanceof Ipcr && ! $report->commitmentPlan->agreed_at) {
+            return ['Accept your assigned targets before preparing and submitting the IPCR.'];
+        }
         $issues = [];
         foreach ($targets as $target) {
             $files = $report->commitmentPlan
                 ? PlanningOutput::with('analysis')->where('performance_target_id', $target->id)->when($report instanceof Ipcr, fn ($q) => $q->where('submitted_by', $report->employee_id))->get()
                 : Mov::with('analysis')->where('performance_target_id', $target->id)->when($report instanceof Ipcr, fn ($q) => $q->where('uploaded_by', $report->employee_id))->get();
+            if ($report->commitmentPlan?->isPlannerAssigned() && $report instanceof Ipcr && $target->measurement === 'count') {
+                $files = $files->first()?->submission_mode === 'cumulative' ? $files->sortByDesc('id')->take(1) : $files;
+                if ($files->contains(fn ($file) => ! $file->analysis?->isReady() || ! ($file->analysis->findings['reported_quantity_supported'] ?? false)
+                    || ! is_numeric($file->analysis->findings['verified_completed_value'] ?? null)
+                    || $file->analysis->findings['verified_completed_value'] < $file->quantity)) {
+                    $issues[] = $target->target.': AI must verify the complete reported quantity, including any claimed extra outputs.';
+                    continue;
+                }
+            }
             $issues = [...$issues, ...$this->check($files, $target->target ?? $target->title ?? 'Target #'.$target->id)];
         }
         return $issues;

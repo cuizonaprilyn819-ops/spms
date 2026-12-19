@@ -93,6 +93,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::post('planning/targets/{target}/outputs', [CommitmentPlanningController::class, 'output'])->name('planning.output');
     Route::post('planning/outputs/{output}/validate', [CommitmentPlanningController::class, 'validateOutput'])->name('planning.output-validate');
     Route::post('planning/outputs/{output}/evidence', [CommitmentPlanningController::class, 'supplement'])->name('planning.output-evidence');
+    Route::patch('planning/outputs/{output}/claim', [CommitmentPlanningController::class, 'correctClaim'])->name('planning.output-claim');
     Route::post('planning/outputs/{output}/contribution', [CommitmentPlanningController::class, 'contribution'])->name('planning.contribution');
     Route::get('planning/outputs/{output}/download', [CommitmentPlanningController::class, 'download'])->name('planning.output-download');
     Route::get('planning/{plan}', [CommitmentPlanningController::class, 'show'])->name('planning.show');
@@ -105,6 +106,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
         Route::get('target-documents', [TargetDocumentController::class, 'index'])->name('target-documents.index');
         Route::post('target-documents', [TargetDocumentController::class, 'store'])->middleware('throttle:10,1')->name('target-documents.store');
         Route::get('target-documents/{document}', [TargetDocumentController::class, 'show'])->name('target-documents.show');
+        Route::post('target-documents/{document}/approve-assignments', [TargetDocumentController::class, 'approveAssignments'])->name('target-documents.approve-assignments');
         Route::delete('target-documents/{document}', [TargetDocumentController::class, 'destroy'])->name('target-documents.destroy');
         Route::get('target-documents/{document}/download', [TargetDocumentController::class, 'download'])->name('target-documents.download');
         Route::post('target-documents/{document}/analyze', [TargetDocumentController::class, 'analyze'])->middleware('throttle:5,1')->name('target-documents.analyze');

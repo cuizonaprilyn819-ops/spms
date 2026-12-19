@@ -228,6 +228,11 @@ class ReportController extends Controller
         abort_if(request()->user()->usesMyReports() && $type !== 'ipcr', 403);
 
         $query = $this->records($type);
+        if ($finishedId === null && request()->filled('plan')) {
+            $selectedPlan = request()->query('plan');
+            abort_unless(is_scalar($selectedPlan) && ctype_digit((string) $selectedPlan) && (int) $selectedPlan > 0, 404);
+            $query->whereHas('commitmentPlan', fn ($q) => $q->whereKey((int) $selectedPlan));
+        }
         if ($finishedId !== null) {
             $model = self::MODELS[$type];
             $query->whereKey($finishedId)->where('status', $model::STATUS_APPROVED);
@@ -547,6 +552,11 @@ class ReportController extends Controller
             $outputs = $target->contributes_only ? $summary['outputs']->where('performance_target_id', $target->id) : $summary['outputs'];
             $planningStatements = $outputs->each(fn ($output) => $output->loadMissing('analysis'))->map(fn ($output) => $output->analysis?->isReady() ? $output->analysis->statement : null)->filter()->unique()->implode("\n\n");
             $accomplishment = 'Committed: '.$target->quantity.' '.$target->unit.'; Reported: '.($summary['reported'] ?? 'Unavailable').'; Validated: '.($summary['validated'] ?? 'Unavailable').'; Unallocated: '.($summary['unallocated'] ?? 'Not applicable');
+            if ($type === 'ipcr' && $record->commitmentPlan?->isPlannerAssigned() && $target->measurement === 'count') {
+                $latest = $outputs->sortByDesc('id')->first();
+                $verified = $latest?->analysis?->isReady() ? ($latest->analysis->findings['verified_completed_value'] ?? null) : null;
+                $accomplishment .= '; AI-supported: '.($verified ?? 'Not established');
+            }
             if ($planningStatements !== '') $accomplishment .= "\n\n".$planningStatements;
             $remarks = trim($remarks.' Root OPCR target #'.$target->root_target_id.'; source #'.$target->parent_target_id.'; revision '.$target->plan_revision.($target->needs_reconciliation ? '; reconciliation required' : ''));
         }

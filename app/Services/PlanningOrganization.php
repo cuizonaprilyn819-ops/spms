@@ -192,7 +192,8 @@ class PlanningOrganization
         if ($user->secondaryOfficeAppointment && (int) $user->office_id !== (int) $plan->office_id) {
             return false;
         }
-        return $this->hasGrant($user, $plan->office) || $plan->prepared_by === $user->id || $plan->office->head_id === $user->id;
+        return $this->hasGrant($user, $plan->office) || $plan->prepared_by === $user->id || $plan->office->head_id === $user->id
+            || ($plan->isPlannerAssigned() && $plan->employee_id === $user->id);
     }
 
     public function isOwner(User $user, Office $office): bool
