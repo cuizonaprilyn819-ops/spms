@@ -65,7 +65,7 @@
                                     <td class="px-6 py-4 font-bold text-spms-navy">{{ number_format((float) $evaluation->rating, 2) }}<span class="block text-xs font-medium text-gray-500">{{ $evaluation->adjectival_rating }}</span></td>
                                     <td class="px-6 py-4 font-semibold text-spms-green">{{ number_format((float) $evaluation->computed_rating, 2) }}</td>
                                     <td class="px-6 py-4 text-gray-600">{{ $evaluation->ratedBy?->name ?? 'Unknown' }}</td>
-                                    <td class="px-6 py-4 text-right"><a class="font-semibold text-spms-navy hover:underline" href="{{ route('evaluations.show', $evaluation) }}">View</a></td>
+                                    <td class="px-6 py-4 text-right"><a class="spms-rating-view font-semibold text-spms-navy hover:underline" href="{{ route('evaluations.show', $evaluation) }}">View</a></td>
                                 </tr>
                             @empty
                                 <tr><td colspan="7" class="px-6 py-10 text-center text-gray-500">No target evaluations found.</td></tr>
@@ -131,7 +131,7 @@
                                             @endif
                                         @endif
                                     </td>
-                                    <td class="px-6 py-4 text-right"><a class="font-semibold text-spms-navy hover:underline" href="{{ route('ipcrs.show', $ipcr) }}">View</a></td>
+                                    <td class="px-6 py-4 text-right"><a class="spms-rating-view font-semibold text-spms-navy hover:underline" href="{{ route('ipcrs.show', $ipcr) }}">View</a></td>
                                 </tr>
                             @empty
                                 <tr><td colspan="7" class="px-6 py-10 text-center text-gray-500">No approved IPCRs found.</td></tr>
