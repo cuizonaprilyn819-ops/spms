@@ -73,7 +73,8 @@ class DashboardTest extends TestCase
             ]);
         }
         [$after, $progress] = $measure();
-        $this->assertSame($before, $after);
+        // Warmed request/permission caches may save a query; personnel must not add queries.
+        $this->assertLessThanOrEqual($before, $after);
         $this->assertCount(6, $progress);
         $this->assertSame(5, $progress->sum('completed'));
         $this->assertSame(5, $progress->sum('reportTargets'));

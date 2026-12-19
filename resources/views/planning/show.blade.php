@@ -2,6 +2,13 @@
 <x-slot name="header"><div class="flex flex-wrap items-center justify-between gap-3"><div><h1 class="text-2xl font-bold">{{ $plan->level_label }} · {{ $plan->office->name }}</h1><p class="text-sm text-gray-600">@if($plan->employee){{ $plan->employee->name }} · @endif{{ $plan->cycle->label }} · Revision {{ $plan->revision }}</p></div><a class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50" href="{{ route('planning.index') }}">All plans</a></div></x-slot>
 <div class="planning-page mx-auto max-w-7xl space-y-6 p-6">
 @include('planning.messages')
+@if($plan->isPlannerAssigned() && $plan->employee_id === auth()->id())
+<section class="planning-card" aria-label="My target process">
+    <h2>Accept → Accomplishment + MOV → AI findings → IPCR</h2>
+    <p class="text-sm text-slate-600">{{ $plan->agreed_at ? 'Your acceptance is recorded. Open a target below to record your actual accomplished quantity and attach MOV.' : 'Start by accepting your approved targets below. Then record your actual accomplishment and attach MOV on each target.' }}</p>
+    <nav class="mt-3 flex flex-wrap gap-4 text-sm font-semibold text-blue-800" aria-label="Accomplishment steps"><a class="underline" href="#responsibility">{{ $plan->agreed_at ? 'Accepted' : 'Accept targets' }}</a><a class="underline" href="#plan-targets">Accomplishment, MOV &amp; AI</a><a class="underline" href="#performance-review">Prepare IPCR</a><a class="underline" href="{{ route('dashboard') }}">My process overview</a></nav>
+</section>
+@endif
 @if($needsAssignmentPublication ?? false)<p class="spms-alert" data-tone="info">The Planning Officer needs to activate approval for these older assignments once, using Approve existing assigned commitments on the uploaded document. You do not need to submit another commitment review. After activation, accept your targets and upload your accomplishment with MOV.</p>@endif
 @php
     $canReviewOffice = !auth()->user()->hasRole('Campus Director') || app(\App\Services\TargetHierarchy::class)->isParentOfficeHead(auth()->user(), $plan->office);
