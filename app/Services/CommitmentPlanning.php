@@ -62,12 +62,14 @@ class CommitmentPlanning
         }
     }
 
-    public function createPlan(User $actor, EvaluationCycle $cycle, Office $office, string $level, ?CommitmentPlan $parent, ?User $employee = null, ?string $reason = null): CommitmentPlan
+    public function createPlan(User $actor, EvaluationCycle $cycle, Office $office, string $level, ?CommitmentPlan $parent, ?User $employee = null, ?string $reason = null, bool $documentAssignment = false): CommitmentPlan
     {
         if ($level !== 'ipcr' && ! $actor->hasAnyRole(['Administrator', 'Planning Officer'])) {
             abort_unless($level === $actor->organizationalReportType(), 403, 'Prepare the organizational report assigned to your role and office level.');
         }
-        return DB::transaction(function () use ($actor, $cycle, $office, $level, $parent, $employee, $reason) {
+        $reviewOnAssignment = $documentAssignment && DB::transactionLevel() > 0 && $level === 'opcr' && !$parent
+            && $office->organization_scope === 'campus' && $actor->hasRole('Planning Officer');
+        return DB::transaction(function () use ($actor, $cycle, $office, $level, $parent, $employee, $reason, $reviewOnAssignment) {
             $cycle = EvaluationCycle::whereKey($cycle->id)->lockForUpdate()->firstOrFail();
             if (! $cycle->planning_enabled || ! $cycle->isOpen()) {
                 $this->fail('Choose an open period with commitment planning enabled.');
@@ -84,7 +86,7 @@ class CommitmentPlanning
             }
             abort_unless($this->organization->isOwner($actor, $office) || ($level === 'ipcr' && $employee?->is($actor)), 403);
             $reviewerId = $office->planning_reviewer_id;
-            if ($reviewerId === $actor->id || ($employee && $reviewerId === $employee->id)) {
+            if (($reviewerId === $actor->id && !$reviewOnAssignment) || ($employee && $reviewerId === $employee->id)) {
                 $this->fail('Assign a reviewer who is separate from the preparer and ratee.');
             }
             if ($level === 'opcr') {

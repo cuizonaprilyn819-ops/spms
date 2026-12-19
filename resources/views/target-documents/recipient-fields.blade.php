@@ -56,11 +56,15 @@
     @if($previewOnly)
         <p role="status" class="spms-alert my-3" data-tone="warning">Preview only. Changes here are not saved.
             @if(!$document->evaluationCycle->isOpen()) The evaluation period is closed.
-            @elseif(!$assignmentPlan) No editable campus OPCR is available for this period. Check the campus hierarchy and planning access, then prepare the OPCR in Commitment Planning.
+            @elseif($setupIssue) {{ $setupIssue }}
+            @elseif(!$assignmentPlan && !$newRoot) No editable OPCR is available. Check the existing plan and campus access in Commitment Planning.
             @else No eligible recipients under this OPCR. Verify the division and unit hierarchy, planning access and individual duties.
             @endif
         </p>
+    @elseif($newRoot)
+        <p class="my-3 text-sm">Assigning your first target will create the campus OPCR for {{ $newRoot->name }}.</p>
     @endif
+    @if($rate)<p class="my-2 text-sm">Each recipient must meet {{ $p['target_value'] ?? '' }}% of its own workload. Do not split this rate between offices.</p>@endif
     <label>Assign to
         <select name="recipient_type" x-model="mode">
             <option value="individual">Individual · IPCR</option>

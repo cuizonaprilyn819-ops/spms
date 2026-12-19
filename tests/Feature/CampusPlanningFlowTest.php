@@ -311,16 +311,21 @@ class CampusPlanningFlowTest extends TestCase
             'original_name' => 'targets.pdf', 'path' => 'targets.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
         $draft = $doc->drafts()->create(['proposal' => ['title' => 'Two deployments', 'target_value' => 2,
             'suggested_offices' => [['office_id' => $this->unit->id, 'allocated_target_value' => 2, 'reason' => 'Source unit match']]]]);
+        $this->campus->update(['hierarchy_verified_at' => null, 'planning_reviewer_id' => $planner->id]);
         $this->actingAs($planner)->get(route('target-documents.show', $doc))->assertOk()->assertSee('Preview only');
-        $this->root();
+        $this->campus->update(['hierarchy_verified_at' => now()]);
+        $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('will create the campus OPCR');
+        $this->assertDatabaseCount('commitment_plans', 0);
         $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('Source unit match')->assertDontSee('Preview only');
         $payload = [...$this->data(), 'recipient_type' => 'office', 'confirmed' => 1];
         $url = route('target-drafts.assign-inline', $draft);
         $this->post($url, [...$payload, 'office_shares' => [$this->campus->id => 2]])->assertSessionHasErrors('assignment');
         $this->post($url, [...$payload, 'office_shares' => [$this->unit->id => 1, $this->department->id => 1]])->assertSessionHasErrors('assignment');
+        $this->assertDatabaseCount('commitment_plans', 0);
         $this->post($url, [...$payload, 'office_shares' => [$this->unit->id => 2]])->assertSessionHasNoErrors()->assertRedirect();
         $this->assertDatabaseCount('commitment_plans', 3);
         $this->assertDatabaseMissing('commitment_plans', ['level' => 'ipcr']);
+        $this->assertEquals($planner->id, CommitmentPlan::where('level', 'opcr')->sole()->reviewer_id);
         $this->assertEquals(2, CommitmentPlan::where('level', 'upcr')->sole()->targets()->sole()->quantity);
     }
 

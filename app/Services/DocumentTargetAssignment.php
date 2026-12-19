@@ -25,7 +25,7 @@ class DocumentTargetAssignment
         })->values();
     }
 
-    public function offices(User $actor, CommitmentPlan $root): \Illuminate\Support\Collection
+    public function offices(User $actor, Office $root): \Illuminate\Support\Collection
     {
         if ($actor->is_demo) {
             return collect();
@@ -35,7 +35,7 @@ class DocumentTargetAssignment
             ->whereIn('planning_level', ['division', 'unit'])->with('parentOffice.parentOffice')->orderBy('name')->get()
             ->filter(function ($office) use ($root) {
                 $division = $office->planning_level === 'unit' ? $office->parentOffice : $office;
-                return $division?->planning_level === 'division' && $division->parent_office_id === $root->office_id;
+                return $division?->planning_level === 'division' && $division->parent_office_id === $root->id;
             })->values();
     }
 
@@ -60,7 +60,7 @@ class DocumentTargetAssignment
             if ($shares->keys()->contains(fn ($id) => ! ctype_digit((string) $id) || (string) (int) $id !== (string) $id)) {
                 throw ValidationException::withMessages(['assignment' => 'Choose recipients from the displayed list.']);
             }
-            $recipients = ($byOffice ? $this->offices($actor, $root) : $this->recipients($actor))->whereIn('id', $shares->keys());
+            $recipients = ($byOffice ? $this->offices($actor, $root->office) : $this->recipients($actor))->whereIn('id', $shares->keys());
             if ($shares->isEmpty() || $recipients->count() !== $shares->count()
                 || ($data['measurement'] === 'count' && (int) round($shares->sum() * 100) !== (int) round($data['quantity'] * 100))
                 || ($data['measurement'] === 'rate' && $shares->contains(fn ($value) => (float) $value !== (float) $data['quantity']))) {

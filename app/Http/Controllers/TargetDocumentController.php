@@ -166,22 +166,47 @@ class TargetDocumentController extends Controller
             ->filter(fn ($plan) => $document->evaluationCycle->isOpen() && app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
         $assignmentPlan = $this->documentPlan($request, $document, $assignmentPlans);
         $actor = $request->user();
+        $newRoot = null;
+        $setupIssue = null;
+        $cycle = $document->evaluationCycle;
+        if (!$assignmentPlan && $assignmentPlans->isEmpty() && $cycle->planning_enabled && $cycle->isOpen() && !$cycle->usesUniversityOpcr()) {
+            $org = app(PlanningOrganization::class);
+            $roots = Office::whereIn('id', $org->rootOfficeIds($cycle))->whereIn('id', $org->ownedOfficeIds($actor))->get();
+            if ($roots->count() === 1) {
+                $candidate = $roots->first();
+                try {
+                    $org->verify($candidate);
+                    $cycle->ensurePcrCreationOpen();
+                    if ($candidate->planning_reviewer_id === $actor->id && !($actor->hasRole('Planning Officer') && $candidate->organization_scope === 'campus')) {
+                        $setupIssue = 'The campus OPCR needs a reviewer other than the preparer.';
+                    } elseif (!CommitmentPlan::where('evaluation_cycle_id', $cycle->id)->where('office_id', $candidate->id)->where('level', 'opcr')->exists()
+                        && $org->isOwner($actor, $candidate)) {
+                        $newRoot = $candidate;
+                    }
+                } catch (ValidationException $e) {
+                    $setupIssue = collect($e->errors())->flatten()->first();
+                }
+            } elseif ($roots->isEmpty()) {
+                $setupIssue = 'No campus OPCR office is configured for your access. An administrator must link the top office to the campus and verify its level, mandate, head and separate reviewer, then verify the receiving divisions and units.';
+            }
+        }
+        $root = $assignmentPlan?->office ?? $newRoot;
         $assignment = app(\App\Services\DocumentTargetAssignment::class);
         $assignmentPeople = $assignment->recipients($actor);
-        $assignmentOffices = $assignmentPlan ? $assignment->offices($actor, $assignmentPlan) : collect();
-        if ($assignmentPlan) {
+        $assignmentOffices = $root ? $assignment->offices($actor, $root) : collect();
+        if ($root) {
             $assignmentPeople = $assignmentPeople->whereIn('office_id', $actor->is_demo
-                ? $assignmentPeople->filter(fn ($person) => in_array($assignmentPlan->office_id, app(PlanningOrganization::class)->ancestors($person->office), true))->pluck('office_id')
+                ? $assignmentPeople->filter(fn ($person) => in_array($root->id, app(PlanningOrganization::class)->ancestors($person->office), true))->pluck('office_id')
                 : $assignmentOffices->pluck('id'))->values();
         }
-        $previewOnly = !$assignmentPlan || ($assignmentPeople->isEmpty() && $assignmentOffices->isEmpty());
+        $previewOnly = !$root || ($assignmentPeople->isEmpty() && $assignmentOffices->isEmpty());
         if ($previewOnly && !$actor->is_demo && $document->evaluationCycle->planning_enabled) {
             $assignmentOffices = Office::forCampus()->whereIn('id', app(PlanningOrganization::class)->ownedOfficeIds($actor))->orderBy('name')->get();
             $assignmentPeople = User::with(['office', 'roles'])->whereIn('office_id', $assignmentOffices->pluck('id'))
                 ->where('is_demo', false)->orderBy('name')->get();
         }
 
-        return compact('assignmentPlans', 'assignmentPlan', 'assignmentPeople', 'assignmentOffices', 'previewOnly');
+        return compact('assignmentPlans', 'assignmentPlan', 'assignmentPeople', 'assignmentOffices', 'previewOnly', 'newRoot', 'setupIssue');
     }
 
     public function approveAssignments(Request $request, TargetDocument $document, \App\Services\AssignmentApproval $approval)
@@ -213,20 +238,10 @@ class TargetDocumentController extends Controller
     {
         $this->authorizeDocument($request, $draft->document);
         abort_unless($draft->document->evaluationCycle->planning_enabled, 422);
-        if (! $request->filled('plan_id')) {
-            $plans = CommitmentPlan::where('evaluation_cycle_id', $draft->document->evaluation_cycle_id)
-                ->where('level', 'opcr')->whereNull('parent_id')->where(fn ($q) => $q->where('state', 'draft')->orWhere(fn ($published) => $published->where('state', 'approved')->where('approval_method', 'planning_officer_assignment')))->get()
-                ->filter(fn ($plan) => app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
-            $resolved = $this->documentPlan($request, $draft->document, $plans);
-            if (! $resolved) {
-                throw ValidationException::withMessages(['setup' => 'Administrator setup is needed before assignment. Your reviewed values are kept.']);
-            }
-            $request->merge(['plan_id' => $resolved->id]);
-        }
         $byOffice = $request->input('recipient_type') === 'office';
         $field = $byOffice ? 'office_shares' : 'person_shares';
         $data = $request->validate(CommitmentPlanningController::targetRules() + [
-            'plan_id' => ['required', 'integer', Rule::exists('commitment_plans', 'id')],
+            'plan_id' => ['nullable', 'integer', Rule::exists('commitment_plans', 'id')],
             'recipient_type' => ['sometimes', Rule::in(['office', 'individual'])],
             $field => ['required', 'array', 'min:1', 'max:100'],
             $field.'.*' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'],
@@ -240,10 +255,22 @@ class TargetDocumentController extends Controller
             'review_program' => ['nullable', 'string', 'max:5000'],
             'review_program_outcome' => ['nullable', 'string', 'max:5000'],
         ]);
-        $plan = CommitmentPlan::findOrFail($data['plan_id']);
-        $shares = $data[$field];
-        unset($data['plan_id'], $data[$field], $data['confirmed'], $data['recipient_type']);
-        $assignment->assign($draft, $plan, $request->user(), $data, $shares, $byOffice);
+        DB::transaction(function () use ($request, $draft, $assignment, $data, $field, $byOffice) {
+            if (isset($data['plan_id'])) {
+                $plan = CommitmentPlan::findOrFail($data['plan_id']);
+            } else {
+                $cycle = EvaluationCycle::lockForUpdate()->findOrFail($draft->document->evaluation_cycle_id);
+                $draft->document->setRelation('evaluationCycle', $cycle);
+                $options = $this->assignmentOptions($request, $draft->document);
+                if ($options['previewOnly']) {
+                    throw ValidationException::withMessages(['setup' => $options['setupIssue'] ?? 'Verify the campus OPCR and recipients before assigning.']);
+                }
+                $plan = $options['assignmentPlan'] ?? app(CommitmentPlanning::class)->createPlan($request->user(), $cycle, $options['newRoot'], 'opcr', null, documentAssignment: true);
+            }
+            $shares = $data[$field];
+            unset($data['plan_id'], $data[$field], $data['confirmed'], $data['recipient_type']);
+            $assignment->assign($draft, $plan, $request->user(), $data, $shares, $byOffice);
+        });
         $next = $draft->document->drafts()->whereNull('performance_target_id')->whereNull('office_target_id')->orderBy('id')->value('id');
 
         return redirect(route('target-documents.show', $draft->document).($next ? '#assign-target-'.$next : '#assignment-complete'))
