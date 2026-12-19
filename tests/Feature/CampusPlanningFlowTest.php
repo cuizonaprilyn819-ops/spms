@@ -234,6 +234,69 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertDatabaseCount('target_scope_drafts', 0);
     }
 
+    public function test_document_page_assigns_distinct_personnel_shares_through_linked_drafts_and_stays_on_document(): void
+    {
+        $root = $this->root();
+        $planner = User::factory()->create(['office_id' => $this->campus->id]);
+        $planner->assignRole('Planning Officer');
+        PlanningGrant::create(['user_id' => $planner->id, 'scope' => 'campus', 'campus_id' => $this->campus->campus_id,
+            'granted_by' => $this->admin->id, 'reason' => 'Testing document assignment']);
+        $doc = \App\Models\TargetDocument::create(['created_by' => $planner->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'original_name' => 'targets.pdf', 'path' => 'targets.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
+        $proposal = ['title' => 'Two deployments', 'success_indicator' => 'Two documented deployments', 'source_excerpt' => 'Source',
+            'target_value' => 2, 'unit_of_measure' => 'students', 'deadline' => '2027-06-30', 'weight' => 10];
+        $draft = $doc->drafts()->create(['proposal' => $proposal]);
+        $next = $doc->drafts()->create(['proposal' => $proposal]);
+        $this->actingAs($planner)->get(route('target-documents.show', $doc))->assertOk()->assertSee('Assign and next target');
+        $payload = [...$this->data(), 'plan_id' => $root->id, 'person_shares' => [$this->employee->id => 1, $this->unit->head_id => 1], 'confirmed' => 1];
+        $this->post(route('target-drafts.assign-inline', $draft), $payload)->assertSessionHasNoErrors()
+            ->assertRedirect(route('target-documents.show', $doc).'#assign-target-'.$next->id);
+        $this->assertNotNull($draft->fresh()->performance_target_id);
+        $this->assertSame($proposal, $draft->fresh()->proposal['original_extraction']);
+        $this->assertDatabaseCount('commitment_plans', 5);
+        $this->assertDatabaseCount('performance_targets', 5);
+        $this->assertDatabaseCount('target_eligibilities', 4);
+        foreach (CommitmentPlan::all() as $plan) {
+            $this->assertSame('draft', $plan->state);
+            $this->assertNull($plan->agreed_at);
+        }
+        $this->assertEquals(2, CommitmentPlan::where('level', 'upcr')->sole()->targets()->sole()->quantity);
+        $this->post(route('target-drafts.assign-inline', $draft), $payload)->assertStatus(422);
+        $this->assertDatabaseCount('performance_targets', 5);
+        $invalid = [...$payload, 'person_shares' => [$this->employee->id => 3]];
+        $this->post(route('target-drafts.assign-inline', $next), $invalid)->assertSessionHasErrors('assignment');
+        $this->assertNull($next->fresh()->performance_target_id);
+        $this->assertDatabaseCount('performance_targets', 5);
+        CommitmentPlan::where('level', 'upcr')->update(['state' => 'approved']);
+        $this->post(route('target-drafts.assign-inline', $next), $payload)->assertSessionHasErrors('planning');
+        $this->assertNull($next->fresh()->performance_target_id);
+        $this->assertDatabaseCount('performance_targets', 5);
+        $this->assertSame('approved', CommitmentPlan::where('level', 'upcr')->sole()->state);
+        $this->employee->forceFill(['is_demo' => true])->save();
+        $this->unit->head->forceFill(['is_demo' => true])->save();
+        $testRecipients = app(\App\Services\DocumentTargetAssignment::class)->recipients($planner, true);
+        $this->assertEqualsCanonicalizing([$this->employee->id, $this->unit->head_id], $testRecipients->pluck('id')->all());
+    }
+
+    public function test_inline_rate_assignment_inherits_the_standard_without_summing_percentages(): void
+    {
+        $root = $this->root();
+        $planner = User::factory()->create(['office_id' => $this->campus->id])->assignRole('Planning Officer');
+        PlanningGrant::create(['user_id' => $planner->id, 'scope' => 'campus', 'campus_id' => $this->campus->campus_id,
+            'granted_by' => $this->admin->id, 'reason' => 'Testing rate assignment']);
+        $doc = \App\Models\TargetDocument::create(['created_by' => $planner->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'original_name' => 'rates.pdf', 'path' => 'rates.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
+        $draft = $doc->drafts()->create(['proposal' => ['title' => 'Process 90% on time', 'source_excerpt' => '90% standard']]);
+        $data = [...$this->data(), 'measurement' => 'rate', 'unit' => '%', 'quantity' => 90, 'plan_id' => $root->id,
+            'person_shares' => [$this->employee->id => 90, $this->unit->head_id => 90], 'confirmed' => 1];
+        $this->actingAs($planner)->post(route('target-drafts.assign-inline', $draft), $data)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertDatabaseCount('performance_targets', 5);
+        foreach (PerformanceTarget::all() as $target) {
+            $this->assertEquals(90, $target->quantity);
+            $this->assertSame('rate', $target->measurement);
+        }
+    }
+
     public function test_individual_proposal_moves_unit_department_campus_before_any_parent_plan_exists(): void
     {
         $this->actingAs($this->employee)->post('/api/planning/proposals', [...$this->data(), 'evaluation_cycle_id' => $this->cycle->id])->assertSuccessful();

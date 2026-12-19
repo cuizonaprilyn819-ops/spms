@@ -114,6 +114,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
         Route::post('target-drafts/manual', [TargetDocumentController::class, 'manual'])->middleware('throttle:10,1')->name('target-drafts.manual');
         Route::get('target-drafts/{draft}', [TargetDocumentController::class, 'review'])->name('target-drafts.review');
         Route::post('target-drafts/{draft}/assign', [TargetDocumentController::class, 'assign'])->middleware('throttle:10,1')->name('target-drafts.assign');
+        Route::post('target-drafts/{draft}/assign-inline', [TargetDocumentController::class, 'assignInline'])->middleware('throttle:10,1')->name('target-drafts.assign-inline');
     });
     Route::get('ratings', HrHeadRatingController::class)->middleware('role:HR|HR Head')->name('ratings.index');
     Route::get('ratings/pdf', [HrHeadRatingController::class, 'pdf'])->middleware('role:HR|HR Head')->name('ratings.pdf');

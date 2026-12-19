@@ -59,6 +59,9 @@
             };
             $goals = $document->drafts->groupBy(fn ($draft) => $draft->goalGroupHeading());
         @endphp
+        @if($document->evaluationCycle->planning_enabled && $document->status === 'review')
+            @include('target-documents.inline-assignment')
+        @else
         @foreach($goals as $goal => $goalDrafts)
         @php
             $goalHasLinkedTargets = $goalDrafts->contains(fn ($draft) => $draft->office_target_id || $draft->performance_target_id);
@@ -108,6 +111,7 @@
             @include('target-documents.target-branches', ['branches' => $branches, 'depth' => 0])
         </details>
         @endforeach
+        @endif
         <x-workflow-audit :subject="$document" />
         @if($document->status === 'review' && $document->drafts->isEmpty())<p class="spms-alert rounded-lg bg-amber-50 p-5 text-sm" data-tone="warning">No targets were extracted. Check the analysis notes and upload a clearer or smaller document.</p>@endif
     </div>

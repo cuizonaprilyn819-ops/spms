@@ -20,6 +20,9 @@ class TargetDocumentAi
     public function analyze(TargetDocument $document): array
     {
         $offices = Office::forCampus()->get(['id', 'name', 'code', 'campus', 'description', 'campus_id', 'organization_scope', 'parent_office_id', 'mandate', 'hierarchy_verified_at']);
+        $author = \App\Models\User::findOrFail($document->created_by);
+        $people = $document->evaluationCycle->planning_enabled
+            ? app(DocumentTargetAssignment::class)->recipients($author, (bool) $author->is_demo) : collect();
         if ($document->evaluationCycle?->multi_campus_enabled) {
             $organization = app(PlanningOrganization::class);
             $roots = $organization->rootOfficeIds($document->evaluationCycle);
@@ -41,7 +44,10 @@ class TargetDocumentAi
         $source = $this->sourceContent($document);
         $period = ['label' => $cycle->label, 'starts_on' => $cycle->periodStart()->toDateString(), 'ends_on' => $cycle->periodEnd()->toDateString()];
         $batched = $document->mime_type === 'application/pdf' && count($source) > 8;
-        $context = ['type' => 'input_text', 'text' => json_encode(['offices' => $offices->values()->all(), 'evaluation_period' => $period], JSON_THROW_ON_ERROR)];
+        $instructions .= ' For planning-enabled personnel suggestions, optionally return suggested_people as an array of {user_id, quantity, reason}. Use only the supplied personnel catalogue IDs. Suggest people only when source responsibility and recorded duties support the match. Quantity is an editable proposal, never a verified capacity or an assignment. Do not invent workload. If individual quantities are not supported, return quantity null and explain the missing basis. Suggested distinct count shares must not exceed the source total. Never assign a CD-only target to other personnel.';
+        $context = ['type' => 'input_text', 'text' => json_encode(['offices' => $offices->values()->all(), 'evaluation_period' => $period,
+            'personnel' => $people->map(fn ($person) => ['user_id' => $person->id, 'name' => $person->name, 'office_id' => $person->office_id,
+                'roles' => $person->roles->pluck('name')->all(), 'duties' => $person->planning_duties])->all()], JSON_THROW_ON_ERROR)];
         $result = $batched
             ? $this->analyzePageBatches($instructions, array_chunk($source, 2), $context)
             : $this->request($instructions, [...$source, $context], config('spms.ai.document_model'), 32000);
@@ -68,6 +74,10 @@ class TargetDocumentAi
             'targets.*.suggested_offices' => ['present', 'array', 'max:20'],
             'targets.*.suggested_offices.*.office_id' => ['required', 'integer', Rule::in($offices->pluck('id')->all())],
             'targets.*.suggested_offices.*.reason' => ['required', 'string', 'max:2000'],
+            'targets.*.suggested_people' => ['sometimes', 'array', 'max:100'],
+            'targets.*.suggested_people.*.user_id' => ['required', 'integer', Rule::in($people->pluck('id')->all())],
+            'targets.*.suggested_people.*.quantity' => ['present', 'nullable', 'numeric', 'gt:0', 'max:9999999999.99'],
+            'targets.*.suggested_people.*.reason' => ['required', 'string', 'max:2000'],
         ]);
         if ($validator->fails()) {
             throw new RuntimeException('AI returned an incomplete target list. Retry analysis or use a clearer document.');
@@ -91,6 +101,7 @@ class TargetDocumentAi
             $target['cd_only'] = (bool) $target['cd_only'];
             if ($target['cd_only']) {
                 $target['suggested_offices'] = [];
+                $target['suggested_people'] = [];
             }
             $target['suggested_offices'] = collect($target['suggested_offices'])->unique('office_id')->values()->all();
             if ($target['deadline'] && ! Carbon::parse($target['deadline'])->betweenIncluded($cycle->periodStart(), $cycle->periodEnd())) {

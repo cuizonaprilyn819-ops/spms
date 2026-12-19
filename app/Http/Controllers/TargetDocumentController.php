@@ -131,7 +131,40 @@ class TargetDocumentController extends Controller
         $document->setRelation('drafts', $document->drafts()->orderBy('id')->get());
         app(\App\Services\TargetWeightDistribution::class)->suggestFromGoals($document->drafts);
 
-        return view('target-documents.show', ['document' => $document]);
+        $assignmentPlans = CommitmentPlan::where('evaluation_cycle_id', $document->evaluation_cycle_id)->where('level', 'opcr')
+            ->whereNull('parent_id')->where('state', 'draft')->with('office')->get()
+            ->filter(fn ($plan) => $document->evaluationCycle->isOpen() && app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
+
+        return view('target-documents.show', ['document' => $document, 'assignmentPlans' => $assignmentPlans,
+            'assignmentPeople' => app(\App\Services\DocumentTargetAssignment::class)->recipients($request->user(), (bool) $request->user()->is_demo)]);
+    }
+
+    public function assignInline(Request $request, TargetDocumentDraft $draft, \App\Services\DocumentTargetAssignment $assignment)
+    {
+        $this->authorizeDocument($request, $draft->document);
+        abort_unless($draft->document->evaluationCycle->planning_enabled, 422);
+        $data = $request->validate(CommitmentPlanningController::targetRules() + [
+            'plan_id' => ['required', 'integer', Rule::exists('commitment_plans', 'id')],
+            'person_shares' => ['required', 'array', 'min:1', 'max:100'],
+            'person_shares.*' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'],
+            'confirmed' => ['accepted'],
+            'review_hierarchy' => ['sometimes', 'array:category,category_weight,goal_title,goal_weight,objective'],
+            'review_hierarchy.category' => ['nullable', 'string', 'max:1000'],
+            'review_hierarchy.goal_title' => ['nullable', 'string', 'max:1000'],
+            'review_hierarchy.objective' => ['nullable', 'string', 'max:1000'],
+            'review_hierarchy.category_weight' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'review_hierarchy.goal_weight' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'review_program' => ['nullable', 'string', 'max:5000'],
+            'review_program_outcome' => ['nullable', 'string', 'max:5000'],
+        ]);
+        $plan = CommitmentPlan::findOrFail($data['plan_id']);
+        $shares = $data['person_shares'];
+        unset($data['plan_id'], $data['person_shares'], $data['confirmed']);
+        $assignment->assign($draft, $plan, $request->user(), $data, $shares);
+        $next = $draft->document->drafts()->whereNull('performance_target_id')->whereNull('office_target_id')->orderBy('id')->value('id');
+
+        return redirect(route('target-documents.show', $draft->document).($next ? '#assign-target-'.$next : '#assignment-complete'))
+            ->with('status', $next ? 'Target assigned to linked drafts. Continue with the next target below.' : 'All extracted targets assigned. Personnel agreement and commitment approval remain required.');
     }
 
     public function destroy(Request $request, TargetDocument $document)

@@ -1,0 +1,132 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\CommitmentPlan;
+use App\Models\PerformanceTarget;
+use App\Models\TargetDocumentDraft;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class DocumentTargetAssignment
+{
+    public function __construct(private CommitmentPlanning $planning, private GuidedTargetPlanning $guided) {}
+
+    public function recipients(User $actor, bool $sample): \Illuminate\Support\Collection
+    {
+        return User::with(['office', 'roles'])->whereNotNull('office_id')->get()->filter(function ($person) use ($actor, $sample) {
+            return $person->office->is_active && $person->office->hierarchy_verified_at && trim($person->planning_duties ?? '') !== ''
+                && ($person->office->planning_level === 'unit'
+                    || ($person->office->planning_level === 'division' && $person->office->head_id === $person->id))
+                && $this->planning->organization->isOwner($actor, $person->office)
+                && (! $sample || ($person->is_demo && $person->hasAnyRole(['Division Head', 'Unit Head', 'Employee'])));
+        })->values();
+    }
+
+    public function assign(TargetDocumentDraft $draft, CommitmentPlan $root, User $actor, array $data, array $shares): PerformanceTarget
+    {
+        return DB::transaction(function () use ($draft, $root, $actor, $data, $shares) {
+            $this->planning->lockRoot($root);
+            $draft = TargetDocumentDraft::whereKey($draft->id)->lockForUpdate()->firstOrFail();
+            abort_unless($root->level === 'opcr' && ! $root->parent_id
+                && $root->evaluation_cycle_id === $draft->document->evaluation_cycle_id
+                && $this->planning->organization->canPrepare($actor, $root), 403);
+            $this->planning->writable($root);
+            $review = \Illuminate\Support\Arr::only($data, ['review_hierarchy', 'review_program', 'review_program_outcome']);
+            $data = \Illuminate\Support\Arr::except($data, array_keys($review));
+            abort_if($draft->performance_target_id || $draft->office_target_id, 422, 'This target was already assigned.');
+            abort_if($draft->proposal['cd_only'] ?? false, 422, 'A Campus Director-only target cannot be assigned through this personnel list.');
+            if (! in_array($data['measurement'], ['count', 'rate'], true)) {
+                throw ValidationException::withMessages(['assignment' => 'Shared outputs and narrative targets require their existing accountability review; this form supports counts and percentage standards.']);
+            }
+            $shares = collect($shares)->filter(fn ($value) => $value !== null && $value !== '');
+            if ($shares->keys()->contains(fn ($id) => ! ctype_digit((string) $id) || (string) (int) $id !== (string) $id)) {
+                throw ValidationException::withMessages(['assignment' => 'Choose registered personnel from the displayed list.']);
+            }
+            $people = $this->recipients($actor, (bool) $actor->is_demo)->whereIn('id', $shares->keys());
+            if ($shares->isEmpty() || $people->count() !== $shares->count()
+                || ($data['measurement'] === 'count' && (int) round($shares->sum() * 100) !== (int) round($data['quantity'] * 100))
+                || ($data['measurement'] === 'rate' && $shares->contains(fn ($value) => (float) $value !== (float) $data['quantity']))) {
+                throw ValidationException::withMessages(['assignment' => 'Choose eligible personnel. Count shares must equal the total; each rate recipient inherits the unchanged percentage standard.']);
+            }
+            $branches = [];
+            $paths = [];
+            foreach ($people as $person) {
+                $path = [];
+                $office = $person->office;
+                while (! $office->is($root->office)) {
+                    abort_if(isset($path[$office->id]) || ! $office->parentOffice, 422, 'Recipient must belong below this OPCR.');
+                    $this->planning->organization->verify($office);
+                    $path[$office->id] = $office;
+                    $office = $office->parentOffice;
+                }
+                $path = array_reverse($path, true);
+                abort_unless($path && reset($path)->planning_level === 'division', 422, 'Choose a division or unit recipient beneath this OPCR.');
+                foreach ($path as $office) {
+                    $branches[$office->id] = ($branches[$office->id] ?? 0) + (float) $shares[$person->id];
+                }
+                $paths[$person->id] = $path;
+            }
+            $departments = collect($paths)->map(fn ($path) => reset($path))->unique('id');
+            $reason = 'Planning Officer reviewed document responsibility and personnel duties on the document assignment page.';
+            $normalized = $this->guided->normalize($root, [...$data, 'coverage' => 'departments',
+                'campus_ids' => $departments->pluck('campus_id')->filter()->unique()->values()->all(),
+                'recipient_ids' => $departments->pluck('id')->all(), 'quantity_basis' => 'total', 'matching_reason' => $reason]);
+            $source = $this->planning->addTarget($root, $actor, $normalized);
+            $targets = [$root->office_id => $source];
+            $plans = [$root->office_id => $root];
+            foreach ($people as $person) {
+                $parent = $root;
+                $parentTarget = $source;
+                foreach ($paths[$person->id] as $office) {
+                    if (! isset($plans[$office->id])) {
+                        $this->eligibility($parentTarget, $office->id, null, $actor, $reason);
+                        $level = ['division' => 'dpcr', 'unit' => 'upcr'][$office->planning_level] ?? abort(422);
+                        $plan = $this->planning->createPlan($actor, $root->cycle, $office, $level, $parent);
+                        $plan->refresh();
+                        $this->planning->writable($plan);
+                        abort_unless($plan->parent_id === $parent->id, 422);
+                        $targets[$office->id] = $this->planning->addTarget($plan, $actor,
+                            ['target' => $data['target'], 'quantity' => $branches[$office->id], 'weight' => $data['weight']], $parentTarget);
+                        $plans[$office->id] = $plan;
+                    }
+                    $parent = $plans[$office->id];
+                    $parentTarget = $targets[$office->id];
+                }
+                $this->eligibility($parentTarget, $person->office_id, $person->id, $actor, $reason);
+                $personal = $this->planning->createPlan($actor, $root->cycle, $person->office, 'ipcr', $parent, $person,
+                    $person->office->head_id === $person->id ? 'Personal deliverable assigned from the uploaded source at the head’s actual office level.' : null);
+                $personal->refresh();
+                $this->planning->writable($personal);
+                abort_unless($personal->parent_id === $parent->id, 422);
+                $this->planning->addTarget($personal, $actor, ['target' => $data['target'],
+                    'quantity' => $shares[$person->id], 'weight' => $data['weight']], $parentTarget);
+            }
+            $original = $draft->proposal;
+            $reviewed = [...$original, 'original_extraction' => $original, 'title' => $data['target'],
+                'success_indicator' => $data['success_indicator'], 'target_value' => $data['quantity'],
+                'unit_of_measure' => $data['unit'], 'weight' => $data['weight'], 'deadline' => $data['deadline']];
+            foreach (['review_hierarchy' => 'goal_hierarchy', 'review_program' => 'program', 'review_program_outcome' => 'program_outcome'] as $key => $field) {
+                if (array_key_exists($key, $review)) {
+                    $reviewed[$field] = $review[$key];
+                }
+            }
+            $draft->forceFill(['performance_target_id' => $source->id, 'proposal' => $reviewed])->save();
+            $this->planning->event($root, $actor, 'Document target assigned to personnel drafts', ['document_draft_id' => $draft->id,
+                'reviewed_target' => $data, 'reviewed_hierarchy' => $review, 'shares' => $shares->all()]);
+
+            return $source;
+        });
+    }
+
+    private function eligibility(PerformanceTarget $source, int $office, ?int $person, User $actor, string $reason): void
+    {
+        if (DB::table('target_eligibilities')->where('performance_target_id', $source->id)
+            ->where('office_id', $office)->where('employee_id', $person)->exists()) {
+            return;
+        }
+        DB::table('target_eligibilities')->insertOrIgnore(['performance_target_id' => $source->id, 'office_id' => $office,
+            'employee_id' => $person, 'reason' => $reason, 'confirmed_by' => $actor->id, 'created_at' => now(), 'updated_at' => now()]);
+    }
+}
