@@ -6,7 +6,7 @@ export default defineConfig({
     root: fileURLToPath(new URL('.', import.meta.url)),
     plugins: [
         laravel({
-            input: ['resources/css/app.css', 'resources/js/app.js'],
+            input: ['resources/css/app.css', 'resources/js/app.js', 'resources/js/guest.js'],
             refresh: true,
         }),
     ],

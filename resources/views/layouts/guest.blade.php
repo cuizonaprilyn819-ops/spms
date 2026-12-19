@@ -7,7 +7,7 @@
     <title>SLSU SPMS</title>
     <link rel="icon" type="image/png" href="{{ asset('images/logoslsu.png') }}">
     <x-workspace-font />
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @vite(['resources/css/app.css', 'resources/js/guest.js'])
 </head>
 <body class="spms-guest font-sans text-spms-ink antialiased">
     <main class="flex min-h-screen items-center justify-center px-4 py-8 sm:px-6 sm:py-12">
