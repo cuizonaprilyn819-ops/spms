@@ -13,6 +13,36 @@ class Opcr extends Model
 {
     use HasReportWorkflow;
 
+    public const STATUS_FINALIZED = 'finalized';
+
+    public static function finishedStatuses(): array
+    {
+        return [self::STATUS_APPROVED, self::STATUS_FINALIZED];
+    }
+
+    /** Only the campus commitment uses internal review in place of external approval. */
+    public function internalReviewOnly(): bool
+    {
+        if ($this->status === self::STATUS_FINALIZED) return true;
+
+        $office = $this->office;
+        if (!$office || $office->organization_scope === 'university') return false;
+
+        return ($office->planning_level === 'office' && $office->organization_scope === 'campus')
+            || $office->head?->hasRole('Campus Director')
+            || (!$this->commitmentPlan && $this->preparedBy?->hasRole('Campus Director')
+                && $this->preparedBy->belongsToOffice($office->id));
+    }
+
+    public function internalReviewer(): ?User
+    {
+        if ($this->commitmentPlan) return $this->commitmentPlan->reviewer;
+
+        $reviewer = $this->office?->planningReviewer;
+        return $reviewer?->hasRole('Planning Officer') && $reviewer->id !== $this->prepared_by
+            && $reviewer->id !== $this->office->head_id ? $reviewer : null;
+    }
+
     protected $fillable = [
         'evaluation_cycle_id',
         'office_id',

@@ -35,7 +35,7 @@ class DpcrController extends Controller
         abort_unless(request()->user()->canPrepareOrganizationalReport('dpcr'), 403);
         $opcrs = Opcr::with(['evaluationCycle', 'office'])->orderByDesc('created_at');
         $officeId = request()->user()->office_id;
-        $opcrs->whereIn('office_id', app(\App\Services\PlanningOrganization::class)->ancestors(request()->user()->office))->where('status', Opcr::STATUS_APPROVED);
+        $opcrs->whereIn('office_id', app(\App\Services\PlanningOrganization::class)->ancestors(request()->user()->office))->whereIn('status', Opcr::finishedStatuses());
 
         return view('dpcrs.create', [
             'opcrs' => $opcrs->get(),
@@ -62,7 +62,7 @@ class DpcrController extends Controller
 
         $officeId = (int) $request->user()->office_id;
         $reportingPath = app(\App\Services\PlanningOrganization::class)->ancestors($request->user()->office);
-        abort_unless(in_array((int) $opcr->office_id, $reportingPath) && $employee->belongsToOffice($officeId) && $opcr->isApproved(), 403);
+        abort_unless(in_array((int) $opcr->office_id, $reportingPath) && $employee->belongsToOffice($officeId) && $opcr->isFinished(), 403);
         if (Dpcr::where('opcr_id', $opcr->id)->where('employee_id', $employee->id)->forReportOffices([$officeId])->exists()) {
             throw \Illuminate\Validation\ValidationException::withMessages(['employee_id' => 'A DPCR already exists for this person and office under the selected OPCR.']);
         }

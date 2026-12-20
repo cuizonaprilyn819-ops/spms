@@ -157,7 +157,7 @@ class UpcrController extends Controller
     {
         if ($useOpcr) {
             return Opcr::with(['evaluationCycle', 'office'])->where('office_id', $office->parent_office_id)
-                ->where('status', Opcr::STATUS_APPROVED);
+                ->whereIn('status', Opcr::finishedStatuses());
         }
 
         $path = app(PlanningOrganization::class)->ancestors($office);

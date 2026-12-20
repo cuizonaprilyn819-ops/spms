@@ -19,12 +19,14 @@ class WordReport
             $images[$id] = ['bytes' => $bytes, 'name' => 'mov-'.$id.($mime === 'data:image/jpeg;base64' ? '.jpg' : '.png'),
                 'relationship' => 'movImage'.$id, 'width' => $size[0], 'height' => $size[1]];
         }
+        $schoolOpcr = $report['type'] === 'opcr' && !empty($report['mode']);
         $body = match ($report['type']) {
+            'opcr' => $schoolOpcr ? app(OrganizationalWordLayout::class)->body('opcr', $report['forms'], $images) : $this->genericBody($report, $images),
             'ipcr' => app(IpcrWordLayout::class)->body($report['forms'], $images),
             'upcr', 'dpcr' => app(OrganizationalWordLayout::class)->body($report['type'], $report['forms'], $images),
             default => $this->genericBody($report, $images),
         };
-        $width = in_array($report['type'], ['ipcr', 'upcr', 'dpcr'], true) ? 20160 : 15840;
+        $width = $schoolOpcr || in_array($report['type'], ['ipcr', 'upcr', 'dpcr'], true) ? 20160 : 15840;
         $document = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$body
             .'<w:sectPr><w:pgSz w:w="'.$width.'" w:h="12240" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360"/></w:sectPr></w:body></w:document>';
@@ -50,7 +52,7 @@ class WordReport
             if (empty($form['rows']) && ($form['success_indicators'] ?? null)) $body .= $this->paragraph('Success Indicators: '.$form['success_indicators']);
             $body .= $this->paragraph('Prepared By: '.$form['prepared_name'].' — '.$form['prepared_position']);
             if ($form['reviewed_by']) $body .= $this->paragraph('Reviewed By: '.$form['reviewed_by']);
-            $body .= $this->paragraph('Approved By: '.$form['approved_by'].' — '.$form['approved_position']);
+            if ($report['type'] !== 'opcr') $body .= $this->paragraph('Approved By: '.$form['approved_by'].' — '.$form['approved_position']);
             $body .= $this->paragraph('Rating Scale: '.implode('; ', $form['rating_scale']));
             $body .= $this->table($report['formHeaders'], $form['rows']);
             if ($form['overall'] ?? null) $body .= $this->paragraph('Final average rating · '.$form['overall']);

@@ -3,9 +3,9 @@
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ $title }}</h2>
-                <p class="mt-1 text-sm text-gray-500">{{ $archiveId ? 'Approved report archived in Reports.' : match($mode) {
+                <p class="mt-1 text-sm text-gray-500">{{ $archiveId ? 'Finished report archived in Reports.' : match($mode) {
                     'draft' => 'All assigned targets. Accomplishments, ratings, remarks and MOV stay blank.',
-                    'final' => 'Only reviewed, approved and rated targets. A partial list does not certify the whole report.',
+                    'final' => $type === 'opcr' ? 'Reviewed and rated targets only. Campus OPCRs finalize automatically when all targets have validated MOV and ratings.' : 'Only reviewed, approved and rated targets. A partial list does not certify the whole report.',
                     default => 'Progress preview with the latest submissions. Choose Draft or Final for your PCR.',
                 } }}</p>
             </div>
@@ -36,7 +36,7 @@
             </div>
 
             @if($ratedOnly && !$forms)
-                <p class="rounded-xl border bg-white p-5">No targets have both approval and a rating yet. Open Draft to see your assignments.</p>
+                <p class="rounded-xl border bg-white p-5">{{ $type === 'opcr' ? 'No reviewed targets with ratings yet.' : 'No targets have both approval and a rating yet.' }} Open Draft to see your assignments.</p>
             @else
                 @include('reports.partials.form-report')
             @endif

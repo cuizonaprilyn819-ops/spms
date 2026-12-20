@@ -13,7 +13,9 @@ class OrganizationalWordLayout
 
     public function body(string $type, array $forms, array $images = []): string
     {
-        $division = $type === 'dpcr';
+        $office = $type === 'opcr';
+        $division = $office || $type === 'dpcr';
+        if (!$forms && $office) return '<w:p><w:r><w:t>OFFICE PERFORMANCE COMMITMENT AND REVIEW (OPCR)</w:t></w:r></w:p>';
         if (! $forms) {
             return '<w:p><w:r><w:t>'.($division
                 ? 'DEVELOPMENT PERFORMANCE COMMITMENT AND REVIEW (DPCR)'
@@ -69,6 +71,13 @@ class OrganizationalWordLayout
             foreach ([$goalRow, $titleRow, $targetRow] as $row) {
                 $matrix->removeChild($row);
             }
+            if ($office) {
+                foreach (iterator_to_array($xpath->query('./w:tr[position() <= 2]', $opening)) as $row) {
+                    $opening->removeChild($row);
+                }
+                $this->fillRow($xpath, $header, [0 => 'Program', 1 => 'Program Outcomes', 3 => 'Allotted Budget']);
+                $this->appendRow($xpath, $matrix, $goalRow, ['BREAKTHROUGH GOAL']);
+            }
             foreach ($school['groups'] as $group) {
                 if ($group['heading'] !== '') {
                     $this->appendRow($xpath, $matrix, $goalRow, [$group['heading']]);
@@ -100,6 +109,24 @@ class OrganizationalWordLayout
                 '(Position Title of the parent office Head)' => $school['approver_position'],
             ]);
             $this->fillRow($xpath, $closingRows->item(4), [5 => "Date:\n".$school['approval_date']]);
+            if ($office) {
+                // Reuse the school's twelve-column signature grid, giving the reviewer the remaining space.
+                foreach ([3 => [1, 9, 10170], 4 => [2, 8, 8730], 5 => [2, 8, 8730]] as $index => [$reviewer, $span, $width]) {
+                    $row = $closingRows->item($index);
+                    $cells = iterator_to_array($xpath->query('./w:tc', $row));
+                    $xpath->query('./w:tcPr/w:gridSpan', $cells[$reviewer])->item(0)->setAttributeNS(self::WORD, 'w:val', (string) $span);
+                    $xpath->query('./w:tcPr/w:tcW', $cells[$reviewer])->item(0)->setAttributeNS(self::WORD, 'w:w', (string) $width);
+                    foreach (array_slice($cells, $reviewer + 1, $index === 3 ? null : -1) as $cell) $row->removeChild($cell);
+                    if ($index === 4) {
+                        foreach (iterator_to_array($xpath->query('./w:p[position() > 1]', $cells[2])) as $paragraph) {
+                            $cells[2]->removeChild($paragraph);
+                        }
+                        $this->fillRow($xpath, $row, [2 => mb_strtoupper($school['reviewer']), 3 => 'Date:']);
+                    } elseif ($index === 5) {
+                        $this->fillRow($xpath, $row, [2 => $school['reviewer_role']]);
+                    }
+                }
+            }
             if ($school['evidence'] || $form['approved']) {
                 $root->insertBefore($pageBreak, $support);
             } else {

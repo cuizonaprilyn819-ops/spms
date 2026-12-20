@@ -106,12 +106,18 @@ class ReportWorkflowController extends Controller
             abort_unless($plan->state === 'approved' && ! $plan->targets()->where('needs_reconciliation', true)->exists(), 422, 'Approve and reconcile commitments before submitting the performance report.');
         }
         abort_unless($form->isEditableBy($request->user()->id), 403);
+        if ($form instanceof Opcr && !$form->commitmentPlan && $form->internalReviewOnly() && !$form->internalReviewer()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['mov' => 'Assign a separate Planning Officer as the campus reviewer before sending this report.']);
+        }
         $from = $form->status;
         $to = $from === $form::STATUS_RETURNED ? $form::STATUS_RESUBMITTED : $form::STATUS_SUBMITTED;
         $this->transition($form, $to, $request->user()->id, null, [
             'submitted_at' => now(),
             'resubmission_count' => $from === $form::STATUS_RETURNED ? $form->resubmission_count + 1 : $form->resubmission_count,
         ]);
+        if ($form->status === Opcr::STATUS_FINALIZED) {
+            return back()->with('status', 'OPCR finalized after internal review.');
+        }
         $this->reviewers($form)->each->notify(new ReportWorkflowNotification(strtoupper($type), $form, $to));
         if (config('spms.target_assistance.enabled') && ! $form->commitmentPlan) {
             DB::afterCommit(fn () => app(TargetConflictReview::class)->scan($form->fresh(), $request->user(), true, true));
@@ -142,9 +148,47 @@ class ReportWorkflowController extends Controller
         return back()->with('status', strtoupper($type).' returned to the employee for correction.');
     }
 
+    /** Pre-planning campus reports have no commitment lines. Review their own targets together. */
+    public function reviewCampus(Request $request, Opcr $opcr): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $opcr) {
+            $form = Opcr::whereKey($opcr->id)->lockForUpdate()->firstOrFail();
+            abort_unless(!$form->commitmentPlan && $form->internalReviewOnly()
+                && $form->internalReviewer()?->is($request->user()), 403);
+            abort_unless($form->evaluationCycle->isOpen() && in_array($form->status, ['submitted', 'resubmitted'], true), 422);
+            app(\App\Services\ReportEvidence::class)->ensureReady($form);
+            $targets = $form->performanceTargets()->whereNull('commitment_plan_id')->lockForUpdate()->get();
+            abort_if($targets->isEmpty() || $targets->contains('needs_reconciliation', true), 422);
+            $scores = $request->validate([
+                'target_ratings' => ['required', 'array:'.$targets->pluck('id')->implode(','), 'size:'.$targets->count()],
+                'target_ratings.*' => ['required', 'array:q,e,t,remarks'],
+                'target_ratings.*.q' => ['required', 'numeric', 'min:0', 'max:5'],
+                'target_ratings.*.e' => ['required', 'numeric', 'min:0', 'max:5'],
+                'target_ratings.*.t' => ['required', 'numeric', 'min:0', 'max:5'],
+                'target_ratings.*.remarks' => ['nullable', 'string', 'max:5000'],
+            ])['target_ratings'];
+            foreach ($targets as $target) {
+                abort_if($target->evaluations()->exists(), 422, 'An existing score must be reconciled before this review.');
+                $score = $scores[$target->id];
+                $average = \App\Models\Evaluation::computeAverage($score['q'], $score['e'], $score['t']);
+                $target->evaluations()->create([
+                    'employee_id' => $form->prepared_by, 'rated_by' => $request->user()->id,
+                    'quality_rating' => $score['q'], 'efficiency_rating' => $score['e'], 'timeliness_rating' => $score['t'],
+                    'remarks' => $score['remarks'] ?? null, 'rating' => $average,
+                    'computed_rating' => \App\Models\Evaluation::computeRating($average, $target->weight),
+                    'adjectival_rating' => \App\Models\Evaluation::adjectivalRating($average),
+                ]);
+            }
+            app(\App\Services\PcrDecisions::class)->recordCampusCompletion($form, $request->user()->id);
+        });
+
+        return back()->with('status', 'Review and ratings saved. Campus OPCR finalized.');
+    }
+
     public function approve(Request $request, string $type, int $report): RedirectResponse
     {
         $form = $this->report($type, $report);
+        abort_if($form instanceof Opcr && $form->internalReviewOnly(), 403, 'Campus OPCRs finalize automatically after internal review.');
         abort_if($request->user()->hasRole('Planning Officer') && !$form->commitmentPlan?->isAssignedReviewer($request->user()), 403, 'Only the designated reviewer may approve this report.');
         $movReview = app(\App\Services\TargetMovReview::class);
         $headApprovalOnly = $form instanceof Ipcr && $movReview->canApproveHeadReport($request->user(), $form);
@@ -266,6 +310,8 @@ class ReportWorkflowController extends Controller
             $movReview = app(\App\Services\TargetMovReview::class);
             $reviewTarget = in_array($to, ['submitted', 'resubmitted', 'approved', 'returned'], true) && $form instanceof Ipcr && $form->office_target_id
                 ? \App\Models\OfficeTarget::whereKey($form->office_target_id)->lockForUpdate()->firstOrFail() : null;
+            $campus = $form instanceof Opcr && $form->commitmentPlan && $form->internalReviewOnly();
+            if ($campus) app(CommitmentPlanning::class)->lockRoot($form->commitmentPlan);
             $current = $form->newQuery()->whereKey($form->id)->lockForUpdate()->firstOrFail();
             if (in_array($to, ['submitted', 'resubmitted'])) {
                 abort_unless($current->isEditableBy($actor), 403);
@@ -321,7 +367,7 @@ class ReportWorkflowController extends Controller
             $from = $current->status;
             $form->setRawAttributes($current->getAttributes(), true);
             $form->update(['status' => $to, ...$extra]);
-            if ($to === 'returned' && $current->commitmentPlan?->isPlannerAssigned()) {
+            if ($to === 'returned' && ($campus || $current->commitmentPlan?->isPlannerAssigned())) {
                 $current->commitmentPlan->events()->create([
                     'actor_id' => $actor, 'action' => \App\Services\PcrDecisions::RETURNED, 'data' => [],
                 ]);
@@ -330,12 +376,21 @@ class ReportWorkflowController extends Controller
                 app(PcrCompliance::class)->recordSubmission($form);
             }
             $form->statusHistories()->create(['from_status' => $from, 'to_status' => $to, 'remarks' => $remarks, 'acted_by' => $actor]);
+            if ($campus && in_array($to, ['submitted', 'resubmitted'], true)) {
+                $form->unsetRelation('commitmentPlan');
+                app(\App\Services\PcrDecisions::class)->finalizeCampus($form);
+            }
         });
     }
 
     private function authorizeReviewer(Request $request, Model $form): void
     {
         $user = $request->user();
+        if ($form instanceof Opcr && $form->internalReviewOnly() && !$form->commitmentPlan?->isPlannerAssigned()) {
+            abort_unless($form->internalReviewer()?->is($user) && $form->prepared_by !== $user->id
+                && $form->office?->head_id !== $user->id, 403);
+            return;
+        }
         if ($form->commitmentPlan?->isPlannerAssigned()) {
             $plan = $form->commitmentPlan;
             abort_unless($plan->isAssignedReviewer($user) && $form->prepared_by !== $user->id && $form->employee_id !== $user->id, 403);
@@ -372,6 +427,9 @@ class ReportWorkflowController extends Controller
 
     private function reviewers(Model $form)
     {
+        if ($form instanceof Opcr && $form->internalReviewOnly()) {
+            return User::whereKey($form->internalReviewer()?->id)->whereKeyNot($form->prepared_by)->get();
+        }
         if ($form->commitmentPlan?->isPlannerAssigned()) {
             return User::whereKey($form->commitmentPlan->reviewer_id)->whereKeyNot($form->prepared_by)->get();
         }

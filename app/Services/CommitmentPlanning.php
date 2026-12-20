@@ -388,7 +388,9 @@ class CommitmentPlanning
             if ($plan->level === 'ipcr' && ! $plan->agreed_at) {
                 $this->fail('The employee must record agreement before commitment approval.');
             }
-            if ($plan->level === 'opcr' && (empty($external['pmt_reviewer']) || empty($external['university_approver']) || empty($external['evidence']) || empty($external['approved_on']))) {
+            $internal = $plan->level === 'opcr' && $plan->report->internalReviewOnly();
+            if ($internal) $external = [];
+            if (!$internal && $plan->level === 'opcr' && (empty($external['pmt_reviewer']) || empty($external['university_approver']) || empty($external['evidence']) || empty($external['approved_on']))) {
                 $this->fail('Record the named PMT review and university approval evidence first.');
             }
             $awaitingParent = $plan->parent_id && $plan->parent->state !== 'approved';
@@ -429,9 +431,9 @@ class CommitmentPlanning
                 return;
             }
             $plan->update(['state' => 'approved', 'approved_at' => now(), 'approved_revision' => $plan->revision]);
-            $this->event($plan, $actor, 'Commitments approved', $external);
+            $this->event($plan, $actor, $internal ? 'Campus commitments reviewed' : 'Commitments approved', $external);
             $this->project($plan);
-            User::find($plan->prepared_by)?->notify(new PlanningNotification($plan, 'Commitments approved. Final performance review remains separate.'));
+            User::find($plan->prepared_by)?->notify(new PlanningNotification($plan, $internal ? 'Campus commitments reviewed. Performance ratings will follow.' : 'Commitments approved. Final performance review remains separate.'));
             foreach (CommitmentPlan::where('parent_id', $plan->id)->where('state', 'endorsed')->get() as $reviewedChild) {
                 $evidence = $reviewedChild->events()->where('action', 'Reviewed; awaiting parent commitment approval')->first()?->data ?? [];
                 $this->approve($reviewedChild, $reviewedChild->reviewer, [...$evidence, 'published_after_parent_approval' => true]);
@@ -448,7 +450,7 @@ class CommitmentPlanning
             if (! $plan->cycle->isOpen() || $plan->state !== 'approved') {
                 $this->fail('Only an approved plan in an open period can be amended.');
             }
-            if ($plan->report->status === 'approved') {
+            if ($plan->report->isFinished()) {
                 $this->fail('The final performance report is archived. Use a later period rather than changing its commitments.');
             }
             $old = $plan->targets()->get();

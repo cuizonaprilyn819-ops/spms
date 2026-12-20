@@ -41,10 +41,10 @@
                                     <td class="px-6 py-4 text-sm text-gray-600">{{ $opcr->office->name }}</td>
                                     <td class="px-6 py-4 text-sm text-gray-600">{{ $opcr->evaluationCycle->label }}</td>
                                     <td class="px-6 py-4">
-                                        @if ($opcr->isApproved())
-                                            <span class="spms-badge inline-flex rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700" data-tone="success">Approved</span>
+                                        @if ($opcr->isFinished())
+                                            <span class="spms-badge inline-flex rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700" data-tone="success">{{ ucfirst($opcr->status) }}</span>
                                         @else
-                                            <span class="spms-badge inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700" data-tone="warning">Draft</span>
+                                            <span class="spms-badge inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700" data-tone="warning">{{ ucfirst($opcr->status) }}</span>
                                         @endif
                                     </td>
                                     <td class="px-6 py-4 text-right">

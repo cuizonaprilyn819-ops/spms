@@ -58,7 +58,7 @@ class TargetCarryForward
                         continue;
                     }
                     $done = $line->accomplishments->max('completion_percentage');
-                    if ($done === null && $report->isApproved() && $line->evaluations->isNotEmpty()) {
+                    if ($done === null && $report->isFinished() && $line->evaluations->isNotEmpty()) {
                         continue; // A score alone does not establish how much work is outstanding.
                     }
                     $this->add($items, "line:$line->id", $line, $office?->id,

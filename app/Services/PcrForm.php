@@ -61,13 +61,13 @@ class PcrForm
         $total = $targetLines->count();
         if ($ratedOnly) {
             $decisions = app(PcrDecisions::class);
-            $events = $record->commitmentPlan && !$record->isApproved() ? $decisions->latest($record->commitmentPlan) : collect();
+            $events = $record->commitmentPlan && !$record->isFinished() ? $decisions->latest($record->commitmentPlan) : collect();
             $targetLines = $targetLines->filter(fn ($target) => $decisions->qualifies(
                 $record, $target, $summaries->get($target->id), $events->get($target->id)
             ))->values();
             $summaries = $summaries->only($targetLines->modelKeys());
         }
-        $partial = $ratedOnly && (!$record->isApproved() || $total !== $targetLines->count());
+        $partial = $ratedOnly && (!$record->isFinished() || $total !== $targetLines->count());
         $files = new \Illuminate\Database\Eloquent\Collection($summaries->flatMap(fn ($s) => $s['outputs'])->unique('id')->all());
         $files->loadMissing('analysis');
         $rows = $targetLines->map(fn ($target): array => $this->formRow($type, $record, $target, $summaries->get($target->id), $ratedOnly))->values()->all();
@@ -90,7 +90,7 @@ class PcrForm
         if ($combined && $schoolFormat) {
             $schoolFormat = array_replace($schoolFormat, ['approval_date' => '', 'average' => '', 'adjectival' => '', 'comments' => '']);
         }
-        if ($schoolPdf && in_array($type, ['upcr', 'dpcr'], true)) {
+        if ($schoolPdf && (in_array($type, ['upcr', 'dpcr'], true) || ($type === 'opcr' && ($draft || $ratedOnly)))) {
             $schoolFormat = app(\App\Services\OrganizationalSchoolFormat::class)->data($record, $targetLines, $matrix);
         }
 
@@ -101,7 +101,7 @@ class PcrForm
         }
 
         $overall = null;
-        if ($ratedOnly && !$partial && !$combined && $record->commitmentPlan && $targetLines->isNotEmpty()) {
+        if ($ratedOnly && !$partial && !$combined && ($record->commitmentPlan || $record instanceof Opcr) && $targetLines->isNotEmpty()) {
             $overall = app(HrIpcrRating::class)->weighted($targetLines->map(function ($target) {
                 $evaluation = $target->evaluations->sortByDesc('created_at')->first();
 
@@ -114,7 +114,7 @@ class PcrForm
         }
         $responsibleName = $record->commitmentPlan?->employee?->name ?? $record->commitmentPlan?->office?->head?->name;
         if (!$draft && !$partial) $responsibleName = null;
-        $modeLabel = $draft ? 'Draft' : ($ratedOnly ? ($partial ? 'Final · Approved targets only' : 'Final') : '');
+        $modeLabel = $draft ? 'Draft' : ($ratedOnly ? ($partial ? ($type === 'opcr' ? 'Final · Reviewed targets only' : 'Final · Approved targets only') : 'Final') : '');
         $heading = $schoolPdf && $type === 'dpcr' && !$modeLabel
             ? 'DEVELOPMENT PERFORMANCE COMMITMENT AND REVIEW (DPCR)' : $this->formHeading($type);
 
@@ -133,11 +133,11 @@ class PcrForm
             'evaluation_period' => $this->periodLabel($type, $record),
             'prepared_name' => (string) ($responsibleName ?? $record->preparedBy?->name ?? $this->employeeLabel($type, $record)),
             'prepared_position' => $this->preparedPosition($type, $record),
-            'reviewed_by' => $type === 'ipcr' ? ($record->commitmentPlan?->reviewer?->name ?? ($record->office_target_id ? $record->approvedBy?->name ?? 'Reviewer' : $record->upcr?->employee?->name ?? 'Reviewer')) : null,
-            'approved_by' => (string) ($record->approvedBy?->name ?? $record->commitmentPlan?->reviewer?->name ?? $this->defaultApprover($type)),
-            'approved_position' => $record->commitmentPlan
+            'reviewed_by' => $type === 'opcr' ? $record->internalReviewer()?->name : ($type === 'ipcr' ? ($record->commitmentPlan?->reviewer?->name ?? ($record->office_target_id ? $record->approvedBy?->name ?? 'Reviewer' : $record->upcr?->employee?->name ?? 'Reviewer')) : null),
+            'approved_by' => $type === 'opcr' ? '' : (string) ($record->approvedBy?->name ?? $record->commitmentPlan?->reviewer?->name ?? $this->defaultApprover($type)),
+            'approved_position' => $type === 'opcr' ? '' : ($record->commitmentPlan
                 ? (($record->approvedBy ?? $record->commitmentPlan->reviewer)?->positionTitle?->title ?? 'Designated reviewer')
-                : $this->approvedPosition($type),
+                : $this->approvedPosition($type)),
             'approval_date' => !$draft && !$partial && $record->isApproved() ? $record->approved_at?->format('F j, Y') : null,
             'rating_scale' => ['5 - Outstanding', '4 - Very Satisfactory', '3 - Satisfactory', '2 - Unsatisfactory', '1 - Poor'],
             'rows' => $rows,
@@ -154,7 +154,7 @@ class PcrForm
             'dpcr' => ['Objectives', 'Program/Project/Activity (PPA)', 'Success Indicators (Targets + Measures)', 'Allotted Budget', 'Division/Individuals Accountable', 'Accomplishments', 'Q', 'E', 'T', 'A', 'Remarks'],
             'upcr' => ['MFO/PAP', 'Success Indicators (Targets + Measures)', 'Allotted Budget', 'Division/Individuals Accountable', 'Actual Accomplishment', 'Q', 'E', 'T', 'A', 'Remarks'],
             'ipcr' => ['Success Indicator (Target + Measure)', 'Allotted Budget', 'Actual Accomplishments', 'Q', 'E', 'T', 'A', 'Remarks'],
-            default => ['Objectives', 'Program/Project/Activity (PPA)', 'Success Indicators (Targets + Measures)', 'Allotted Budget', 'Office/Individuals Accountable', 'Accomplishments', 'Q', 'E', 'T', 'A', 'Remarks'],
+            default => ['Program', 'Program Outcomes', 'Success Indicator (Target + Measure)', 'Allotted Budget', 'Division/Individuals Accountable', 'Accomplishments', 'Q1', 'E2', 'T3', 'A4', 'Remarks'],
         };
     }
 
@@ -296,7 +296,7 @@ class PcrForm
     private function preparedPosition(string $type, object $record): string
     {
         return match ($type) {
-            'opcr' => 'Office Head of '.$this->officeLabel($type, $record),
+            'opcr' => ($record->internalReviewOnly() ? 'Campus Director of ' : 'Office Head of ').$this->officeLabel($type, $record),
             'dpcr' => 'Division/College personnel of '.$this->officeLabel($type, $record),
             'upcr' => 'Unit personnel of '.$this->officeLabel($type, $record),
             'ipcr' => ($record->employee?->positionTitle?->title ?: 'Employee').' of '.$this->officeLabel($type, $record),

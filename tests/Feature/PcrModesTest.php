@@ -97,10 +97,11 @@ class PcrModesTest extends TestCase
         $c = $this->office('Outreach Unit', 'unit', $div2);
         $cycle = EvaluationCycle::create(['year' => 2027, 'semester' => EvaluationCycle::FIRST_SEMESTER, 'status' => 'open',
             'planning_enabled' => true, 'multi_campus_enabled' => true, 'planning_root_level' => 'campus']);
-        $root = app(CommitmentPlanning::class)->createPlan($campus->head, $cycle, $campus, 'opcr', null);
         $planner = User::factory()->create(['name' => 'Sample Planner', 'office_id' => $campus->id])->assignRole('Planning Officer');
         PlanningGrant::create(['user_id' => $planner->id, 'scope' => 'campus', 'campus_id' => $this->site->id,
             'granted_by' => $this->admin->id, 'reason' => 'Test split']);
+        $campus->update(['planning_reviewer_id' => $planner->id]);
+        $root = app(CommitmentPlanning::class)->createPlan($campus->head, $cycle, $campus->fresh(), 'opcr', null);
         $doc = TargetDocument::create(['created_by' => $planner->id, 'evaluation_cycle_id' => $cycle->id, 'original_name' => 'synthetic.pdf',
             'path' => 'synthetic.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
         $people = [];
@@ -140,6 +141,11 @@ class PcrModesTest extends TestCase
                 $this->assertCount(2, $form['rows']);
                 $this->assertStringContainsString($expected[$name][0].' training sessions', implode(' ', $form['rows'][0]));
                 $this->assertStringContainsString('Improve staff capability', implode(' ', $form['rows'][0]));
+                if ($plan->level === 'opcr') {
+                    $preview->assertSee('Program Outcomes')->assertDontSee('Approved By');
+                    $this->assertSame('Stronger skills', $form['rows'][0][1]);
+                    $this->assertStringContainsString('Staff training', $form['rows'][0][0]);
+                }
                 if ($plan->level === 'upcr') {
                     $this->assertStringContainsString('Training Coordinator', $form['rows'][0][3]);
                     $this->assertStringContainsString('Training Assistant', $form['rows'][0][3]);
@@ -176,8 +182,14 @@ class PcrModesTest extends TestCase
             $rate = route('planning.rate', $first);
             $this->actingAs($owner)->post($rate, $scores + ['approve_target' => 1])->assertForbidden();
             $this->actingAs($plan->reviewer)->post($rate, $scores)->assertSessionHasNoErrors()->assertRedirect();
-            $this->actingAs($owner)->get($final)->assertOk()->assertViewHas('forms', []);
-            $this->actingAs($plan->reviewer)->post($rate, $scores + ['approve_target' => 1])->assertSessionHasNoErrors()->assertRedirect();
+            if ($plan->level === 'opcr') {
+                $this->assertTrue($plan->reviewer->is($planner));
+                $this->post($rate, $scores + ['approve_target' => 1])->assertForbidden();
+                $this->assertFalse($plan->report->fresh()->isFinished());
+            } else {
+                $this->actingAs($owner)->get($final)->assertOk()->assertViewHas('forms', []);
+                $this->actingAs($plan->reviewer)->post($rate, $scores + ['approve_target' => 1])->assertSessionHasNoErrors()->assertRedirect();
+            }
             $this->actingAs($owner);
             if (isset($expected[$name])) {
                 $result = $this->get($final)->assertOk()->assertSee('Reviewer confirmed')->assertDontSee('Prepare training reports');
@@ -199,9 +211,25 @@ class PcrModesTest extends TestCase
 
             $report = [$plan->level, $plan->report_id];
             $this->patch(route('report-workflow.submit', $report))->assertSessionHasNoErrors()->assertRedirect();
-            $this->actingAs($plan->reviewer)->post(route('planning.rate', $second), $scores)->assertSessionHasNoErrors()->assertRedirect();
-            $this->patch(route('report-workflow.approve', $report))->assertSessionHasNoErrors()->assertRedirect();
-            $this->assertTrue($plan->report->fresh()->isApproved());
+            $this->actingAs($plan->reviewer);
+            if ($plan->level === 'opcr') {
+                $this->get(route('planning.show', $plan))->assertOk()->assertSee('Save review and ratings')
+                    ->assertDontSee('Approve and rate this target')->assertDontSee(route('report-workflow.approve', $report));
+                $this->patch(route('report-workflow.approve', $report))->assertForbidden();
+            }
+            $this->post(route('planning.rate', $second), $scores)->assertSessionHasNoErrors()->assertRedirect();
+            if ($plan->level === 'opcr') {
+                $done = $plan->report->fresh();
+                $this->assertSame('finalized', $done->status);
+                $this->assertNull($done->approved_by);
+                $this->assertNull($done->approved_at);
+                $this->assertSame(1, $done->statusHistories()->where('to_status', 'finalized')->count());
+                $this->post($rate, $scores)->assertStatus(422);
+                $this->get(route('reports.finished', $report))->assertOk()->assertSee('Reviewer confirmed')->assertDontSee('Approved By');
+            } else {
+                $this->patch(route('report-workflow.approve', $report))->assertSessionHasNoErrors()->assertRedirect();
+                $this->assertTrue($plan->report->fresh()->isApproved());
+            }
             if (! isset($expected[$name])) {
                 continue;
             }
@@ -214,6 +242,15 @@ class PcrModesTest extends TestCase
                     $file = $this->get(route('reports.'.$format, $params + ['mode' => $mode]))->assertOk();
                     $bytes = $format === 'excel' ? $file->streamedContent() : $file->getContent();
                     $this->assertNotEmpty($bytes);
+                    if ($plan->level === 'opcr' && $format !== 'pdf') {
+                        $this->assertStringContainsString('Program Outcomes', $bytes);
+                        $this->assertStringContainsString('BREAKTHROUGH GOAL', $bytes);
+                        $this->assertStringNotContainsStringIgnoringCase('approved by', $bytes);
+                        if ($format === 'word') {
+                            $this->assertStringContainsString('Planning Officer', $bytes);
+                            $this->assertStringNotContainsString('>PMT', $bytes);
+                        }
+                    }
                     if ($format === 'excel') {
                         $this->assertSame($mode === 'final', str_contains($bytes, 'Reviewer confirmed'));
                     }
@@ -223,5 +260,11 @@ class PcrModesTest extends TestCase
                 }
             }
         }
+
+        $this->actingAs($this->admin);
+        app(\App\Services\PeriodClose::class)->close($cycle);
+        $archived = \App\Models\PeriodPcrArchive::where('type', 'opcr')->where('report_id', $root->report_id)->sole();
+        $this->assertNull($archived->approved_by);
+        $this->assertSame($planner->id, $archived->reviewer_id);
     }
 }

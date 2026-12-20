@@ -98,7 +98,7 @@ class CampusPcrOverview
 
     public function canPrepare(Opcr $report, \App\Models\User $user): bool
     {
-        return $user->hasRole('Campus Director') && (int) $user->office_id === (int) $report->office_id
+        return $report->status !== Opcr::STATUS_FINALIZED && $user->hasRole('Campus Director') && (int) $user->office_id === (int) $report->office_id
             && $report->office?->organization_scope !== 'university'
             && (! $report->office?->head_id || (int) $report->office->head_id === $user->id);
     }

@@ -73,7 +73,7 @@ class PcrCompliance
     {
         $query = $this->reports($type, $user, $cycle);
         if ($submission) {
-            $query->where(fn ($q) => $q->whereHas('submissionRecord')->orWhereNotNull('submitted_at')->orWhereIn('status', ['submitted', 'resubmitted', 'approved'])->orWhereHas('commitmentPlan', fn ($plan) => $plan->whereIn('state', ['submitted', 'endorsed', 'approved'])));
+            $query->where(fn ($q) => $q->whereHas('submissionRecord')->orWhereNotNull('submitted_at')->orWhereIn('status', ['submitted', 'resubmitted', 'approved', 'finalized'])->orWhereHas('commitmentPlan', fn ($plan) => $plan->whereIn('state', ['submitted', 'endorsed', 'approved'])));
         }
         if (! $query->exists()) {
             return true;
@@ -112,7 +112,7 @@ class PcrCompliance
                 ->get();
             $records = $reports->pluck('submissionRecord')->filter();
             $submitted = $reports->filter(fn ($report) => $report->submissionRecord || $report->submitted_at
-                || in_array($report->status, ['submitted', 'resubmitted', 'approved'], true) || $report->committed);
+                || in_array($report->status, ['submitted', 'resubmitted', 'approved', 'finalized'], true) || $report->committed);
             $legacy = $submitted->contains(fn ($report) => !$report->submissionRecord);
             $missing = $submitted->isEmpty() || ($type === 'ipcr' && OfficeTarget::where('evaluation_cycle_id', $cycle->id)
                 ->whereNull('performance_target_id')->whereHas('assignedEmployees', fn ($person) => $person->whereKey($user->id))

@@ -8,7 +8,7 @@
     <x-slot name="header">
         <div>
             <h2 class="text-xl font-bold leading-tight text-spms-ink">My Reports</h2>
-            <p class="mt-1 text-sm text-gray-500">Prepare a form, generate a report or find an approved copy.</p>
+            <p class="mt-1 text-sm text-gray-500">Prepare a form, generate a report or find a finished copy.</p>
         </div>
     </x-slot>
 
@@ -24,7 +24,7 @@
             <x-target-deadlines />
             <section class="mb-6" aria-labelledby="generate-heading">
                 <h3 id="generate-heading" class="text-lg font-bold">Generate a report</h3>
-                <p class="mt-1 text-sm text-slate-500">Choose Draft for all assigned targets, or Final for approved and rated targets. Open the report name to check progress.</p>
+                <p class="mt-1 text-sm text-slate-500">Choose Draft for all assigned targets, or Final for rated targets after review and any required approval. Open the report name to check progress.</p>
                 <div class="spms-report-options" data-action-plain>
                     @foreach($reports as $type => $title)
                         @php
@@ -70,7 +70,7 @@
                                 @forelse ($myReports[$type] as $report)
                                     <a href="{{ route($type.'s.show', $report) }}" class="flex items-center justify-between gap-3 py-3 text-sm hover:text-spms-navy">
                                         <span class="min-w-0 truncate font-semibold text-spms-ink">{{ $report->title }}</span>
-                                        <span class="spms-badge shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-600" data-tone="{{ match($report->status) { 'approved' => 'success', 'returned' => 'warning', 'submitted', 'resubmitted' => 'info', default => 'neutral' } }}">{{ $report->status }}</span>
+                                        <span class="spms-badge shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-600" data-tone="{{ match($report->status) { 'approved', 'finalized' => 'success', 'returned' => 'warning', 'submitted', 'resubmitted' => 'info', default => 'neutral' } }}">{{ $report->status }}</span>
                                     </a>
                                 @empty
                                     <p class="py-4 text-sm text-slate-500">No {{ strtoupper($type) }} forms yet.</p>
@@ -101,9 +101,9 @@
                 <div class="flex flex-wrap items-end justify-between gap-3">
                     <div>
                         <h3 id="finished-reports-heading" class="text-lg font-bold text-spms-ink">Finished reports</h3>
-                        <p class="mt-1 text-sm text-slate-500">Approved reports are added here automatically.</p>
+                        <p class="mt-1 text-sm text-slate-500">Approved reports and finalized campus OPCRs appear here automatically.</p>
                     </div>
-                    <span class="rounded-full bg-spms-tint px-3 py-1 text-xs font-semibold text-spms-navy">{{ number_format(array_sum($finishedCounts)) }} approved</span>
+                    <span class="rounded-full bg-spms-tint px-3 py-1 text-xs font-semibold text-spms-navy">{{ number_format(array_sum($finishedCounts)) }} finished</span>
                 </div>
 
                 <div class="mt-4 flex flex-wrap gap-2" aria-label="Filter finished reports">
@@ -142,7 +142,7 @@
                                         </td>
                                     </tr>
                                 @empty
-                                    <tr><td colspan="5" class="px-5 py-12 text-center text-sm text-slate-500">No finished reports yet. Approved reports will appear here.</td></tr>
+                                    <tr><td colspan="5" class="px-5 py-12 text-center text-sm text-slate-500">No finished reports yet. Completed reports will appear here.</td></tr>
                                 @endforelse
                             </tbody>
                         </table>

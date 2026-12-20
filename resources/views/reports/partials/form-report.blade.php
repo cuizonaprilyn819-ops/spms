@@ -20,6 +20,10 @@
                 </div>
 
                 <div class="rounded-lg border border-gray-200 p-4">
+                    @if(($type ?? '') === 'opcr')
+                    <p class="text-xs font-bold uppercase text-gray-500">Reviewer</p>
+                    <p class="mt-4 font-bold text-spms-ink">{{ $form['reviewed_by'] ?: '—' }}</p>
+                    @else
                     <p class="text-xs font-bold uppercase text-gray-500">{{ $form['reviewed_by'] ? 'Reviewed / Approved By' : 'Approved By' }}</p>
                     @if ($form['reviewed_by'])
                         <p class="mt-4 font-bold text-spms-ink">{{ $form['reviewed_by'] }}</p>
@@ -27,6 +31,7 @@
                     @endif
                     <p class="{{ $form['reviewed_by'] ? 'mt-3' : 'mt-4' }} font-bold text-spms-ink">{{ $form['approved_by'] }}</p>
                     <p class="text-sm text-gray-600">{{ $form['approved_position'] }}</p>
+                    @endif
                 </div>
             </div>
 

@@ -1,13 +1,13 @@
 <section class="mb-8 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="rated-pcr-heading">
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
         <div>
-            <h3 id="rated-pcr-heading" class="text-lg font-bold">Approved and rated PCRs</h3>
+            <h3 id="rated-pcr-heading" class="text-lg font-bold">Approved and rated PCRs · Finalized campus OPCRs</h3>
             <p class="mt-1 text-sm text-slate-500">All offices and evaluation periods. Target ratings are shown separately from overall scores.</p>
         </div>
         <span class="spms-badge" data-tone="success">{{ number_format($ratedReports->total()) }} {{ Str::plural('report', $ratedReports->total()) }}</span>
     </div>
     @if($ratedReports->isEmpty())
-        <p class="p-6 text-center text-sm text-slate-500">No approved and rated PCRs yet. Reports appear here after approval and rating.</p>
+        <p class="p-6 text-center text-sm text-slate-500">No approved and rated PCRs yet. Campus OPCRs appear here after internal review and rating.</p>
     @else
         <div class="overflow-x-auto">
             <table class="w-full text-left" aria-labelledby="rated-pcr-heading">

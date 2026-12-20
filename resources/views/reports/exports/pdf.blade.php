@@ -65,7 +65,7 @@
                 @if ($form['reviewed_by'])
                     <th>Reviewed By</th>
                 @endif
-                <th>Approved By</th>
+                @if($type !== 'opcr')<th>Approved By</th>@endif
                 <th>Date</th>
             </tr>
             <tr>
@@ -79,10 +79,12 @@
                         Reviewer
                     </td>
                 @endif
+                @if($type !== 'opcr')
                 <td>
                     <strong>{{ $form['approved_by'] }}</strong><br>
                     {{ $form['approved_position'] }}
                 </td>
+                @endif
                 <td>{{ $form['approval_date'] ?? '' }}</td>
             </tr>
         </table>

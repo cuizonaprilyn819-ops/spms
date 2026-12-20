@@ -87,6 +87,7 @@ class EvaluationController extends Controller
         ]);
 
         $target = PerformanceTarget::findOrFail($data['performance_target_id']);
+        abort_if($target->targetable instanceof \App\Models\Opcr && $target->targetable->internalReviewOnly(), 422, 'Use the campus OPCR review to rate this target.');
         abort_if($target->commitment_plan_id, 422, 'Record commitment reviewer ratings in Commitment Planning.');
         abort_if($target->targetable instanceof \App\Models\Ipcr && app(\App\Services\TargetMovReview::class)->required($target->targetable->officeTarget),
             422, 'Rate this assigned target through its IPCR.');

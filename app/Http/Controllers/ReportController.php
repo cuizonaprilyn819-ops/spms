@@ -202,7 +202,7 @@ class ReportController extends Controller
 
     private function pdfDocument(string $type, array $data): \Barryvdh\DomPDF\PDF
     {
-        if (in_array($type, ['upcr', 'dpcr'], true)) {
+        if (in_array($type, ['upcr', 'dpcr'], true) || ($type === 'opcr' && $data['mode'])) {
             $data['ipcrEvidenceImages'] = app(\App\Services\IpcrPdfFormat::class)->evidenceImages($data['forms'], request()->user());
             return Pdf::loadView('reports.exports.organizational', $data)->setPaper('legal', 'landscape');
         }
@@ -281,14 +281,15 @@ class ReportController extends Controller
         }
         if ($finishedId !== null) {
             $model = self::MODELS[$type];
-            $query->whereKey($finishedId)->where('status', $model::STATUS_APPROVED);
+            $query->whereKey($finishedId)->whereIn('status', $model::finishedStatuses());
         }
         $records = $query->get();
         $records = $records->filter(fn ($record) => ! $record->commitmentPlan || app(PlanningOrganization::class)->canView(request()->user(), $record->commitmentPlan));
         abort_if(($finishedId !== null || request()->filled('plan')) && $records->isEmpty(), 404);
         $combineAssignedTargets = $type === 'ipcr' && $finishedId === null;
         // Explicit exports share the same filtered rows; older progress and archive links stay intact.
-        $mode = $finishedId === null ? request()->query('mode') : null;
+        $mode = $finishedId === null ? request()->query('mode')
+            : ($records->first()->status === Opcr::STATUS_FINALIZED ? 'final' : null);
         abort_unless(in_array($mode, [null, 'draft', 'final'], true), 404);
         $ratedOnly = $mode === 'final';
         $draft = $mode === 'draft';
@@ -305,6 +306,7 @@ class ReportController extends Controller
             $formRecords = $formRecords->filter(fn ($record, $key) => $forms->has($key));
         }
         $headers = $this->headers();
+        if ($type === 'opcr') $headers[7] = 'Reviewer';
         if ($mode) {
             // The summary must never read raw totals for targets excluded by this export.
             $headers = ['Form', 'Cycle', 'Office', 'Employee', 'Targets'];
@@ -315,7 +317,7 @@ class ReportController extends Controller
         } else {
             $rows = $formRecords->map(fn ($record): array => $this->row($type, $record))->values()->all();
         }
-        if ($finishedId !== null && request()->user()->hasRole('Administrator')) {
+        if ($finishedId !== null && !$mode && request()->user()->hasRole('Administrator')) {
             $rating = app(ApprovedPcrRatings::class)->summary($records->first());
             $headers[array_key_last($headers)] = $rating['label'] ?? 'Rating';
             $rows[0][array_key_last($rows[0])] = $rating
@@ -371,7 +373,7 @@ class ReportController extends Controller
 
         return $model::query()
             ->where(fn ($q) => $q->whereDoesntHave('commitmentPlan')->orWhereHas('commitmentPlan', fn ($p) => $p->whereIn('id', app(PlanningOrganization::class)->visiblePlanIds(request()->user()))))
-            ->where('status', $model::STATUS_APPROVED)
+            ->whereIn('status', $model::finishedStatuses())
             ->when(in_array($type, ['opcr', 'dpcr'], true), fn ($query) => $query->where(fn ($reports) => $this->scopeUpperLevelRecords($reports, $type)))
             ->when($type === 'ipcr', fn ($query) => $query->where(fn ($ipcrs) => $this->scopeIpcrRecords($ipcrs)))
             ->when($type === 'upcr', fn ($query) => $query->where(fn ($upcrs) => $this->scopeUpcrRecords($upcrs)));
@@ -419,7 +421,7 @@ class ReportController extends Controller
             'id' => $record->id,
             'title' => $record->title,
             'prepared_by' => $record->preparedBy?->name ?? 'Not recorded',
-            'approved_by' => $record->approvedBy?->name ?? 'Not recorded',
+            'approved_by' => $record->approvedBy?->name ?? ($record->status === Opcr::STATUS_FINALIZED ? 'Not required' : 'Not recorded'),
             'approved_at' => $record->approved_at ?? $record->updated_at,
         ];
     }
@@ -471,7 +473,7 @@ class ReportController extends Controller
             app(PcrForm::class)->employeeLabel($type, $record),
             (string) ($record->status ?? 'active'),
             (string) ($record->preparedBy?->name ?? 'Not recorded'),
-            (string) ($record->approvedBy?->name ?? 'Not approved'),
+            $type === 'opcr' ? ($record->internalReviewer()?->name ?? '—') : (string) ($record->approvedBy?->name ?? 'Not approved'),
             (string) $targets->count(),
             (string) ($outputCount ?? $accomplishments->count()),
             $record->commitmentPlan ? 'See individual measures' : ($accomplishments->count() > 0 ? number_format((float) $accomplishments->avg('completion_percentage'), 2).'%' : '0.00%'),

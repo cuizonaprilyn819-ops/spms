@@ -33,6 +33,37 @@ class OpcrManagementTest extends TestCase
         $this->post(route('opcrs.store'), ['office_id' => $other->id, 'evaluation_cycle_id' => $cycle->id, 'title' => 'Another office'])->assertForbidden();
     }
 
+    public function test_director_report_without_a_plan_finishes_on_internal_review_with_verified_mov(): void
+    {
+        $this->seed(RoleSeeder::class);
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $office = Office::factory()->activeForCampus()->create();
+        $director = User::factory()->create(['office_id' => $office->id])->assignRole('Campus Director');
+        $planner = User::factory()->create()->assignRole('Planning Officer');
+        $office->update(['head_id' => $director->id, 'planning_reviewer_id' => $planner->id]);
+        $opcr = Opcr::factoryLike()->create(['office' => $office, 'prepared_by_user' => $director]);
+        $target = \App\Models\PerformanceTarget::factoryLike()->create(['targetable' => $opcr, 'weight' => 100]);
+        $submit = route('report-workflow.submit', ['opcr', $opcr]);
+        $this->actingAs($director)->patch($submit)->assertSessionHasErrors('mov');
+        \Illuminate\Support\Facades\Storage::disk('public')->put('proof.pdf', '%PDF fixture');
+        $mov = $target->movs()->create(['uploaded_by' => $director->id, 'title' => 'MOV', 'file_path' => 'proof.pdf',
+            'original_name' => 'proof.pdf', 'mime_type' => 'application/pdf', 'extension' => 'pdf', 'file_size' => 12]);
+        $mov->analysis()->create(['status' => 'completed', 'findings' => ['supported' => true, 'satisfies_target' => true]]);
+        $this->patch($submit)->assertSessionHasNoErrors()->assertRedirect();
+        $scores = ['target_ratings' => [$target->id => ['q' => 5, 'e' => 4, 't' => 3]]];
+        $rate = route('opcrs.review', $opcr);
+        $this->actingAs(User::factory()->create()->assignRole('Planning Officer'))->patch($rate, $scores)->assertForbidden();
+        $this->actingAs($planner)->get(route('opcrs.show', $opcr))->assertOk()->assertSee('Save review and ratings')->assertDontSee('Approved By');
+        $this->patch(route('report-workflow.approve', ['opcr', $opcr]))->assertForbidden();
+        $this->patch($rate, [])->assertSessionHasErrors('target_ratings');
+        $this->patch($rate, $scores)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('finalized', $opcr->fresh()->status);
+        $this->assertNull($opcr->fresh()->approved_by);
+        $this->actingAs($director)->post(route('opcrs.campus-wording', $opcr))->assertForbidden();
+        $this->assertSame($planner->id, $target->evaluations()->sole()->rated_by);
+        $this->actingAs($director)->get(route('reports.finished', ['opcr', $opcr]))->assertOk()->assertSee('4.00')->assertDontSee('Approved By');
+    }
+
     public function test_users_can_view_opcrs(): void
     {
         $this->seed(RoleSeeder::class);

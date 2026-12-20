@@ -66,7 +66,7 @@ class PeriodClose
         $period->update(['status' => 'closed', 'closed_at' => now()]);
         $count = 0;
         foreach (PcrCompliance::REPORTS as $type => $model) {
-            $reports = $this->reports($period, $type)->where('status', 'approved');
+            $reports = $this->reports($period, $type)->whereIn('status', $model::finishedStatuses());
             $this->ratings->onlyRated($reports, $type)
                 ->with([...$this->ratings->relations($type), 'preparedBy', 'approvedBy', 'commitmentPlan.reviewer'])
                 ->chunkById(40, function ($records) use ($period, $type, &$count) {
@@ -119,9 +119,10 @@ class PeriodClose
         $owner = $report instanceof Opcr ? $report->office?->head : $report->employee;
         $form = $this->forms->form($type, $report, false, false, false, archive: true);
         // Never substitute default positions or inferred approvers for historical signatures.
-        $form['approved_by'] = $report->approvedBy?->name ?? 'Not recorded';
+        $form['approved_by'] = $report->approvedBy?->name ?? ($report->status === Opcr::STATUS_FINALIZED ? 'Not required' : 'Not recorded');
         $form['approved_position'] = $report->approvedBy?->positionTitle?->title ?? '';
-        $form['reviewed_by'] = $plan?->reviewer?->name;
+        $reviewer = $report instanceof Opcr && $report->status === Opcr::STATUS_FINALIZED ? $report->internalReviewer() : $plan?->reviewer;
+        $form['reviewed_by'] = $reviewer?->name;
         $form['prepared_name'] = $report->preparedBy?->name ?? 'Not recorded';
         foreach ($form['mov_appendix'] as &$file) {
             foreach (['url', 'preview_url'] as $field) {
@@ -142,7 +143,7 @@ class PeriodClose
             'revision' => $plan?->revision,
         ];
         $participants = ['owner_id' => $owner?->id, 'prepared_by' => $report->prepared_by,
-            'reviewer_id' => $plan?->reviewer_id, 'approved_by' => $report->approved_by];
+            'reviewer_id' => $reviewer?->id, 'approved_by' => $report->approved_by];
         $copy = PeriodPcrArchive::firstOrCreate([
             'evaluation_cycle_id' => $period->id, 'type' => $type, 'report_id' => $report->id,
             'digest' => hash('sha256', json_encode([$participants, $summary, $snapshot], JSON_THROW_ON_ERROR)),

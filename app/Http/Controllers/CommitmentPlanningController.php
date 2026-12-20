@@ -8,6 +8,7 @@ use App\Models\Evaluation;
 use App\Models\EvaluationCycle;
 use App\Models\Office;
 use App\Models\OfficeTarget;
+use App\Models\Opcr;
 use App\Models\PerformanceTarget;
 use App\Models\PlanningEvent;
 use App\Models\PlanningOutput;
@@ -243,7 +244,7 @@ class CommitmentPlanningController extends Controller
         $suggestions = app(PcrSuggestions::class);
         $indicators = $plan->state === 'approved' ? $suggestions->indicators($plan, $lines->pluck('target')) : [];
         $reviewer = $plan->isPlannerAssigned() ? $plan->isAssignedReviewer($r->user()) : $plan->reviewer_id === $r->user()->id;
-        $reviewHints = $reviewer && $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isApproved()
+        $reviewHints = $reviewer && $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isFinished()
             ? $suggestions->reviews($lines) : [];
         $savedScores = $reviewer ? Evaluation::whereIn('performance_target_id', $ids)
             ->where('employee_id', $plan->responsibleUserId())->get()->keyBy('performance_target_id') : collect();
@@ -422,7 +423,7 @@ class CommitmentPlanningController extends Controller
                 $this->planning->lockRoot($plan);
                 $plan->refresh();
                 abort_unless($plan->cycle->isOpen() && ! $plan->targets()->where('needs_reconciliation', true)->exists()
-                    && $plan->report->status !== 'approved', 422, 'The assignments changed or the final report is archived.');
+                    && !$plan->report->isFinished(), 422, 'The assignments changed or the final report is archived.');
                 if ($plan->agreed_at) return;
                 if ($plan->isPlannerAssigned()) {
                     abort_unless($plan->state === 'approved' && $plan->belongsToActiveRecipient($r->user()), 403);
@@ -434,6 +435,8 @@ class CommitmentPlanningController extends Controller
                 $this->planning->event($plan, $r->user(), $plan->employee_id ? 'Employee agreed' : 'Office head accepted targets');
                 if ($plan->isPlannerAssigned()) $this->planning->project($plan);
             });
+        } elseif ($action === 'approve' && $plan->level === 'opcr' && $plan->report->internalReviewOnly()) {
+            $this->planning->approve($plan, $r->user());
         } elseif ($action === 'approve') {
             $d = $r->validate(['pmt_reviewer' => ['nullable', 'string', 'max:255'], 'university_approver' => ['nullable', 'string', 'max:255'], 'approved_on' => ['nullable', 'date', 'before_or_equal:today'], 'evidence' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240']]);
             $path = $r->file('evidence')?->store('planning-approvals', 'local');
@@ -518,7 +521,7 @@ class CommitmentPlanningController extends Controller
                     $report = $p->report->newQuery()->whereKey($p->report_id)->lockForUpdate()->firstOrFail();
                     abort_unless(in_array($report->status, ['draft', 'returned'], true), 422, 'The performance report is under review or archived.');
                 }
-                abort_unless($p->state === 'approved' && $p->cycle->isOpen() && ! $target->needs_reconciliation && $p->report->status !== 'approved', 422, 'Commitments changed or the final report is archived. Refresh before reporting.');
+                abort_unless($p->state === 'approved' && $p->cycle->isOpen() && ! $target->needs_reconciliation && !$p->report->isFinished(), 422, 'Commitments changed or the final report is archived. Refresh before reporting.');
                 abort_if($p->isPlannerAssigned() && ! $p->agreed_at, 422, 'Accept your assigned targets before recording accomplishments.');
                 PerformanceTarget::whereKey($target->root_target_id)->lockForUpdate()->firstOrFail();
                 $identityIds = [$target->id];
@@ -560,7 +563,7 @@ class CommitmentPlanningController extends Controller
         abort_unless(($p->isPlannerAssigned() ? $p->isAssignedReviewer($r->user()) : $p->reviewer_id === $r->user()->id) && $output->submitted_by !== $r->user()->id && $p->cycle->isOpen(), 403);
         DB::transaction(function () use ($output, $r, $p) {
             $this->planning->lockRoot($p);
-            abort_if($p->report->status === 'approved', 422, 'The final performance report is archived.');
+            abort_if($p->report->isFinished(), 422, 'The final performance report is archived.');
             $output = PlanningOutput::whereKey($output->id)->lockForUpdate()->firstOrFail();
             if ($p->isPlannerAssigned() && $output->target->measurement === 'count') {
                 abort_unless($output->analysis?->isReady() && ($output->analysis->findings['reported_quantity_supported'] ?? false),
@@ -625,7 +628,7 @@ class CommitmentPlanningController extends Controller
     public function supplement(Request $r, PlanningOutput $output)
     {
         $plan = $output->target->plan;
-        abort_unless((! $plan->isPlannerAssigned() || $plan->belongsToActiveRecipient($r->user())) && $output->submitted_by === $r->user()->id && $plan->cycle->isOpen() && $plan->report->status !== 'approved', 403);
+        abort_unless((! $plan->isPlannerAssigned() || $plan->belongsToActiveRecipient($r->user())) && $output->submitted_by === $r->user()->id && $plan->cycle->isOpen() && !$plan->report->isFinished(), 403);
         $r->validate(['evidence' => ['required', ...\App\Support\MovUpload::IMAGE_RULES]]);
         $path = $r->file('evidence')->store('planning-outputs', 'local');
         try {
@@ -636,7 +639,7 @@ class CommitmentPlanningController extends Controller
                     $report = $plan->report->newQuery()->whereKey($plan->report_id)->lockForUpdate()->firstOrFail();
                     abort_unless(in_array($report->status, ['draft', 'returned'], true), 422, 'The performance report is under review or archived.');
                 }
-                abort_if($plan->report->fresh()->status === 'approved', 422, 'The final performance report is archived.');
+                abort_if($plan->report->fresh()->isFinished(), 422, 'The final performance report is archived.');
                 $evidence = $output->evidence;
                 $files = $evidence['attachments'] ?? [];
                 abort_if(count($files) >= 10, 422, 'This output already has ten additional files.');
@@ -695,12 +698,12 @@ class CommitmentPlanningController extends Controller
         ]);
         $approve = $r->boolean('approve_target');
         unset($data['approve_target']);
-        DB::transaction(function () use ($target, $plan, $r, $data, $approve, $employeeId) {
+        $message = DB::transaction(function () use ($target, $plan, $r, $data, $approve, $employeeId) {
             $this->planning->lockRoot($plan);
             $plan = CommitmentPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
             $target->refresh();
             $report = $plan->report()->lockForUpdate()->firstOrFail();
-            abort_if($report->isApproved() || $plan->state !== 'approved' || $target->plan_revision !== $plan->revision
+            abort_if($report->isFinished() || $plan->state !== 'approved' || $target->plan_revision !== $plan->revision
                 || $target->needs_reconciliation || $employeeId !== $plan->responsibleUserId() || $plan->reviewer_id !== $r->user()->id,
                 422, 'The report changed. Reload the plan before rating.');
             $summary = $this->planning->summary($target);
@@ -708,7 +711,14 @@ class CommitmentPlanningController extends Controller
             abort_if($outputs->whereNull('validated_at')->isNotEmpty() || ($outputs->isEmpty()
                 && max($data['quality_rating'], $data['efficiency_rating'], $data['timeliness_rating']) > 0),
                 422, 'Validate supporting output before recording a positive rating.');
-            if ($approve) {
+            $campus = $report instanceof Opcr && $report->internalReviewOnly();
+            $decisions = app(PcrDecisions::class);
+            if ($campus) {
+                abort_if($approve, 403);
+                abort_unless((!$plan->isPlannerAssigned() || $plan->agreed_at)
+                    && $report->prepared_by !== $r->user()->id && $report->status !== 'returned'
+                    && $decisions->validatedMov($summary), 422, 'Complete acceptance and validate the supporting MOV before rating this campus target.');
+            } elseif ($approve) {
                 abort_unless($plan->isPlannerAssigned() && $plan->agreed_at && $report->status !== 'returned'
                     && $report->prepared_by !== $r->user()->id && $outputs->isNotEmpty()
                     && $outputs->every(fn ($out) => $out->validated_by && filled($out->evidence['name'] ?? null)),
@@ -726,13 +736,16 @@ class CommitmentPlanningController extends Controller
                     'computed_rating' => Evaluation::computeRating($average, $target->weight),
                     'adjectival_rating' => Evaluation::adjectivalRating($average)]);
             $event = ['target_id' => $target->id, 'ratings' => $data];
-            if ($approve) $event['fingerprint'] = app(PcrDecisions::class)->fingerprint($target, $score->fresh(), $summary);
-            $action = $approve ? PcrDecisions::APPROVED : PcrDecisions::RATED;
+            if ($campus || $approve) $event['fingerprint'] = $decisions->fingerprint($target, $score->fresh(), $summary);
+            $action = $campus ? PcrDecisions::REVIEWED : ($approve ? PcrDecisions::APPROVED : PcrDecisions::RATED);
             $this->planning->event($plan, $r->user(), $action, $event);
+            if ($campus && $decisions->finalizeCampus($report)) return 'OPCR finalized. All targets have validated MOV and reviewer ratings.';
             User::find($employeeId)?->notify(new PlanningNotification($plan, $action.' for '.$target->target.'.'));
+
+            return $campus ? 'Campus target reviewed and rated. The OPCR will finalize automatically when all targets are ready.' : null;
         });
 
-        return back()->with('status', $approve ? 'Target approved and rated for the final PCR.' : 'Reviewer rating recorded separately from commitment approval.');
+        return back()->with('status', $message ?? ($approve ? 'Target approved and rated for the final PCR.' : 'Reviewer rating recorded separately from commitment approval.'));
     }
 
     public function approvalEvidence(Request $r, CommitmentPlan $plan, PlanningEvent $event)

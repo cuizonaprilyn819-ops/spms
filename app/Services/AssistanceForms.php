@@ -103,7 +103,7 @@ class AssistanceForms
                 abort_unless(Gate::forUser($u)->allows('update', $m), 403);
             }
             if ($narrative) {
-                abort_unless($m->plan && app(PlanningOrganization::class)->canPrepare($u, $m->plan) && $m->plan->state === 'approved' && $m->plan->report->status !== 'approved' && ! $m->needs_reconciliation, 403);
+                abort_unless($m->plan && app(PlanningOrganization::class)->canPrepare($u, $m->plan) && $m->plan->state === 'approved' && !$m->plan->report->isFinished() && ! $m->needs_reconciliation, 403);
             } else {
                 abort_unless($this->subjects->canEdit($u, $m), 403);
             }

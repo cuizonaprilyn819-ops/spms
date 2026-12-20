@@ -283,7 +283,7 @@ class CommitmentPlanningTest extends TestCase
         $this->engine->createPlan($employee, $this->cycle, $office, 'ipcr', $root, $employee);
     }
 
-    public function test_external_approval_employee_agreement_and_no_self_approval_are_enforced(): void
+    public function test_campus_commitments_require_independent_review_without_external_approval(): void
     {
         $office = $this->office('office');
         $plan = $this->plan($office, 'opcr');
@@ -292,8 +292,11 @@ class CommitmentPlanningTest extends TestCase
         $this->assertSame('commitment', $plan->report->submissionRecord()->sole()->phase);
         $plan->refresh();
         $this->actingAs($office->head)->post(route('planning.transition', [$plan, 'approve']))->assertForbidden();
-        $this->actingAs($this->reviewer)->post(route('planning.transition', [$plan, 'approve']))->assertSessionHasErrors('planning');
-        $this->assertSame('submitted', $plan->fresh()->state);
+        $this->actingAs($this->reviewer)->get(route('planning.show', $plan))->assertOk()
+            ->assertSee('Complete internal review')->assertDontSee('University approver');
+        $this->post(route('planning.transition', [$plan, 'approve']))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame('approved', $plan->fresh()->state);
+        $this->assertSame('draft', $plan->report->fresh()->status);
     }
 
     public function test_new_period_blocks_legacy_shortcuts_and_unrelated_offices(): void
@@ -468,9 +471,10 @@ class CommitmentPlanningTest extends TestCase
         $this->assertSame('draft', $root->report->fresh()->status);
         PlanningOutput::sole()->analysis()->create(['status' => 'completed', 'findings' => ['supported' => true, 'satisfies_target' => true, 'target_assessment' => 'All committed requests are evidenced.']]);
         $this->actingAs($office->head)->patch(route('report-workflow.submit', ['opcr', $root->report_id]))->assertRedirect()->assertSessionHasNoErrors();
-        $this->actingAs($this->reviewer)->patch(route('report-workflow.approve', ['opcr', $root->report_id]))->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame('approved', $root->report->fresh()->status);
-        $this->get(route('reports.finished', ['opcr', $root->report_id]))->assertOk()->assertSee('Validated: 10');
+        $this->actingAs($this->reviewer)->patch(route('report-workflow.approve', ['opcr', $root->report_id]))->assertForbidden();
+        $this->assertSame('finalized', $root->report->fresh()->status);
+        $this->assertNull($root->report->fresh()->approved_by);
+        $this->get(route('reports.finished', ['opcr', $root->report_id]))->assertOk()->assertSee('completed 10');
     }
 
     public function test_old_confirmed_shares_remain_reserved_during_an_amendment(): void

@@ -54,6 +54,9 @@ class ReportEvidence
             if ($report instanceof Ipcr) {
                 $query->where($report->commitmentPlan ? 'submitted_by' : 'uploaded_by', $report->employee_id);
             }
+            if ($report instanceof \App\Models\Opcr && !$report->commitmentPlan && $report->internalReviewOnly()) {
+                $query->where('uploaded_by', $report->prepared_by);
+            }
             $byTarget = $query->with('analysis')->whereIn('performance_target_id', $targets->pluck('id'))
                 ->orderBy('id')->get()->groupBy('performance_target_id');
         }

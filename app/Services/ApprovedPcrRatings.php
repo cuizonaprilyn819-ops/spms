@@ -62,7 +62,7 @@ class ApprovedPcrRatings
 
     public function summary(Opcr|Dpcr|Upcr|Ipcr $report): ?array
     {
-        if (! $report->isApproved()) {
+        if (! $report->isFinished()) {
             return null;
         }
         if (! $report->commitmentPlan && $report instanceof Ipcr) {

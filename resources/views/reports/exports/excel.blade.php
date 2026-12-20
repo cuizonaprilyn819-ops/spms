@@ -44,9 +44,14 @@
             <tr>
                 <td colspan="{{ count($formHeaders) }}">Prepared By: {{ $form['prepared_name'] }} - {{ $form['prepared_position'] }}</td>
             </tr>
+            @if($type === 'opcr')
+            <tr><td colspan="{{ count($formHeaders) }}">Reviewer: {{ $form['reviewed_by'] }}</td></tr>
+            <tr><th colspan="{{ count($formHeaders) }}">BREAKTHROUGH GOAL</th></tr>
+            @else
             <tr>
                 <td colspan="{{ count($formHeaders) }}">Approved By: {{ $form['approved_by'] }} - {{ $form['approved_position'] }}</td>
             </tr>
+            @endif
             <tr>
                 @foreach ($formHeaders as $header)
                     <th>{{ $header }}</th>

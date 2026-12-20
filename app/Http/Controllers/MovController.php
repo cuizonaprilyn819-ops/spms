@@ -130,6 +130,11 @@ class MovController extends Controller
         $paths = [];
         try {
             $uploaded = \Illuminate\Support\Facades\DB::transaction(function () use ($files, $data, $request, $context, &$paths) {
+                $target = PerformanceTarget::findOrFail($data['performance_target_id']);
+                if ($target->targetable_type === \App\Models\Opcr::class) {
+                    $report = $target->targetable()->lockForUpdate()->firstOrFail();
+                    abort_if($report->internalReviewOnly() && !$report->isEditableBy($request->user()->id), 422, 'This campus report is under review or finished.');
+                }
                 $uploaded = [];
                 foreach ($files as $file) {
                     $path = $file->store('movs', 'public');

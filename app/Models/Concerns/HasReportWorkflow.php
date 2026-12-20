@@ -54,6 +54,16 @@ trait HasReportWorkflow
         return $this->status === self::STATUS_APPROVED;
     }
 
+    public static function finishedStatuses(): array
+    {
+        return [self::STATUS_APPROVED];
+    }
+
+    public function isFinished(): bool
+    {
+        return in_array($this->status, static::finishedStatuses(), true);
+    }
+
     public function isEditableBy(int $userId): bool
     {
         return (int) $this->prepared_by === $userId && in_array($this->status, [self::STATUS_DRAFT, self::STATUS_RETURNED], true);

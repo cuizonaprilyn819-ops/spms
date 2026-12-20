@@ -51,6 +51,7 @@ class PcrTargetMatrix
         $draftOnly = $draft || ($organizational && in_array($report->status, ['draft', 'returned'], true));
         $childReports = $review && ! $draftOnly ? app(OrganizationalPcrReview::class)->childIpcrs($report)->groupBy('office_target_id') : collect();
         $officeWording = $organizational ? app(OrganizationalPcrReview::class)->context($report)['target_wording'] ?? [] : [];
+        $contextFields = $report instanceof Opcr ? app(ReportTargetContext::class)->display($report) : [];
         $campusWording = [];
         if ($report instanceof Opcr) {
             $campusWording = app(CampusPcrOverview::class)->saved($report)['target_wording'] ?? [];
@@ -75,6 +76,7 @@ class PcrTargetMatrix
             $hierarchy = $source['goal_hierarchy'] ?? $target->scope_metadata['goal_hierarchy'] ?? [];
             $hierarchy['category'] ??= $target->scope_metadata['category'] ?? $target->scope_metadata['weight_budget']['label'] ?? null;
             $documents = $target->movs
+                ->when($report instanceof Opcr && !$report->commitmentPlan && $report->internalReviewOnly(), fn ($files) => $files->where('uploaded_by', $report->prepared_by))
                 ->when($report instanceof Ipcr, fn ($files) => $files->where('uploaded_by', $report->employee_id))
                 ->map(fn ($file) => [
                 'key' => 'mov-'.$file->id, 'name' => $file->original_name, 'description' => $file->description,
@@ -122,7 +124,11 @@ class PcrTargetMatrix
             }
             if ($type !== 'ipcr') {
                 $row[0] = $hierarchy['objective'] ?? $row[0];
-                if (in_array($type, ['dpcr', 'opcr'], true)) {
+                if ($type === 'opcr') {
+                    $program = $source['program'] ?? $target->scope_metadata['program'] ?? $contextFields['strategic_program'] ?? null;
+                    $row[0] = implode("\n", array_unique(array_filter([$program, $hierarchy['objective'] ?? null]))) ?: $row[0];
+                    $row[1] = $source['program_outcome'] ?? $target->scope_metadata['program_outcome'] ?? $contextFields['program_outcome'] ?? '';
+                } elseif ($type === 'dpcr') {
                     $row[1] = $source['program'] ?? $target->scope_metadata['program'] ?? $row[1];
                 }
             }
@@ -217,6 +223,8 @@ class PcrTargetMatrix
             $row = match ($type) {
                 'ipcr' => [$measure, '', $actual, ...$ratings],
                 'upcr' => [$objective, $measure, '', $accountable, $actual, ...$ratings],
+                'opcr' => [implode("\n", array_unique(array_filter([$source['program'] ?? null, $objective]))),
+                    $source['program_outcome'] ?? '', $measure, '', $accountable, $actual, ...$ratings],
                 default => [$objective, $source['program'] ?? '', $measure, '', $accountable, $actual, ...$ratings],
             };
             $documents = $currentFiles->map(fn ($file) => [

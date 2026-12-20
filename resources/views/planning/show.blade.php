@@ -4,31 +4,37 @@
 @include('planning.messages')
 @if($needsAssignmentPublication ?? false)<p class="spms-alert" data-tone="info">The Planning Officer needs to activate approval for these older assignments once, using Approve existing assigned commitments on the uploaded document. You do not need to submit another commitment review. After activation, accept your targets and upload your accomplishment with MOV.</p>@endif
 @php
+    $campusReview = $plan->level === 'opcr' && $plan->report->internalReviewOnly();
     $canReviewOffice = !auth()->user()->hasRole('Campus Director') || app(\App\Services\TargetHierarchy::class)->isParentOfficeHead(auth()->user(), $plan->office);
     $canRateTargets = ($plan->isPlannerAssigned() ? $plan->isAssignedReviewer(auth()->user()) : auth()->id() === $plan->reviewer_id)
-        && $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isApproved()
+        && $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isFinished()
         && $canReviewOffice && (!auth()->user()->hasRole('Campus Director') || \App\Models\User::officeHeads()->whereKey($plan->employee_id ?: $plan->office->head_id)->exists());
     $canApproveCommitment = auth()->id() === $plan->reviewer_id && $plan->state === 'submitted' && $canReviewOffice;
 @endphp
 <x-plan-lineage :plan="$plan" />
 @if ($plan->level === 'opcr')<x-campus-pcr-overview :report="$plan->report" />@endif
 @if($plan->state !== 'approved')<x-pcr-compliance :report="$plan->report" :type="$plan->level" />@endif
-<div class="flex flex-wrap items-center justify-between gap-3"><nav class="spms-plan-path" aria-label="Target reporting levels">@foreach($plan->cycle->planningLevels() as $level=>$levelLabel)<span @if(($plan->level_label==='University OPCR' ? 'university' : $plan->level)===$level) aria-current="step" @endif>{{ $levelLabel }}</span>@unless($loop->last)<span aria-hidden="true">→</span>@endunless @endforeach</nav><x-planning-status :state="$plan->state" /></div>
+<div class="flex flex-wrap items-center justify-between gap-3"><nav class="spms-plan-path" aria-label="Target reporting levels">@foreach($plan->cycle->planningLevels() as $level=>$levelLabel)<span @if(($plan->level_label==='University OPCR' ? 'university' : $plan->level)===$level) aria-current="step" @endif>{{ $levelLabel }}</span>@unless($loop->last)<span aria-hidden="true">→</span>@endunless @endforeach</nav><x-planning-status :state="$campusReview && $plan->state === 'approved' ? ($plan->report->isFinished() ? 'finalized' : 'confirmed') : $plan->state" /></div>
 <nav class="spms-section-nav" aria-label="Plan sections"><a href="#responsibility" aria-current="location">Commitments</a><a href="#plan-targets">Targets</a>@if($plan->state==='approved')<a href="#performance-review">Final review</a>@endif<a href="#planning-history">History</a></nav>
-<section id="responsibility" class="planning-card"><div class="flex flex-wrap justify-between gap-3"><div><h2>Commitments and responsibility</h2><p class="text-sm text-slate-600">Reviewer: {{ $plan->reviewer->name }}. Planning approval is separate from final performance review.</p>
+<section id="responsibility" class="planning-card"><div class="flex flex-wrap justify-between gap-3"><div><h2>Commitments and responsibility</h2><p class="text-sm text-slate-600">Reviewer: {{ $plan->reviewer->name }}. {{ $campusReview ? 'Internal review and ratings only. No external approval is required.' : 'Planning approval is separate from final performance review.' }}</p>
 @if($plan->parent)<a href="{{ route('planning.show',$plan->parent) }}" class="text-blue-700 underline">Parent: {{ strtoupper($plan->parent->level) }} #{{ $plan->parent_id }}</a>
 @endif
 @if($plan->head_exception_reason)<p>Head’s reporting path: {{ $plan->head_exception_reason }}</p>
-@endif</div><div class="space-x-3"><a class="text-blue-700 underline" href="{{ route('planning.export',[$plan,'pdf']) }}">PDF</a><a class="text-blue-700 underline" href="{{ route('planning.export',[$plan,'excel']) }}">Excel</a></div></div>
+@endif</div><div class="space-x-3">@if($campusReview)
+<a class="text-blue-700 underline" href="{{ route('reports.pdf',['type'=>'opcr','plan'=>$plan->id,'mode'=>$plan->report->isFinished() ? 'final' : 'draft']) }}">OPCR PDF</a>
+<a class="text-blue-700 underline" href="{{ route('reports.excel',['type'=>'opcr','plan'=>$plan->id,'mode'=>$plan->report->isFinished() ? 'final' : 'draft']) }}">OPCR Excel</a>
+@else
+<a class="text-blue-700 underline" href="{{ route('planning.export',[$plan,'pdf']) }}">PDF</a><a class="text-blue-700 underline" href="{{ route('planning.export',[$plan,'excel']) }}">Excel</a>
+@endif</div></div>
 @if($canManage && $plan->state==='draft' && !($needsAssignmentPublication ?? false))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'submit']) }}">
 @csrf<button>Submit commitments for review</button></form>
 @endif
-@if($plan->isPlannerAssigned())<p class="spms-alert mt-3" data-tone="info">Approved at assignment by the Planning Officer. Accept your targets, report actual accomplishments and upload MOV. No additional commitment review is needed.</p>@endif
+@if($plan->isPlannerAssigned())<p class="spms-alert mt-3" data-tone="info">{{ $campusReview ? 'Assigned by the Planning Officer.' : 'Approved at assignment by the Planning Officer.' }} Accept your targets, report actual accomplishments and upload MOV. No additional commitment review is needed.</p>@endif
 @php($responsible = $plan->belongsToActiveRecipient(auth()->user()))
 @if($plan->isPlannerAssigned() && !$responsible && $plan->responsibleUserId() === auth()->id())
     <p class="spms-alert mt-3" data-tone="info">Switch to {{ $plan->office->name }} in your account menu to work on this assignment.</p>
 @endif
-@if(!($needsAssignmentPublication ?? false) && $plan->cycle->isOpen() && ($plan->isPlannerAssigned() ? ($responsible && $plan->state==='approved' && !$plan->agreed_at && !$plan->report->isApproved()) : ($plan->employee_id===auth()->id() && in_array($plan->state,['draft','submitted']))))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'agree']) }}">
+@if(!($needsAssignmentPublication ?? false) && $plan->cycle->isOpen() && ($plan->isPlannerAssigned() ? ($responsible && $plan->state==='approved' && !$plan->agreed_at && !$plan->report->isFinished()) : ($plan->employee_id===auth()->id() && in_array($plan->state,['draft','submitted']))))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'agree']) }}">
 @csrf<label><input type="checkbox" name="confirmed" value="1" required> I reviewed and agree with my assigned targets.</label><button>{{ $plan->isPlannerAssigned() ? 'Accept assigned targets' : 'Record my agreement' }}</button></form>
 @endif
 @if($plan->state==='endorsed')
@@ -44,21 +50,21 @@
         <div class="flex flex-wrap gap-2">
             <a class="spms-button spms-button-primary" href="{{ route('reports.show', ['type'=>$plan->level,'plan'=>$plan->id,'mode'=>'draft']) }}">Generate {{ strtoupper($plan->level) }} draft</a>
             <a class="spms-button spms-button-secondary" href="{{ route('reports.show', ['type'=>$plan->level,'plan'=>$plan->id,'mode'=>'final']) }}">Final {{ strtoupper($plan->level) }}</a>
-            @if($plan->report->isApproved())
-                <a class="spms-button spms-button-secondary" href="{{ route('reports.finished', [$plan->level,$plan->report_id]) }}">Open approved {{ strtoupper($plan->level) }}</a>
+            @if($plan->report->isFinished())
+                <a class="spms-button spms-button-secondary" href="{{ route('reports.finished', [$plan->level,$plan->report_id]) }}">Open finished {{ strtoupper($plan->level) }}</a>
             @endif
         </div>
-        <p class="mt-2 text-sm">Draft includes all assigned targets immediately. Final includes only approved, rated work. Download either as PDF, Word or Excel.</p>
+        <p class="mt-2 text-sm">Draft includes all assigned targets immediately. {{ $campusReview ? 'Final includes targets with validated MOV and reviewer ratings.' : 'Final includes only approved, rated work.' }} Download either as PDF, Word or Excel.</p>
     </div>
 @endif
 @if($canApproveCommitment)<form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.transition',[$plan,'approve']) }}">
 @csrf
-@if($plan->level==='opcr')<h3>External review and approval</h3><label>PMT reviewer<input name="pmt_reviewer" required></label><label>University approver<input name="university_approver" required></label><label>Approval date<input type="date" name="approved_on" required max="{{ today()->toDateString() }}"></label><label>Approval evidence (PDF or image)<input type="file" name="evidence" accept=".pdf,.jpg,.jpeg,.png" required></label>
-@endif<button>Approve commitments</button></form>
+@if($plan->level==='opcr' && !$campusReview)<h3>External review and approval</h3><label>PMT reviewer<input name="pmt_reviewer" required></label><label>University approver<input name="university_approver" required></label><label>Approval date<input type="date" name="approved_on" required max="{{ today()->toDateString() }}"></label><label>Approval evidence (PDF or image)<input type="file" name="evidence" accept=".pdf,.jpg,.jpeg,.png" required></label>
+@endif<button>{{ $campusReview ? 'Complete internal review' : 'Approve commitments' }}</button></form>
 <form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'return']) }}">
 @csrf<label>Correction needed<textarea name="reason" required></textarea></label><button class="is-secondary">Return to preparer</button></form>
 @endif
-@if($canManage && $plan->state==='approved')<details class="mt-4"><summary>Propose an amendment</summary><form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'amend']) }}">
+@if($canManage && $plan->state==='approved' && !$plan->report->isFinished())<details class="mt-4"><summary>Propose an amendment</summary><form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'amend']) }}">
 @csrf<label>Reason<textarea name="reason" required></textarea></label><button class="is-secondary">Open a new revision for review</button></form></details>
 @endif
 </section>
@@ -131,7 +137,7 @@
 @endif
 @if($plan->isPlannerAssigned() && $responsible && in_array($t->id, $delegatedIds, true))
 <p class="mt-4 text-sm text-slate-600">This target is assigned to a lower level. Its reported work and validated MOV appear here automatically.</p>
-@elseif($plan->state==='approved' && $plan->cycle->isOpen() && !$plan->report->isApproved() && !$t->contributes_only && !in_array($t->id, $delegatedIds, true)
+@elseif($plan->state==='approved' && $plan->cycle->isOpen() && !$plan->report->isFinished() && !$t->contributes_only && !in_array($t->id, $delegatedIds, true)
     && ($plan->isPlannerAssigned() ? ($responsible && $plan->agreed_at && in_array($plan->report->status, ['draft','returned'])) : $plan->responsibleUserId()===auth()->id()))
 <details class="mt-4"><summary>{{ $plan->isPlannerAssigned() ? 'Record accomplishment and upload MOV' : 'Record supporting output' }}</summary><p class="text-sm text-gray-600">Enter the actual quantity you accomplished, even if it exceeds the allocation. AI checks whether the MOV supports both the target and your full claim. Use distinct references and keep the same incremental or cumulative reporting method.</p><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output',$t) }}">
 @csrf
@@ -153,7 +159,7 @@
 @foreach($out->evidence['attachments'] ?? [] as $index=>$file)
 <a class="ml-3 text-blue-700 underline" href="{{ route('planning.output-download',$out) }}?attachment={{ $index }}">{{ $file['name'] }}</a>
 @endforeach
-@if($out->submitted_by===auth()->id() && $plan->report->status!=='approved' && $plan->cycle->isOpen()
+@if($out->submitted_by===auth()->id() && !$plan->report->isFinished() && $plan->cycle->isOpen()
     && (!$plan->isPlannerAssigned() || ($responsible && $out->target->plan->is($plan) && in_array($plan->report->status,['draft','returned']))))
 @if($plan->isPlannerAssigned() && $plan->report->status==='draft' && !$out->validated_at && $out->target->measurement==='count' && $out->submission_mode==='cumulative')
 <details class="mt-3"><summary>Correct my reported quantity</summary><form class="planning-form" method="post" action="{{ route('planning.output-claim',$out) }}">@csrf @method('PATCH')<label>Correct actual total<input name="quantity" type="number" min="0.01" step="0.01" value="{{ $out->quantity }}" required></label><button>Correct claim and recheck MOV</button></form></details>
@@ -161,7 +167,7 @@
 <details class="mt-3"><summary>Add supporting file without changing quantity</summary><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output-evidence',$out) }}">@csrf<label>Additional evidence (JPEG, PNG, or WebP)<input type="file" name="evidence" accept="{{ \App\Support\MovUpload::IMAGE_ACCEPT }}" required></label><button>Add supporting file</button></form></details>
 @endif
 
-@if(($out->target->plan->isPlannerAssigned() ? $out->target->plan->isAssignedReviewer(auth()->user()) : $out->target->plan->reviewer_id===auth()->id()) && !$out->validated_at && $plan->cycle->isOpen() && !$out->target->plan->report->isApproved())<form class="planning-form" method="post" action="{{ route('planning.output-validate',$out) }}">
+@if(($out->target->plan->isPlannerAssigned() ? $out->target->plan->isAssignedReviewer(auth()->user()) : $out->target->plan->reviewer_id===auth()->id()) && !$out->validated_at && $plan->cycle->isOpen() && !$out->target->plan->report->isFinished())<form class="planning-form" method="post" action="{{ route('planning.output-validate',$out) }}">
 @csrf<button>Validate this output</button></form>
 @endif</div>
 @endforeach
@@ -169,7 +175,10 @@
 @php($hint = $reviewHints[$t->id] ?? [])
 @php($score = $savedScores->get($t->id))
 <details class="mt-4"><summary>Record reviewer ratings</summary>
-@if($score)<p>Saved reviewer ratings. Saving a change requires a new approval.</p>
+@if($campusReview && ($plan->report->status === 'returned' || ($plan->isPlannerAssigned() && !$plan->agreed_at) || !app(\App\Services\PcrDecisions::class)->validatedMov($s)))
+    <p>Waiting for the accepted commitments, validated MOV or a corrected submission.</p>
+@else
+@if($score)<p>Saved reviewer ratings. @unless($campusReview)Saving a change requires a new approval.@endunless</p>
 @elseif($hint)<p>AI suggestions for review. Edit the scores before confirming.</p><p>{{ $hint['reason'] }}</p>
 @elseif($s['outputs']->isNotEmpty() && !$s['outputs']->whereNull('validated_at')->count())<p>Scores without AI suggestions can be entered manually. Reopen this plan to check for new suggestions.</p>@endif
 <form class="planning-form" method="post" action="{{ route('planning.rate',$t) }}">
@@ -177,19 +186,28 @@
 @foreach(['quality_rating'=>'Quality','efficiency_rating'=>'Efficiency','timeliness_rating'=>'Timeliness'] as $field=>$label)<label>{{ $label }} (0–5)<input name="{{ $field }}" type="number" min="0" max="5" step="0.01" value="{{ $score ? $score->$field : ($hint[$field[0]] ?? '') }}" required></label>
 @endforeach</div>
 <label>Rating remarks<textarea name="remarks">{{ $score?->remarks }}</textarea></label>
-<button>Save reviewer ratings</button>
-@if($plan->isPlannerAssigned() && $plan->agreed_at && $plan->report->status !== 'returned' && $s['outputs']->isNotEmpty() && $s['outputs']->whereNull('validated_at')->isEmpty())
+<button>{{ $campusReview ? 'Save review and ratings' : 'Save reviewer ratings' }}</button>
+@if($campusReview)
+    <p class="mt-2 text-sm">Save ratings after validating MOV. The last completed review finalizes this OPCR automatically.</p>
+@elseif($plan->isPlannerAssigned() && $plan->agreed_at && $plan->report->status !== 'returned' && $s['outputs']->isNotEmpty() && $s['outputs']->whereNull('validated_at')->isEmpty())
     <button name="approve_target" value="1">Approve and rate this target</button>
     <p class="mt-2 text-sm">Approval includes this target in the Final PCR. Other targets remain pending.</p>
 @endif
-</form></details>
+</form>
+@endif
+</details>
 @endif
 </section>
 @empty
 <p class="rounded-lg border border-dashed border-slate-300 p-6 text-sm text-slate-500">This plan has no target lines yet. Add an OPCR target or get relevant targets from the parent plan when available.</p>
 @endforelse
 @if($plan->state==='approved')
-<section id="performance-review" class="planning-card"><h2>Final performance review</h2><p>Submit the {{ strtoupper($plan->level) }} for review once the evidence is ready. The reviewer validates accomplishments and records ratings before final approval.</p>
+<section id="performance-review" class="planning-card"><h2>Final performance review</h2>
+@if($campusReview)
+    <p>{{ $plan->report->isFinished() ? 'Campus OPCR complete. Open your final report in My Reports.' : 'Send the OPCR to your designated reviewer. Validated MOV and ratings for every target finalize the report automatically.' }}</p>
+@else
+<p>Submit the {{ strtoupper($plan->level) }} for review once the evidence is ready. The reviewer validates accomplishments and records ratings before final approval.</p>
+@endif
 <x-report-workflow :report="$plan->report" :type="$plan->level" :display-lines="$lines" /></section>
 @endif
 <section id="planning-history" class="planning-card"><h2>Planning history</h2>

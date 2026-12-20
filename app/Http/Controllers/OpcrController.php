@@ -94,7 +94,7 @@ class OpcrController extends Controller
             $current = Opcr::whereKey($opcr->id)->lockForUpdate()->firstOrFail();
             $sources = $overview->sources($current);
             $currentKeys = $sources->map(fn ($child) => [$child->getMorphClass(), $child->id])->all();
-            abort_unless($current->evaluationCycle?->isOpen() && $currentKeys === $sourceKeys
+            abort_unless($current->status !== Opcr::STATUS_FINALIZED && $current->evaluationCycle?->isOpen() && $currentKeys === $sourceKeys
                 && $overview->draftSource($current, $sources) === $draft, 422, 'The child reports changed. Generate the wording again.');
             $context = json_decode($current->getRawOriginal('target_context') ?? 'null', true) ?? [];
             $context['campus_rollup'] = ['summary' => $wording['success_indicators'], 'target_wording' => $wording['target_wording'] ?? [],
@@ -108,6 +108,8 @@ class OpcrController extends Controller
     public function approve(Request $request, Opcr $opcr): RedirectResponse
     {
         abort_unless($request->user()->hasAnyRole(['Administrator', 'Campus Director']), 403);
+
+        abort_if($opcr->internalReviewOnly(), 403);
 
         if ($opcr->isApproved()) {
             return redirect()

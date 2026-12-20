@@ -4,21 +4,23 @@ namespace App\Services;
 
 use App\Models\Dpcr;
 use App\Models\Evaluation;
+use App\Models\Opcr;
 use App\Models\Upcr;
 use Illuminate\Support\Collection;
 
 class OrganizationalSchoolFormat
 {
-    public function data(Upcr|Dpcr $report, Collection $targets, array $matrix): array
+    public function data(Upcr|Dpcr|Opcr $report, Collection $targets, array $matrix): array
     {
-        $employee = $report->employee;
-        $division = $report instanceof Dpcr;
-        $office = $report->commitmentPlan?->office ?? $report->responsibleOffice();
+        $campus = $report instanceof Opcr;
+        $division = $campus || $report instanceof Dpcr;
+        $office = $report->commitmentPlan?->office ?? ($campus ? $report->office : $report->responsibleOffice());
+        $employee = $campus ? ($office?->head ?? $report->preparedBy) : $report->employee;
         $parent = $office?->parentOffice;
-        $opcr = $division ? $report->opcr : $report->campusOpcr();
+        $opcr = $campus ? $report : ($division ? $report->opcr : $report->campusOpcr());
         $cycle = $report->commitmentPlan?->cycle ?? $opcr?->evaluationCycle;
-        $parentHead = $report->approvedBy ?? $parent?->head ?? ($division ? $opcr?->office?->head : null);
-        $position = $employee?->positionTitle?->title ?? '';
+        $parentHead = $campus ? null : ($report->approvedBy ?? $parent?->head ?? ($division ? $opcr?->office?->head : null));
+        $position = $employee?->positionTitle?->title ?? ($campus && $employee?->hasRole('Campus Director') ? 'Campus Director' : '');
         $parentPosition = $parentHead?->positionTitle?->title ?? '';
         $lines = $matrix['lines'];
         $evaluations = $targets->map(fn ($target) => $target->evaluations->sortByDesc('created_at')->first());
@@ -41,7 +43,8 @@ class OrganizationalSchoolFormat
             'approver_position' => $parentPosition,
             'parent_office' => $parentHead?->office?->name ?? $parent?->name ?? '',
             'approval_date' => $report->approved_at?->format('F j, Y') ?? '',
-            'reviewer' => $cycle?->pmtChairperson?->name ?? '',
+            'reviewer' => $campus ? ($report->internalReviewer()?->name ?? '') : ($cycle?->pmtChairperson?->name ?? ''),
+            'reviewer_role' => $campus && $report->internalReviewer()?->hasRole('Planning Officer') ? 'Planning Officer' : 'Internal reviewer',
             'groups' => $lines->groupBy('category')->map(fn ($category) => [
                 'heading' => $category->first()['category'],
                 'titles' => $category->groupBy('goal')->map(fn ($title) => [

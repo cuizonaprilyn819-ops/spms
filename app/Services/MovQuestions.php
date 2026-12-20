@@ -15,6 +15,7 @@ class MovQuestions
     public function reportTargets(User $user)
     {
         return PerformanceTarget::whereNull('commitment_plan_id')->whereHasMorph('targetable', [Opcr::class, Dpcr::class, Upcr::class, Ipcr::class], function ($query, $type) use ($user) {
+            if ($type === Opcr::class) $query->where('status', '!=', Opcr::STATUS_FINALIZED);
             $query->where(function ($owners) use ($user, $type) {
                 $owners->where('prepared_by', $user->id);
                 if ($type === Ipcr::class) $owners->orWhere('employee_id', $user->id);
