@@ -2,7 +2,7 @@
     $pending = $document->drafts->filter(fn ($item) => !$item->performance_target_id && !$item->office_target_id);
     $activeTarget = $pending->firstWhere('id', (int) old('inline_draft'))?->id ?? $pending->first()?->id ?? 0;
 @endphp
-<div x-data="{ active: {{ $activeTarget }}, ids: @js($pending->pluck('id')->values()) }" x-init="const id = Number(window.location.hash.replace('#assign-target-', '')); if (ids.includes(id)) active = id">
+<div x-data="{ active: {{ $activeTarget }}, ids: @js($pending->pluck('id')->values()) }" x-init="const id = Number(window.location.hash.replace('#assign-target-', '')); if (!@js($errors->any()) && ids.includes(id)) active = id">
 <section id="assignment-complete" class="rounded-xl border bg-white p-6">
     @if($document->isManual())
         <h2 class="text-lg font-bold">Review remaining work</h2>
@@ -25,7 +25,8 @@
         </form>
     @endif
     @endif
-    <p class="mt-2 text-sm">Assign also approves the commitments. Employees only accept, report actual accomplishments and upload MOV; final performance approval remains separate.</p>
+    <p class="mt-2 text-sm">SPMS checks the allocation before saving. Assign approves the commitment. Employees then accept it and report their work with MOV.</p>
+    @if($showCheck && $pending->isEmpty()) @include('target-documents.assignment-check') @endif
     @if(($pendingAssignmentApproval ?? false) && $document->evaluationCycle->isOpen())
     <form method="POST" action="{{ route('target-documents.approve-assignments', $document) }}" class="planning-form mt-3">@csrf
         <p>These assignments were created before approval-at-assignment was enabled. Confirm once to approve the existing document-linked commitments in their plans. No MOV, ratings or final reports are approved by this action.</p>
@@ -44,19 +45,16 @@
 @foreach($document->drafts as $draft)
 @continue($draft->performance_target_id || $draft->office_target_id)
 <section id="assign-target-{{ $draft->id }}" class="mt-5 scroll-mt-24 rounded-xl border bg-white p-6" x-show="active === {{ $draft->id }}" @if($activeTarget !== $draft->id) x-cloak @endif>
+    @if($showCheck && $activeTarget === $draft->id) @include('target-documents.assignment-check') @endif
     <h2 class="text-lg font-bold">Target {{ $loop->iteration }} of {{ $loop->count }}</h2>
     @php($allowOld = (string) old('inline_draft') === (string) $draft->id)
-    <form method="POST" action="{{ route('target-drafts.assign-inline', $draft) }}" class="planning-form mt-4" data-action-plain
-        x-data="{ sending: false }" @submit="if (sending) $event.preventDefault(); else sending = true" @pageshow.window="sending = false">
-        @csrf
-        <input type="hidden" name="inline_draft" value="{{ $draft->id }}">
-        @include('target-documents.assignment-fields')
-        @include('target-documents.recipient-fields')
-        <label><input type="checkbox" name="confirmed" value="1" required @disabled($previewOnly)> I reviewed these details and recipient quantities.</label>
-        @php($assignLabel = $document->isManual() ? 'Assign remaining work' : 'Assign and next target')
-        <button type="submit" @disabled($previewOnly) :disabled="sending || @js($previewOnly)" :aria-busy="sending"
-            x-text="sending ? 'Assigning…' : @js($assignLabel)">{{ $assignLabel }}</button>
-    </form>
+    @if($allowOld && $errors->any())
+        <x-semantic-alert tone="danger" class="mt-3 scroll-mt-32" tabindex="-1" x-init="$nextTick(() => $el.focus())">
+            <strong>Target not assigned. Review these details and try again.</strong>
+            @foreach($errors->all() as $message)<p>{{ $message }}</p>@endforeach
+        </x-semantic-alert>
+    @endif
+    @include('target-documents.recipient-fields')
 </section>
 @endforeach
 </div>

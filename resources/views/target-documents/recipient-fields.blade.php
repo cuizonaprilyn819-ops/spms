@@ -53,8 +53,15 @@
         if (!$list) $list[] = ['id' => '', 'qty' => $p['target_value'] ?? null, 'reason' => ''];
     }
     unset($list);
+    $parents = $assignmentOffices->where('planning_level', 'unit')->pluck('parent_office_id', 'id');
 @endphp
-<fieldset x-data="{ mode: @js($mode), rows: @js($rows), issues: @js($recipientIssues) }">
+<form method="POST" action="{{ route('target-drafts.assign-inline', $draft) }}" class="planning-form mt-4" data-action-plain
+    x-data="assignmentReview(@js($mode), @js($rows), @js($recipientIssues), @js($parents))"
+    x-effect="check()" @input="check()" @change="check()" @submit="submit($event)" @pageshow.window="sending = false">
+    @csrf
+    <input type="hidden" name="inline_draft" value="{{ $draft->id }}">
+    @include('target-documents.assignment-fields')
+<fieldset>
     <legend class="font-semibold">Recipients and allocation</legend>
     <p>{{ isset($p['carry_forward']) ? 'Previous recipient' : 'Responsible in document' }}: <strong>{{ $source ?: 'Not specified' }}</strong></p>
     @foreach($p['suggested_offices'] ?? [] as $suggestion)
@@ -100,7 +107,6 @@
                         </label>
                         @if($kind === 'individual')
                             <small x-text="row.reason"></small>
-                            <p role="status" class="mt-1 text-sm text-amber-800" x-show="issues[row.id]" x-text="issues[row.id]"></p>
                         @endif
                         <label>Allocation ({{ $p['unit_of_measure'] ?? 'quantity' }})
                             <input type="number" min="0.01" step="0.01" required x-model="row.qty" :name="'{{ $key }}[' + row.id + ']'" :disabled="mode !== '{{ $kind }}' || !row.id">
@@ -120,3 +126,12 @@
         </div>
     @endforeach
 </fieldset>
+    @unless($previewOnly)
+        <div class="spms-alert my-3 scroll-mt-32" data-tone="warning" x-cloak x-show="warning" role="status" aria-live="polite"
+             tabindex="-1" x-ref="warning" x-text="warning"></div>
+    @endunless
+    <label><input type="checkbox" name="confirmed" value="1" required @disabled($previewOnly)> I reviewed these details and recipient quantities.</label>
+    @php($assignLabel = $document->isManual() ? 'Assign remaining work' : 'Assign and next target')
+    <button type="submit" @disabled($previewOnly) :disabled="sending || @js($previewOnly)" :aria-busy="sending"
+        x-text="sending ? 'Assigning…' : @js($assignLabel)">{{ $assignLabel }}</button>
+</form>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CommitmentPlan;
 use App\Models\EvaluationCycle;
 use App\Models\Office;
 use App\Models\TargetConflict;
@@ -17,6 +18,7 @@ class TargetConflictController extends Controller
 {
     public function index(Request $r, TargetConflictReview $reviews)
     {
+        abort_unless($r->user()->canMonitorTargetConflicts(), 403);
         $d = $r->validate(['period' => 'nullable|integer', 'office' => 'nullable|integer', 'source' => ['nullable', Rule::in(['rule', 'ai'])], 'status' => ['nullable', Rule::in(['open', 'addressed', 'dismissed', 'correction-required', 'pending', 'completed', 'failed', 'outdated', 'rules-only'])]]);
         $user = $r->user();
         $visibility = [];
@@ -37,6 +39,7 @@ class TargetConflictController extends Controller
 
     public function scan(Request $r, TargetConflictReview $reviews, AssistanceForms $forms)
     {
+        abort_unless($r->user()->canMonitorTargetConflicts(), 403);
         $d = $r->validate(['kind' => ['nullable', Rule::in(array_keys(AssistanceSubject::TYPES))], 'id' => 'nullable|integer|min:1', 'action' => 'nullable|string|max:1000', 'values' => 'sometimes|array|max:100']);
         if (! empty($d['action'])) {
             [$subject] = $forms->resolve($d['action'], $d['values'] ?? [], $r->user(), false);
@@ -45,7 +48,9 @@ class TargetConflictController extends Controller
         }
         abort_unless($subject->exists && $reviews->subjects->canView($r->user(), $subject), 403);
         $canonical = $reviews->subjects->canonical($subject);
-        abort_unless($reviews->subjects->canEdit($r->user(), $subject) || $reviews->subjects->canReview($r->user(), $canonical) || in_array($r->user()->id, $reviews->subjects->ownerIds($canonical)), 403);
+        $assigner = $canonical instanceof CommitmentPlan && $canonical->isPlannerAssigned()
+            && $canonical->assignment_approved_by === $r->user()->id && app(PlanningOrganization::class)->canPrepare($r->user(), $canonical);
+        abort_unless($assigner || $reviews->subjects->canEdit($r->user(), $subject) || $reviews->subjects->canReview($r->user(), $canonical) || in_array($r->user()->id, $reviews->subjects->ownerIds($canonical)), 403);
         $publish = ! in_array($canonical->state ?? $canonical->status, ['draft', 'returned', null], true) && in_array($reviews->subjects->kind($canonical), ['plan', 'office-target', 'opcr', 'dpcr', 'upcr', 'ipcr'], true);
         $scan = $reviews->scan($subject, $r->user(), true, $publish);
 
@@ -56,9 +61,35 @@ class TargetConflictController extends Controller
     {
         abort_unless($reviews->canView($r->user(), $scan), 403);
         $subject = $reviews->subjects->resolve($scan->subject_kind, $scan->subject_id);
+        $findings = $this->visibleFindings($r, $scan, $reviews);
+
+        return response()->view('target-conflicts.show', ['scan' => $scan, 'subject' => $subject, 'findings' => $findings, 'restrictedCount' => $scan->findings->count() - $findings->count(), 'current' => $reviews->current($scan), 'canReview' => $reviews->subjects->canReview($r->user(), $subject)])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function assignmentStatus(Request $r, TargetConflictScan $scan, TargetConflictReview $reviews)
+    {
+        abort_unless($r->user()->canMonitorTargetConflicts() && $scan->published && $scan->subject_kind === 'plan'
+            && $reviews->canView($r->user(), $scan), 403);
+        $status = $scan->processingExpired() ? 'failed' : $scan->status;
+        $findings = [];
+        if ($status === 'completed') {
+            if (! $reviews->current($scan)) {
+                $status = 'outdated';
+            } elseif ($scan->findings->isNotEmpty()) {
+                $status = 'review';
+                $findings = $this->visibleFindings($r, $scan, $reviews)
+                    ->map->only(['title', 'recommendation'])->values();
+            }
+        }
+
+        return response()->json(compact('status', 'findings'))->header('Cache-Control', 'no-store, private');
+    }
+
+    private function visibleFindings(Request $r, TargetConflictScan $scan, TargetConflictReview $reviews)
+    {
         // A finding can reference another branch. Only show details if every reference is visible.
         $visibility = [$scan->subject_kind.':'.$scan->subject_id => true];
-        $findings = $scan->findings->filter(function ($f) use ($r, $reviews, &$visibility) {
+        return $scan->findings->filter(function ($f) use ($r, $reviews, &$visibility) {
             foreach ($f->references as $ref) {
                 if (! array_key_exists($ref, $visibility)) {
                     [$kind, $id] = array_pad(explode(':', $ref, 2), 2, null);
@@ -77,7 +108,6 @@ class TargetConflictController extends Controller
             return true;
         });
 
-        return response()->view('target-conflicts.show', ['scan' => $scan, 'subject' => $subject, 'findings' => $findings, 'restrictedCount' => $scan->findings->count() - $findings->count(), 'current' => $reviews->current($scan), 'canReview' => $reviews->subjects->canReview($r->user(), $subject)])->header('Cache-Control', 'no-store, private');
     }
 
     public function disposition(Request $r, TargetConflictScan $scan, TargetConflictReview $reviews)

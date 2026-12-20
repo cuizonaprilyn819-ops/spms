@@ -98,7 +98,8 @@ class TargetConflictReview
                 $scan->update(['status' => 'failed', 'failure' => 'AI review is unavailable. An independent reviewer may record a manual conflict review.', 'finished_at' => now()]);
             } else {
                 try {
-                    ScanTargetConflicts::dispatch($scan->id)->afterCommit();
+                    $includeCascade = $subject instanceof CommitmentPlan && $subject->level === 'opcr' && $subject->isPlannerAssigned();
+                    ScanTargetConflicts::dispatch($scan->id, $includeCascade)->afterCommit();
                 } catch (\Throwable $e) {
                     report($e);
                     $scan->update(['status' => 'failed', 'failure' => 'The AI check could not be queued. Retry or record a manual conflict review.', 'finished_at' => now()]);
@@ -145,11 +146,16 @@ class TargetConflictReview
 
     public function notify(TargetConflictScan $scan): void
     {
-        if (! $scan->published || ! $this->current($scan)) {
+        if (! $scan->published || $scan->findings->isEmpty() || ! $this->current($scan)) {
             return;
         }
         $subject = $this->subjects->resolve($scan->subject_kind, $scan->subject_id);
         $recipients = $this->subjects->recipients($subject);
+        if ($subject instanceof CommitmentPlan && $subject->isPlannerAssigned()) {
+            $recipients = $recipients->merge(User::whereIn('id', array_filter([
+                $subject->assignment_approved_by, $subject->responsibleUserId(),
+            ]))->get());
+        }
         foreach ($scan->findings as $finding) {
             foreach ($finding->references as $ref) {
                 [$kind, $id] = array_pad(explode(':', $ref, 2), 2, null);

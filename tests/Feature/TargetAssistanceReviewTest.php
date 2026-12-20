@@ -82,6 +82,35 @@ class TargetAssistanceReviewTest extends TestCase
             ->assertDontSee($inactive->name);
     }
 
+    public function test_only_monitors_and_designated_hr_reviewers_have_the_conflict_workspace(): void
+    {
+        $list = route('target-conflicts.index');
+        foreach (['Administrator', 'Planning Officer', 'Campus Director', 'Division Head', 'Unit Head', 'Supervisor'] as $role) {
+            $monitor = User::factory()->create(['office_id' => $this->office->id])->assignRole($role);
+            $this->actingAs($monitor)->get($list)->assertOk()->assertSee('href="'.$list.'"', false);
+        }
+        foreach (['Employee', 'HR', 'HR Head'] as $role) {
+            $person = User::factory()->create(['office_id' => $this->office->id])->assignRole($role);
+            $this->actingAs($person)->get(route('notifications.index'))->assertOk()->assertDontSee($list, false);
+            $this->get($list)->assertForbidden();
+            $this->getJson('/api/target-conflicts')->assertForbidden();
+            $this->post(route('target-conflicts.scan'), ['kind' => 'plan', 'id' => $this->plan->id])->assertForbidden();
+            if ($role !== 'Employee') {
+                $this->office->update(['planning_reviewer_id' => $person->id]);
+                $this->get($list)->assertOk()->assertSee('href="'.$list.'"', false);
+            }
+        }
+        $this->plan->update(['reviewer_id' => $person->id]);
+        $this->office->update(['planning_reviewer_id' => $this->reviewer->id]);
+        $this->get($list)->assertOk();
+        $this->plan->cycle->update(['status' => 'closed']);
+        $this->get($list)->assertForbidden();
+        $person->assignRole('Unit Head');
+        $this->actingAs($person->fresh())->get($list)->assertOk();
+        config(['spms.target_assistance.enabled' => false]);
+        $this->get($list)->assertForbidden();
+    }
+
     public function test_unsaved_wording_is_previewed_without_changing_any_commitment(): void
     {
         $this->mock(AiAssistant::class, fn ($m) => $m->shouldReceive('draft')->once()->with('rephrase', \Mockery::on(fn ($c) => $c['original'] === 'Deploy 2 exchange students abroad'))->andReturn('Arrange the overseas deployment of 2 exchange students'));
@@ -272,12 +301,25 @@ class TargetAssistanceReviewTest extends TestCase
     public function test_legacy_report_approval_paths_require_review_without_reopening_approved_records(): void
     {
         $cycle = EvaluationCycle::create(['year' => 2028, 'semester' => '1st Semester', 'status' => 'open']);
-        $report = Opcr::create(['office_id' => $this->office->id, 'evaluation_cycle_id' => $cycle->id, 'title' => 'Legacy office commitments', 'targets' => '2 placements', 'prepared_by' => $this->owner()->id, 'status' => 'submitted']);
+        $legacyOffice = Office::factory()->create(['planning_reviewer_id' => $this->reviewer->id]);
+        $owner = User::factory()->create(['office_id' => $legacyOffice->id])->assignRole('Supervisor');
+        $report = Opcr::create(['office_id' => $legacyOffice->id, 'evaluation_cycle_id' => $cycle->id, 'title' => 'Legacy office commitments', 'targets' => '2 placements', 'prepared_by' => $owner->id, 'status' => 'submitted']);
         $this->actingAs($this->reviewer)->patchJson(route('report-workflow.approve', ['opcr', $report]))->assertStatus(422);
         $scan = app(TargetConflictReview::class)->scan($report, $this->reviewer, true, true);
         app(TargetConflictReview::class)->disposition($scan, $this->reviewer, 'manual-review', 'Compared legacy target wording and dates with the permitted records.');
         $this->patch(route('report-workflow.approve', ['opcr', $report]))->assertRedirect();
         $this->assertSame('approved', $report->fresh()->status);
+    }
+
+    public function test_a_conflict_review_cannot_authorize_external_approval_of_a_campus_opcr(): void
+    {
+        $cycle = EvaluationCycle::create(['year' => 2028, 'semester' => '1st Semester', 'status' => 'open']);
+        $report = Opcr::create(['office_id' => $this->office->id, 'evaluation_cycle_id' => $cycle->id, 'title' => 'Campus commitments', 'targets' => '2 placements', 'prepared_by' => $this->owner()->id, 'status' => 'submitted']);
+        $reviews = app(TargetConflictReview::class);
+        $scan = $reviews->scan($report, $this->reviewer, true, true);
+        $reviews->disposition($scan, $this->reviewer, 'manual-review', 'Compared campus commitments with the permitted records.');
+        $this->actingAs($this->reviewer)->patch(route('report-workflow.approve', ['opcr', $report]))->assertForbidden();
+        $this->assertSame('submitted', $report->fresh()->status);
     }
 
     public function test_legacy_assignment_checks_publish_and_do_not_duplicate_planning_projections(): void

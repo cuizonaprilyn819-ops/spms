@@ -13,6 +13,22 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
+    /** Menu access does not grant access to any particular scan or reviewer decision. */
+    public function canMonitorTargetConflicts(): bool
+    {
+        if (! config('spms.target_assistance.enabled')) {
+            return false;
+        }
+        if ($this->hasAnyRole(['Administrator', 'Planning Officer', 'Campus Director', 'Division Head', 'Unit Head', 'Supervisor'])) {
+            return true;
+        }
+
+        return $this->hasAnyRole(['HR', 'HR Head']) && (
+            Office::where('is_active', true)->where('planning_reviewer_id', $this->id)->exists()
+            || CommitmentPlan::where('reviewer_id', $this->id)->whereHas('cycle', fn ($q) => $q->where('status', EvaluationCycle::STATUS_OPEN))->exists()
+        );
+    }
+
     public function canProposeOfficeTarget(): bool
     {
         return $this->office && $this->office->is_active && (int) $this->office->campus === (int) config('hinunangan.campus_id')

@@ -7,7 +7,21 @@ after applying a preview treats it as a manual edit; stale saved previews are re
 Historical source transcriptions cannot be paraphrased. Their correction requests
 and administrative notes can use the wording helper.
 
-Open **Target conflicts** in the sidebar or **Check target conflicts** on a record.
+Administrators, Planning Officers, Campus Directors, Division Heads, Unit Heads
+and legacy Supervisors can open **Target conflicts**. HR and HR Head see this menu
+when designated to review an active office or an open-period plan. Employees and
+other affected personnel can follow a notification to an authorized record.
+The menu does not grant approval rights or access to other offices' records.
+
+**Assign and next target** checks each recipient's share, the office hierarchy,
+deadlines and linked commitments before saving. Correct the highlighted issue
+on the same target. Counts must add up and each recipient keeps the full rate.
+These checks apply to assigned quantities. Actual accomplishments can exceed them.
+After saving, SPMS queues one AI review of the OPCR and its linked targets.
+The status and visible recommendations appear on the document page without
+reloading the next form. Findings are advisory. A failed check leaves the saved
+assignment intact. Open **View check** to retry or review the findings.
+
 Draft scans are private. Submission/resubmission and legacy assignment confirmation
 publish checks and notify responsible preparers and configured reviewers in the app.
 AI suspicions are labeled as unconfirmed. Similar wording in a linked cascade is

@@ -11,7 +11,17 @@ use Illuminate\Validation\ValidationException;
 
 class TargetConflictRules
 {
-    public function inspect(Model $subject): array
+    /** Check the new cascade inside its transaction, before anyone receives an assignment. */
+    public function checkAssignment(CommitmentPlan $plan, PerformanceTarget $line): void
+    {
+        foreach ($this->inspect($plan, $line) as $finding) {
+            if ($finding['blocking']) {
+                throw ValidationException::withMessages(['assignment' => $plan->level_label.' · '.$finding['title'].'. '.$finding['recommendation']]);
+            }
+        }
+    }
+
+    public function inspect(Model $subject, ?PerformanceTarget $assigned = null): array
     {
         $findings = [];
         $add = function (string $code, string $title, string $why, string $next, bool $blocking = true, array $refs = []) use (&$findings) {
@@ -19,7 +29,8 @@ class TargetConflictRules
         };
         if ($subject instanceof CommitmentPlan) {
             $planning = app(CommitmentPlanning::class);
-            $lines = $subject->targets()->with('parentTarget.plan')->get();
+            $lines = $subject->targets()->when($assigned, fn ($q) => $q->where('root_target_id', $assigned->root_target_id))
+                ->with('parentTarget.plan')->get();
             foreach ($lines->groupBy('root_target_id') as $group) {
                 if ($group->count() > 1) {
                     $add('duplicate_lineage', 'Duplicate source lines', 'This plan contains more than one line for the same OPCR source.', 'Keep one current line per source lineage.');
@@ -60,12 +71,12 @@ class TargetConflictRules
                         if ($driver?->capacity !== null && (float) $target->quantity > (float) $driver->capacity) {
                             $add('capacity', 'Recorded capacity is exceeded', 'The proposed share exceeds the current recorded capacity.', 'Review capacity inputs and quantity with the responsible head.', true, $refs);
                         }
-                        if (! $driver && empty($target->allocation_basis['override_reason'])) {
+                        if (! $driver && empty($target->allocation_basis['override_reason']) && empty($target->allocation_basis['document_draft_id'])) {
                             $add('needs_information', 'Needs information about allocation', 'No current workload driver or manual allocation reason was recorded.', 'Record workload inputs or explain the manually selected share.', false, $refs);
                         }
                     }
                 }
-                if ($target->measurement === 'count' && $planning->reviewedShares($target) > (float) $target->quantity) {
+                if ($target->measurement === 'count' && round($planning->reviewedShares($target), 2) > (float) $target->quantity) {
                     $add('allocation', 'Confirmed descendants exceed this quantity', 'Existing confirmed shares exceed the revised parent commitment.', 'Reconcile allocations before approval.', true, $refs);
                 }
             }

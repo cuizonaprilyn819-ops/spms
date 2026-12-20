@@ -106,10 +106,22 @@ class DocumentTargetAssignment
                 $this->planning->organization->verify($root->office);
                 $recipients->put($director->id, $director);
             }
-            if ($shares->isEmpty() || $recipients->count() !== $shares->count()
-                || ($data['measurement'] === 'count' && (int) round($shares->sum() * 100) !== (int) round($data['quantity'] * 100))
-                || ($data['measurement'] === 'rate' && $shares->contains(fn ($value) => (float) $value !== (float) $data['quantity']))) {
-                throw ValidationException::withMessages(['assignment' => 'Choose eligible recipients. Count shares must equal the total; each rate recipient inherits the unchanged percentage standard.']);
+            if ($shares->isEmpty() || $recipients->count() !== $shares->count()) {
+                throw ValidationException::withMessages(['assignment' => 'Select at least one eligible recipient under this OPCR. Check the selected office and personnel duties.']);
+            }
+            if ($data['measurement'] === 'count') {
+                $total = (int) round($data['quantity'] * 100);
+                $allocated = $shares->sum(fn ($value) => (int) round($value * 100));
+                if ($allocated !== $total) {
+                    $difference = abs($allocated - $total) / 100;
+                    $correction = $allocated > $total ? "Reduce the allocations by $difference" : "Allocate the remaining $difference";
+                    throw ValidationException::withMessages(['assignment' => 'Allocated '.($allocated / 100).' of '.($total / 100).' '.$data['unit'].'. '.$correction.' before assigning.']);
+                }
+                if ($data['whole_numbers'] && $shares->contains(fn ($value) => floor((float) $value) !== (float) $value)) {
+                    throw ValidationException::withMessages(['assignment' => 'Use whole numbers for each recipient or change the count precision in More details.']);
+                }
+            } elseif ($shares->contains(fn ($value) => (float) $value !== (float) $data['quantity'])) {
+                throw ValidationException::withMessages(['assignment' => 'Each recipient must receive the full '.$data['quantity'].'% standard. Do not split a rate.']);
             }
             if ($recipients->pluck('id')->duplicates()->isNotEmpty()) {
                 throw ValidationException::withMessages(['assignment' => 'Choose one appointment per person for this target to avoid counting the same output twice.']);
@@ -158,8 +170,10 @@ class DocumentTargetAssignment
             }
             $source = $this->planning->addTarget($root, $actor, $normalized);
             $approval->publish($root, $actor);
+            $basis = ['document_draft_id' => $draft->id, 'confirmed_by' => $actor->id, 'period_id' => $root->evaluation_cycle_id];
             $targets = [$root->office_id => $source];
             $plans = [$root->office_id => $root];
+            $personalAssignments = [];
             foreach ($recipients as $recipient) {
                 $parent = $root;
                 $parentTarget = $source;
@@ -172,7 +186,8 @@ class DocumentTargetAssignment
                         $approval->openForAssignment($plan, $actor);
                         abort_unless($plan->parent_id === $parent->id, 422);
                         $targets[$office->id] = $this->planning->addTarget($plan, $actor,
-                            ['target' => $data['target'], 'quantity' => $branches[$office->id], 'weight' => $data['weight']], $parentTarget);
+                            ['target' => $data['target'], 'quantity' => $branches[$office->id], 'weight' => $data['weight'],
+                                'allocation_basis' => $basis + ['confirmed_quantity' => $branches[$office->id]]], $parentTarget);
                         $approval->publish($plan, $actor);
                         $plans[$office->id] = $plan;
                     }
@@ -190,9 +205,20 @@ class DocumentTargetAssignment
                 $personal->refresh();
                 $approval->openForAssignment($personal, $actor);
                 abort_unless($personal->parent_id === $parent->id, 422);
-                $this->planning->addTarget($personal, $actor, ['target' => $data['target'],
-                    'quantity' => $shares[$person->id], 'weight' => $data['weight']], $parentTarget);
+                $line = $this->planning->addTarget($personal, $actor, ['target' => $data['target'],
+                    'quantity' => $shares[$person->id], 'weight' => $data['weight'],
+                    'allocation_basis' => $basis + ['confirmed_quantity' => $shares[$person->id]]], $parentTarget);
                 $approval->publish($personal, $actor);
+                $personalAssignments[] = [$person, $personal, $line];
+            }
+            $rules = app(TargetConflictRules::class);
+            foreach ($plans as $officeId => $officePlan) {
+                $rules->checkAssignment($officePlan, $targets[$officeId]);
+            }
+            foreach ($personalAssignments as [, $personal, $line]) {
+                $rules->checkAssignment($personal, $line);
+            }
+            foreach ($personalAssignments as [$person, $personal]) {
                 $person->notify(new PlanningNotification($personal, "New IPCR target for {$person->office->name}: {$data['target']}. Review and accept your targets."));
             }
             foreach ($plans as $officePlan) {

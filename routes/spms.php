@@ -43,6 +43,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::get('target-conflicts', [\App\Http\Controllers\TargetConflictController::class, 'index'])->name('target-conflicts.index');
     Route::post('target-conflicts/scans', [\App\Http\Controllers\TargetConflictController::class, 'scan'])->middleware('throttle:5,1')->name('target-conflicts.scan');
     Route::get('target-conflicts/scans/{scan}', [\App\Http\Controllers\TargetConflictController::class, 'show'])->name('target-conflicts.show');
+    Route::get('target-conflicts/scans/{scan}/assignment-status', [\App\Http\Controllers\TargetConflictController::class, 'assignmentStatus'])->name('target-conflicts.assignment-status');
     Route::post('target-conflicts/scans/{scan}/dispositions', [\App\Http\Controllers\TargetConflictController::class, 'disposition'])->name('target-conflicts.disposition');
     Route::get('planning-campuses', [PlanningCampusController::class, 'index'])->name('planning.campuses');
     Route::post('planning-campuses', [PlanningCampusController::class, 'campus'])->name('planning.campus-store');

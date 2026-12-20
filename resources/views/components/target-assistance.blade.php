@@ -9,7 +9,7 @@
     if(!$assistanceSubject && request()->route('type') && request()->route('report')){
         try{$assistanceSubject=$subjectAdapters->canonical($subjectAdapters->resolve(request()->route('type'),(int)request()->route('report')));}catch(\Throwable){}
     }
-    $assistanceCanView=$assistanceSubject && $subjectAdapters->canView(auth()->user(),$assistanceSubject);
+    $assistanceCanView=$assistanceSubject && auth()->user()->canMonitorTargetConflicts() && $subjectAdapters->canView(auth()->user(),$assistanceSubject);
 @endphp
 @if($assistanceCanView)
 <section class="planning-card mx-auto my-6 max-w-7xl" aria-labelledby="target-conflict-heading">
@@ -30,7 +30,7 @@
     </div>
 </section>
 @endif
-<div data-target-assistance-config data-preview="{{ route('target-assistance.preview') }}" data-scan="{{ route('target-conflicts.scan') }}"></div>
+<div data-target-assistance-config data-preview="{{ route('target-assistance.preview') }}"></div>
 <dialog data-target-assistance-dialog class="spms-assistance-dialog" aria-labelledby="target-assistance-title">
     <div class="flex items-center justify-between gap-3 border-b border-slate-200 pb-4"><h2 id="target-assistance-title" class="text-xl font-semibold">Rephrase with AI</h2><button type="button" data-assistance-close aria-label="Close rephrasing preview">Close</button></div>
     <div data-assistance-content class="mt-4" role="status" aria-live="polite"></div>

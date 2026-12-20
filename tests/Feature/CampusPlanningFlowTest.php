@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\ScanTargetConflicts;
 use App\Models\Campus;
 use App\Models\CommitmentPlan;
 use App\Models\EvaluationCycle;
@@ -9,18 +10,24 @@ use App\Models\Office;
 use App\Models\PerformanceTarget;
 use App\Models\PlanningGrant;
 use App\Models\PlanningOutput;
+use App\Models\TargetConflictScan;
 use App\Models\TargetProposal;
 use App\Models\TargetScopeDraft;
 use App\Models\User;
 use App\Notifications\TargetProposalNotification;
+use App\Notifications\TargetConflictNotification;
+use App\Services\AiAssistant;
 use App\Services\CommitmentPlanning;
 use App\Services\GuidedTargetPlanning;
 use App\Services\PlanningOrganization;
+use App\Services\TargetConflictReview;
+use App\Services\TargetConflictRules;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -428,6 +435,88 @@ class CampusPlanningFlowTest extends TestCase
         $personal = CommitmentPlan::where('employee_id', $this->employee->id)->sole();
 
         return [$document, $planner, $personal, $personal->targets()->sole()];
+    }
+
+    public function test_document_assignment_queues_one_review_and_notifies_only_affected_accounts(): void
+    {
+        config(['spms.target_assistance.enabled' => true, 'spms.ai.enabled' => true, 'spms.ai.api_key' => null]);
+        Queue::fake();
+        [$document, $planner, $personal, $line] = $this->assignedEmployeeScenario();
+        $scan = TargetConflictScan::sole();
+        $this->assertTrue($scan->published);
+        $this->assertSame('pending', $scan->status);
+        $this->assertSame($line->root_target_id, CommitmentPlan::findOrFail($scan->subject_id)->targets()->sole()->id);
+        $this->assertCount(4, $scan->snapshot);
+        $this->assertDatabaseCount('target_conflicts', 0);
+        $this->get(route('target-documents.show', $document))->assertOk()->assertSee('Last assignment saved')->assertSee('View check');
+        $status = route('target-conflicts.assignment-status', $scan);
+        $this->getJson($status)->assertOk()->assertExactJson(['status' => 'pending', 'findings' => []]);
+        $this->post(route('target-drafts.assign-inline', $document->drafts()->sole()), [...$this->data(),
+            'person_shares' => [$this->employee->id => 2], 'confirmed' => 1])->assertRedirect();
+        Queue::assertPushed(ScanTargetConflicts::class, 1);
+        $this->assertDatabaseCount('target_conflict_scans', 1);
+        $result = ['code' => 'duty_mismatch', 'title' => 'Confirm recipient duties', 'explanation' => 'Check this assignment.',
+            'recommendation' => 'Verify with the unit head.', 'references' => ['target:'.$line->id], 'blocking' => true];
+        $this->mock(AiAssistant::class, fn ($mock) => $mock->shouldReceive('draft')->once()->andReturn(json_encode(['findings' => [$result]])));
+        $job = Queue::pushed(ScanTargetConflicts::class)->sole();
+        $job->handle(app(TargetConflictReview::class), app(AiAssistant::class));
+        $this->assertSame('completed', $scan->fresh()->status);
+        $this->assertFalse($scan->findings()->sole()->blocking);
+        $this->getJson($status)->assertOk()->assertExactJson(['status' => 'review',
+            'findings' => [['title' => 'Confirm recipient duties', 'recommendation' => 'Verify with the unit head.']]]);
+        $this->assertSame('approved', $personal->fresh()->state);
+        $this->assertSame(1, $this->employee->notifications()->where('type', TargetConflictNotification::class)->count());
+        $this->assertSame(0, $this->otherCampus->head->notifications()->where('type', TargetConflictNotification::class)->count());
+        $notification = $this->employee->notifications()->where('type', TargetConflictNotification::class)->sole();
+        $this->actingAs($this->employee)->get($notification->data['url'])->assertOk()->assertSee('Confirm recipient duties')
+            ->assertSee('Back to notifications')->assertDontSee('All target conflict checks')->assertDontSee('Record reviewer response');
+        $this->get(route('target-conflicts.index'))->assertForbidden();
+        $this->getJson($status)->assertForbidden();
+        $this->actingAs($this->otherCampus->head)->get($notification->data['url'])->assertForbidden();
+        $this->getJson($status)->assertForbidden();
+    }
+
+    public function test_a_failed_assignment_rolls_back_the_cascade_and_returns_to_the_same_target(): void
+    {
+        config(['spms.target_assistance.enabled' => true]);
+        Queue::fake();
+        $this->root();
+        $planner = User::factory()->create(['office_id' => $this->campus->id])->assignRole('Planning Officer');
+        PlanningGrant::create(['user_id' => $planner->id, 'scope' => 'campus', 'campus_id' => $this->campus->campus_id,
+            'granted_by' => $this->admin->id, 'reason' => 'Testing conflict review']);
+        $doc = \App\Models\TargetDocument::create(['created_by' => $planner->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'original_name' => 'targets.pdf', 'path' => 'targets.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
+        $doc->drafts()->create(['proposal' => ['title' => 'Other target']]);
+        $draft = $doc->drafts()->create(['proposal' => ['title' => 'Two deployments']]);
+        $url = route('target-drafts.assign-inline', $draft);
+        $page = route('target-documents.show', $doc);
+        $data = [...$this->data(), 'recipient_type' => 'office', 'inline_draft' => $draft->id, 'confirmed' => 1];
+        $this->actingAs($planner)->from($page)->post($url, $data + ['office_shares' => [$this->unit->id => 3]])
+            ->assertSessionHasErrors('assignment')->assertRedirect($page);
+        $this->get($page)->assertOk()->assertSee('Target not assigned')->assertSee('Reduce the allocations by 1')
+            ->assertSee('active: '.$draft->id, false)->assertSee('assignmentReview(', false);
+        $this->postJson('/api/target-drafts/'.$draft->id.'/assign-inline', $data + ['office_shares' => [$this->unit->id => 1]])
+            ->assertUnprocessable()->assertJsonValidationErrors('assignment');
+        $this->post($url, [...$data, 'measurement' => 'rate', 'quantity' => 90, 'office_shares' => [$this->unit->id => 45]])
+            ->assertSessionHasErrors('assignment');
+        $this->post($url, [...$data, 'deadline' => '2027-07-02', 'office_shares' => [$this->unit->id => 2]])
+            ->assertSessionHasErrors('deadline');
+        $this->partialMock(TargetConflictRules::class, function ($mock) {
+            $mock->shouldReceive('inspect')->andReturnUsing(fn ($plan) => $plan->level === 'upcr'
+                ? [['blocking' => true, 'title' => 'Invalid deadline', 'recommendation' => 'Check the parent plan.']] : []);
+        });
+        $this->post($url, $data + ['office_shares' => [$this->unit->id => 2]])->assertSessionHasErrors('assignment');
+        $this->assertDatabaseCount('target_conflict_scans', 0);
+        $this->assertDatabaseCount('performance_targets', 0);
+        $this->assertDatabaseCount('commitment_plans', 1);
+        $this->assertDatabaseCount('notifications', 0);
+        $this->assertNull($draft->fresh()->performance_target_id);
+        Queue::assertNothingPushed();
+        $this->app->forgetInstance(TargetConflictRules::class);
+        $this->post($url, $data + ['office_shares' => [$this->unit->id => 2]])->assertSessionHasNoErrors()->assertRedirect();
+        $this->get($page)->assertOk()->assertSee('AI check was unavailable');
+        $this->assertSame('failed', TargetConflictScan::sole()->status);
+        $this->assertDatabaseCount('performance_targets', 3);
     }
 
     public function test_planner_can_assign_only_the_balance_to_the_next_ipcr_without_reusing_evidence(): void

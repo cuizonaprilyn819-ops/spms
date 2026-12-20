@@ -1,14 +1,21 @@
 <x-app-layout>
 <x-slot name="header"><h1 class="text-2xl font-bold">Target conflict review #{{ $scan->id }}</h1><p class="text-sm text-slate-600">{{ ucfirst(str_replace('-',' ',$scan->subject_kind)) }} #{{ $scan->subject_id }} · {{ $scan->published ? 'Shared for review' : 'Private draft check' }}</p></x-slot>
 <div class="planning-page mx-auto max-w-6xl space-y-5 p-6">
-<a class="text-violet-700 underline" href="{{ route('target-conflicts.index') }}">All target conflict checks</a>
+@php($monitor = auth()->user()->canMonitorTargetConflicts())
+@if($monitor)
+    <a class="text-violet-700 underline" href="{{ route('target-conflicts.index') }}">All target conflict checks</a>
+@else
+    <a class="text-violet-700 underline" href="{{ route('notifications.index') }}">Back to notifications</a>
+@endif
 @if($errors->any())<x-semantic-alert tone="danger">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</x-semantic-alert>@endif
 @if(session('status'))<x-semantic-alert tone="success">{{ session('status') }}</x-semantic-alert>@endif
 <section class="planning-card"><h2 class="font-semibold">Check status</h2><p class="mt-2">{{ $current ? ucfirst(str_replace('-',' ',$scan->status)) : 'Outdated — source records or access changed' }}</p><p class="mt-2 text-sm text-slate-600">Compared {{ count($scan->coverage) }} permitted record(s) from the same period. Application rules verify quantities and relationships. AI suggestions require human review; a completed scan is not a guarantee that every possible conflict was found.</p>
 @if($scan->processingExpired() && $current)<p class="mt-3 text-amber-900">The AI check timed out. Retry it or record a manual conflict review below.</p>@endif
 @if($scan->failure)<p class="mt-3 text-amber-900">{{ $scan->failure }}</p>@endif
 @if($scan->status==='pending' && $current && !$scan->processingExpired())<p class="mt-3 text-cyan-800" role="status">The background check is processing. Refresh to see its result.</p><a class="mt-3 inline-block underline" href="{{ route('target-conflicts.show',$scan) }}">Refresh result</a>@endif
+@if($monitor)
 <form method="post" action="{{ route('target-conflicts.scan') }}" class="mt-4">@csrf<input type="hidden" name="kind" value="{{ $scan->subject_kind }}"><input type="hidden" name="id" value="{{ $scan->subject_id }}"><button class="is-secondary">{{ $current && $scan->status==='completed' ? 'Check current targets' : 'Retry conflict check' }}</button></form>
+@endif
 </section>
 @if($restrictedCount)<x-semantic-alert tone="warning">{{ $restrictedCount }} finding(s) include restricted records. Their details are withheld. An authorized reviewer with access to all affected records must coordinate the review.</x-semantic-alert>@endif
 @forelse($findings as $finding)

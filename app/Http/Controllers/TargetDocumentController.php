@@ -6,6 +6,7 @@ use App\Models\CommitmentPlan;
 use App\Models\EvaluationCycle;
 use App\Models\Office;
 use App\Models\OfficeTarget;
+use App\Models\TargetConflictScan;
 use App\Models\TargetDocument;
 use App\Models\TargetDocumentDraft;
 use App\Models\TargetScopeDraft;
@@ -15,6 +16,7 @@ use App\Notifications\EmployeeTargetAssignedNotification;
 use App\Services\CommitmentPlanning;
 use App\Services\GuidedTargetPlanning;
 use App\Services\PlanningOrganization;
+use App\Services\TargetConflictReview;
 use App\Services\TargetDocumentAi;
 use App\Services\TargetHierarchy;
 use Illuminate\Http\Request;
@@ -154,7 +156,11 @@ class TargetDocumentController extends Controller
                 };
             }
         }
+        $check = $request->session()->get('assignment_check');
+        $showCheck = ($check['document'] ?? null) === $document->id && $request->user()->canMonitorTargetConflicts();
+        $scan = $showCheck && $check['scan'] ? TargetConflictScan::find($check['scan']) : null;
         return view($document->isManual() ? 'target-documents.carry-forward' : 'target-documents.show', ['document' => $document,
+            'showCheck' => $showCheck, 'assignmentCheck' => $scan && app(TargetConflictReview::class)->canView($request->user(), $scan) ? $scan : null,
             'officeMatches' => $request->session()->get("office_matches.{$request->user()->id}.{$document->id}", []),
             'pendingAssignmentApproval' => app(\App\Services\AssignmentApproval::class)->plansForDocument($document)->where('state', 'draft')->exists(),
             ...$options]);
@@ -296,10 +302,25 @@ class TargetDocumentController extends Controller
             }
             $shares = $data[$field];
             unset($data['plan_id'], $data[$field], $data['confirmed'], $data['recipient_type']);
-            $assignment->assign($draft, $plan, $request->user(), $data, $shares, $byOffice);
-
-            return true;
+            try {
+                return $assignment->assign($draft, $plan, $request->user(), $data, $shares, $byOffice);
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+                if ($exception->getStatusCode() !== 422) {
+                    throw $exception;
+                }
+                throw ValidationException::withMessages(['assignment' => $exception->getMessage() ?: 'Check the selected office, parent plan and evaluation period.']);
+            }
         });
+        if ($assigned && config('spms.target_assistance.enabled')) {
+            // The assignment is committed. A failed advisory scan must never prompt a second assignment.
+            try {
+                $scan = app(TargetConflictReview::class)->scan($assigned->plan, $request->user(), ai: true, publish: true);
+                $request->session()->flash('assignment_check', ['document' => $draft->target_document_id, 'scan' => $scan->id]);
+            } catch (\Throwable $exception) {
+                report($exception);
+                $request->session()->flash('assignment_check', ['document' => $draft->target_document_id, 'scan' => null]);
+            }
+        }
         if (isset($draft->proposal['carry_forward'])) {
             return redirect()->route('planning.index')->with('status', $assigned ? 'Remaining work assigned. The previous period is unchanged.' : 'This work was already assigned.');
         }
