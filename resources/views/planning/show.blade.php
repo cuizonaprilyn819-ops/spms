@@ -39,14 +39,16 @@
 @endif
 @if($plan->agreed_at)<p class="mt-3">Targets accepted {{ $plan->agreed_at->format('M d, Y H:i') }}.</p>
 @endif
-@if($plan->isPlannerAssigned() && $plan->state==='approved' && $responsible && ($plan->agreed_at || $plan->report->isApproved()))
-    <div class="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4">
-        @if($plan->report->isApproved())
-            <a class="spms-button spms-button-primary" href="{{ route('reports.finished', [$plan->level,$plan->report_id]) }}">Open approved {{ strtoupper($plan->level) }}</a>
-        @else
-            <a class="spms-button spms-button-primary" href="{{ route('reports.show', ['type'=>$plan->level,'plan'=>$plan->id]) }}">Generate {{ strtoupper($plan->level) }} draft</a>
-            <p class="mt-2 text-sm">Export PDF, Word or Excel now. Generate again after accomplishments, MOV validation and ratings to include the latest results.</p>
-        @endif
+@if($plan->state==='approved' && ($responsible || $canManage || $canRateTargets))
+    <div class="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4">
+        <div class="flex flex-wrap gap-2">
+            <a class="spms-button spms-button-primary" href="{{ route('reports.show', ['type'=>$plan->level,'plan'=>$plan->id,'mode'=>'draft']) }}">Generate {{ strtoupper($plan->level) }} draft</a>
+            <a class="spms-button spms-button-secondary" href="{{ route('reports.show', ['type'=>$plan->level,'plan'=>$plan->id,'mode'=>'final']) }}">Final {{ strtoupper($plan->level) }}</a>
+            @if($plan->report->isApproved())
+                <a class="spms-button spms-button-secondary" href="{{ route('reports.finished', [$plan->level,$plan->report_id]) }}">Open approved {{ strtoupper($plan->level) }}</a>
+            @endif
+        </div>
+        <p class="mt-2 text-sm">Draft includes all assigned targets immediately. Final includes only approved, rated work. Download either as PDF, Word or Excel.</p>
     </div>
 @endif
 @if($canApproveCommitment)<form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.transition',[$plan,'approve']) }}">
@@ -63,7 +65,7 @@
 @if($plan->parent && $canManage && $plan->state==='draft')<section class="planning-card"><h2>Get relevant targets</h2><p>Drafts do not reserve quantities. Approval checks the remaining allocation again.</p><form method="post" action="{{ route('planning.suggest',$plan) }}" class="planning-form">
 @csrf<button>Suggest relevance from verified duties</button></form>
 @forelse($sources as $source)
-@php($t=$source['target'])<div class="my-4 rounded border p-4"><h3>#{{ $t->id }} · {{ $t->target }}</h3><p>{{ $t->success_indicator }}</p><p>{{ $t->quantity }} {{ $t->unit }} · {{ $t->standards }}</p><p>Unallocated: {{ $source['summary']['unallocated'] ?? 'Not a divisible count' }}</p>
+@php($t=$source['target'])<div class="my-4 rounded border p-4"><h3>#{{ $t->id }} · {{ $t->target }}</h3><p>{{ $indicators[$t->id] ?? $t->success_indicator }}</p><p>{{ $t->quantity }} {{ $t->unit }} · {{ $t->standards }}</p><p>Unallocated: {{ $source['summary']['unallocated'] ?? 'Not a divisible count' }}</p>
 @if($source['eligible'])<form class="planning-form" method="post" action="{{ route('planning.target',$plan) }}">
 @csrf<input type="hidden" name="parent_target_id" value="{{ $t->id }}"><label>Local target title (optional)<input name="local_target" maxlength="255" placeholder="Use wording appropriate to your office"></label><label>Your committed quantity<input type="number" name="quantity" min="0.01" step="0.01" value="{{ $t->measurement==='count' ? ($t->scope_metadata['allocation_quantities'][$plan->office_id] ?? '') : $t->quantity }}" required></label>
 @foreach($source['suggestion']['drivers'] as $id=>$driver)
@@ -163,10 +165,24 @@
 @csrf<button>Validate this output</button></form>
 @endif</div>
 @endforeach
-@if($canRateTargets)<details class="mt-4"><summary>Record reviewer ratings</summary><form class="planning-form" method="post" action="{{ route('planning.rate',$t) }}">
+@if($canRateTargets)
+@php($hint = $reviewHints[$t->id] ?? [])
+@php($score = $savedScores->get($t->id))
+<details class="mt-4"><summary>Record reviewer ratings</summary>
+@if($score)<p>Saved reviewer ratings. Saving a change requires a new approval.</p>
+@elseif($hint)<p>AI suggestions for review. Edit the scores before confirming.</p><p>{{ $hint['reason'] }}</p>
+@elseif($s['outputs']->isNotEmpty() && !$s['outputs']->whereNull('validated_at')->count())<p>Scores without AI suggestions can be entered manually. Reopen this plan to check for new suggestions.</p>@endif
+<form class="planning-form" method="post" action="{{ route('planning.rate',$t) }}">
 @csrf<div class="grid gap-3 sm:grid-cols-3">
-@foreach(['quality_rating'=>'Quality','efficiency_rating'=>'Efficiency','timeliness_rating'=>'Timeliness'] as $field=>$label)<label>{{ $label }} (0–5)<input name="{{ $field }}" type="number" min="0" max="5" step="0.01" required></label>
-@endforeach</div><label>Rating remarks<textarea name="remarks"></textarea></label><button>Save reviewer ratings</button></form></details>
+@foreach(['quality_rating'=>'Quality','efficiency_rating'=>'Efficiency','timeliness_rating'=>'Timeliness'] as $field=>$label)<label>{{ $label }} (0–5)<input name="{{ $field }}" type="number" min="0" max="5" step="0.01" value="{{ $score ? $score->$field : ($hint[$field[0]] ?? '') }}" required></label>
+@endforeach</div>
+<label>Rating remarks<textarea name="remarks">{{ $score?->remarks }}</textarea></label>
+<button>Save reviewer ratings</button>
+@if($plan->isPlannerAssigned() && $plan->agreed_at && $plan->report->status !== 'returned' && $s['outputs']->isNotEmpty() && $s['outputs']->whereNull('validated_at')->isEmpty())
+    <button name="approve_target" value="1">Approve and rate this target</button>
+    <p class="mt-2 text-sm">Approval includes this target in the Final PCR. Other targets remain pending.</p>
+@endif
+</form></details>
 @endif
 </section>
 @empty
@@ -178,7 +194,7 @@
 @endif
 <section id="planning-history" class="planning-card"><h2>Planning history</h2>
 @foreach($events as $event)<div class="border-b py-3"><p>{{ $event->created_at->format('M d, Y H:i') }} · {{ $event->actor_name }} · {{ $event->action }}</p>
-@foreach(collect($event->data)->except('evidence') as $label=>$value)
+@foreach(collect($event->data)->except(['evidence', 'fingerprint']) as $label=>$value)
     @if(is_scalar($value))<p class="whitespace-pre-line text-sm text-gray-600">{{ ucfirst(str_replace('_',' ',$label)) }}: {{ $value }}</p>
     @elseif(is_array($value))<p class="text-sm text-gray-600">{{ ucfirst(str_replace('_',' ',$label)) }}: {{ collect($value)->filter(fn($v)=>is_scalar($v))->map(fn($v,$k)=>ucfirst(str_replace('_',' ',$k)).': '.$v)->join('; ') }}</p>
     @endif

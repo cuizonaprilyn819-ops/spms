@@ -13,7 +13,7 @@ class IpcrWordLayout
         $drawingId = 0;
         foreach ($forms as $index => $form) {
             $school = $form['school_format'];
-            $body .= $this->paragraph('INDIVIDUAL PERFORMANCE COMMITMENT AND REVIEW (IPCR)', 10, true, 'center', after: 12, newPage: $index > 0);
+            $body .= $this->paragraph($form['heading'], 10, true, 'center', after: 12, newPage: $index > 0);
             $office = $school['office'] ? ', '.$school['office'] : '';
             $body .= $this->paragraph('I, '.$school['employee'].$office.', commit to deliver to be rated and agree on the attainment of the following targets in accordance with the indicated measures for the period of '.$form['evaluation_period'].'.', 9, left: 36, firstLine: 27, after: 32);
             foreach ($form['linked_pcrs'] ?? [] as $level => $title) {
@@ -34,8 +34,8 @@ class IpcrWordLayout
                     $body .= $this->paragraph($file['reference'].'. '.$file['name'], bold: true)
                         .$this->paragraph($file['target_title'] ?? '')
                         .$this->paragraph($file['description'] ?? '', after: 6);
-                    if (isset($images[$file['target_mov_id'] ?? null])) {
-                        $body .= $this->image($images[$file['target_mov_id']], ++$drawingId);
+                    if (isset($images[$file['image_id'] ?? $file['target_mov_id'] ?? null])) {
+                        $body .= $this->image($images[$file['image_id'] ?? $file['target_mov_id']], ++$drawingId);
                     }
                 }
             }

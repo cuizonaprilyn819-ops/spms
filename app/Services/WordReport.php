@@ -15,13 +15,14 @@ class WordReport
             $size = $bytes ? getimagesizefromstring($bytes) : false;
             if (! $size) continue;
 
-            $images[$id] = ['bytes' => $bytes, 'name' => 'mov-'.(int) $id.($mime === 'data:image/jpeg;base64' ? '.jpg' : '.png'),
-                'relationship' => 'movImage'.(int) $id, 'width' => $size[0], 'height' => $size[1]];
+            if (!preg_match('/^(?:\d+|output-\d+-\d+)$/D', (string) $id)) continue;
+            $images[$id] = ['bytes' => $bytes, 'name' => 'mov-'.$id.($mime === 'data:image/jpeg;base64' ? '.jpg' : '.png'),
+                'relationship' => 'movImage'.$id, 'width' => $size[0], 'height' => $size[1]];
         }
         $body = match ($report['type']) {
             'ipcr' => app(IpcrWordLayout::class)->body($report['forms'], $images),
             'upcr', 'dpcr' => app(OrganizationalWordLayout::class)->body($report['type'], $report['forms'], $images),
-            default => $this->genericBody($report),
+            default => $this->genericBody($report, $images),
         };
         $width = in_array($report['type'], ['ipcr', 'upcr', 'dpcr'], true) ? 20160 : 15840;
         $document = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -31,8 +32,9 @@ class WordReport
         return $this->documentPackage($document, $images);
     }
 
-    private function genericBody(array $report): string
+    private function genericBody(array $report, array $images): string
     {
+        $drawingId = 0;
         $body = $this->paragraph($report['title'], 'Title');
         $body .= $this->paragraph('Generated '.$report['generatedAt']->format('F d, Y h:i A'));
         foreach ($report['forms'] as $index => $form) {
@@ -51,11 +53,15 @@ class WordReport
             $body .= $this->paragraph('Approved By: '.$form['approved_by'].' — '.$form['approved_position']);
             $body .= $this->paragraph('Rating Scale: '.implode('; ', $form['rating_scale']));
             $body .= $this->table($report['formHeaders'], $form['rows']);
+            if ($form['overall'] ?? null) $body .= $this->paragraph('Final average rating · '.$form['overall']);
             if ($form['mov_appendix']) {
                 $body .= $this->paragraph('MEANS OF VERIFICATION (MOV)', 'Heading1');
                 foreach ($form['mov_appendix'] as $file) {
                     $body .= $this->paragraph($file['reference'].'. '.$file['name']);
                     $body .= $this->paragraph($file['description'] ?? '');
+                    if (isset($images[$file['image_id'] ?? null])) {
+                        $body .= app(IpcrWordLayout::class)->image($images[$file['image_id']], ++$drawingId);
+                    }
                 }
             }
         }

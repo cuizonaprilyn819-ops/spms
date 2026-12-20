@@ -13,9 +13,9 @@ use Illuminate\Support\Collection;
 
 class PcrTargetMatrix
 {
-    public function data(string $type, object $report, Collection $targets, array $rows, Collection $summaries, bool $combineAssignedTargets = false, bool $ratedOnly = false, bool $archive = false): array
+    public function data(string $type, object $report, Collection $targets, array $rows, Collection $summaries, bool $combineAssignedTargets = false, bool $ratedOnly = false, bool $archive = false, bool $draft = false): array
     {
-        $legacy = $this->legacyTargets($report, $combineAssignedTargets, $ratedOnly);
+        $legacy = $this->legacyTargets($report, $combineAssignedTargets, $ratedOnly || $draft);
         // A single-target approval must not freeze other assignments from the same period.
         if ($archive && $report instanceof Ipcr && $report->office_target_id) {
             $legacy = $legacy->where('id', $report->office_target_id)->values();
@@ -27,7 +27,7 @@ class PcrTargetMatrix
         $officeSources = $sources->whereNotNull('office_target_id')->groupBy('office_target_id')->map->first();
         $fileOfficeIds = $report instanceof Ipcr ? [$report->responsibleOffice()?->id]
             : $legacy->flatMap(fn ($target) => $target->offices->modelKeys())->unique()->all();
-        $files = TargetMov::whereIn('office_target_id', $legacy->modelKeys())
+        $files = $draft ? collect() : TargetMov::whereIn('office_target_id', $legacy->modelKeys())
             ->whereIn('office_id', $fileOfficeIds)
             ->when($report instanceof Ipcr, fn ($query) => $query->where('user_id', $report->employee_id))
             ->with('analysis')->orderBy('id')->get()->groupBy('office_target_id');
@@ -38,12 +38,17 @@ class PcrTargetMatrix
         if ($ratedOnly && $report instanceof Ipcr) {
             $legacy = $legacy->filter(function ($target) use ($individualReports, $report) {
                 $individual = (int) $report->office_target_id === $target->id ? $report : $individualReports->get($target->id);
-                return $individual?->isApproved() && $individual->average_rating !== null;
+                return $individual?->isApproved() && ($individual->average_rating !== null
+                    || ($individual->ratingEvaluation?->employee_id === $individual->employee_id && $individual->ratingEvaluation?->rating !== null));
             });
         }
         $organizational = ($report instanceof \App\Models\Dpcr || $report instanceof \App\Models\Upcr) && ! $report->commitmentPlan;
         $review = $organizational ? app(OrganizationalPcrReview::class)->context($report)['organizational_review'] ?? null : null;
-        $draftOnly = $organizational && in_array($report->status, ['draft', 'returned'], true);
+        if ($ratedOnly && !$report instanceof Ipcr) {
+            $legacy = $legacy->filter(fn ($target) => $report->isApproved()
+                && is_numeric($review['ratings'][$target->id]['average'] ?? null));
+        }
+        $draftOnly = $draft || ($organizational && in_array($report->status, ['draft', 'returned'], true));
         $childReports = $review && ! $draftOnly ? app(OrganizationalPcrReview::class)->childIpcrs($report)->groupBy('office_target_id') : collect();
         $officeWording = $organizational ? app(OrganizationalPcrReview::class)->context($report)['target_wording'] ?? [] : [];
         $campusWording = [];
@@ -53,6 +58,18 @@ class PcrTargetMatrix
         $appendix = [];
         $lines = collect();
 
+        $indicators = [];
+        $assignees = collect();
+        if (($draft || $ratedOnly) && ($plan = $report->commitmentPlan) && $targets->isNotEmpty()) {
+            $indicators = app(PcrSuggestions::class)->indicators($plan, $targets);
+            if ($type !== 'ipcr') {
+                $assignees = \App\Models\PerformanceTarget::currentPlanningRevision()
+                    ->whereIn('parent_target_id', $targets->modelKeys())
+                    ->whereHas('plan', fn ($q) => $q->where('parent_id', $plan->id)
+                        ->where('evaluation_cycle_id', $plan->evaluation_cycle_id)->where('state', 'approved'))
+                    ->with(['plan.office', 'plan.employee.positionTitle'])->get()->groupBy('parent_target_id');
+            }
+        }
         foreach ($targets->values() as $index => $target) {
             $source = $planningSources->get($target->root_target_id ?? $target->id)?->proposal ?? [];
             $hierarchy = $source['goal_hierarchy'] ?? $target->scope_metadata['goal_hierarchy'] ?? [];
@@ -71,7 +88,8 @@ class PcrTargetMatrix
                     ->flatMap(function ($output) {
                         $files = [$output->evidence, ...($output->evidence['attachments'] ?? [])];
                         return collect($files)->map(fn ($file, $index) => [
-                            'key' => 'output-'.$output->id.($index ? '-'.$index : ''),
+                            'key' => 'output-'.$output->id.($index ? '-'.$index : ''), 'output_id' => $output->id, 'file_index' => $index,
+                            'image_id' => 'output-'.$output->id.'-'.$index,
                             'name' => $file['name'], 'description' => $output->details,
                             'url' => route('planning.output-download', $index ? [$output, 'attachment' => $index - 1] : [$output]),
                         ])->all();
@@ -80,6 +98,23 @@ class PcrTargetMatrix
             $row = $rows[$index];
             if (isset($campusWording['performance-'.$target->id])) {
                 $row[2] = $campusWording['performance-'.$target->id];
+            }
+            $title = $target->target;
+            if (isset($indicators[$target->id])) {
+                $column = match ($type) { 'ipcr' => 0, 'upcr' => 1, default => 2 };
+                if (!isset($campusWording['performance-'.$target->id])) {
+                    $row[$column] = $indicators[$target->id];
+                }
+                $title = '';
+                $row[$column] .= "\nWeight ".(float) $target->weight.'%';
+                if ($column) {
+                    $names = $assignees->get($target->id, collect())->map(function ($child) {
+                        $person = $child->plan->employee;
+                        return $person ? ($person->positionTitle?->title ?: $person->name) : $child->plan->office->name;
+                    })->filter()->unique()->implode(', ');
+                    $row[$column + 2] = $names ?: $report->commitmentPlan->office->name;
+                }
+                if ($ratedOnly) $documents = $documents->filter(fn ($file) => str_starts_with($file['key'], 'output-'));
             }
             if ($draftOnly) {
                 $row = [...array_slice($row, 0, -6), ...array_fill(0, 6, '')];
@@ -91,7 +126,7 @@ class PcrTargetMatrix
                     $row[1] = $source['program'] ?? $target->scope_metadata['program'] ?? $row[1];
                 }
             }
-            $lines->push($this->line($type, $target->target, $hierarchy, $row, $documents, $appendix, $target->weight));
+            $lines->push($this->line($type, $title, $hierarchy, $row, $documents, $appendix, $target->weight));
         }
 
         foreach ($legacy as $target) {
@@ -115,6 +150,10 @@ class PcrTargetMatrix
             }
             $measure = ($individual?->success_indicators ?: ($campusWording['office-'.$target->id] ?? $officeWording[$target->id] ?? $target->success_indicator))
                 .($required === null ? '' : "\nAssigned: ".$this->number($required).' '.$unit);
+            if ($draft || $ratedOnly) {
+                if (is_numeric($target->weight)) $measure .= "\nWeight ".$this->number($target->weight).'%';
+                if ($target->deadline) $measure .= "\nDue ".$target->deadline->format('M j, Y');
+            }
             $actual = 'Reported: '.$this->number($progress['completed']).' '.$unit
                 .($required === null ? '' : ' of '.$this->number($required).' '.$unit);
             $context = json_decode($individual?->getRawOriginal('target_context') ?? 'null', true) ?? [];
@@ -128,6 +167,7 @@ class PcrTargetMatrix
 
                     return $batch ? $uploads->filter(fn ($file) => ($file->submission_context['batch_id'] ?? null) === $batch)->all() : [$latest];
                 });
+            if ($ratedOnly && $individual && !$submittedId) $currentFiles = collect();
             if ($draftOnly || $review) {
                 $children = $childReports->get($target->id, collect());
                 $currentFiles = $children->flatMap(function (Ipcr $child) {
@@ -159,6 +199,11 @@ class PcrTargetMatrix
                 $ratings = array_map(fn ($value) => $value === null ? '' : number_format((float) $value, 2),
                     [$individual->quality_rating, $individual->efficiency_rating, $individual->timeliness_rating, $individual->average_rating]);
                 $ratings[4] = $individual->rating_remarks ?? '';
+                if ($ratedOnly && $individual->average_rating === null && ($score = $individual->ratingEvaluation)) {
+                    $ratings = array_map(fn ($value) => $value === null ? '' : number_format((float) $value, 2),
+                        [$score->quality_rating, $score->efficiency_rating, $score->timeliness_rating, $score->rating]);
+                    $ratings[4] = $score->remarks ?? '';
+                }
             }
             if (! $draftOnly && isset($review['ratings'][$target->id])) {
                 $rating = $review['ratings'][$target->id];
@@ -179,6 +224,10 @@ class PcrTargetMatrix
                 'url' => route('target-movs.download', $file), 'preview_url' => route('target-movs.preview', $file), 'target_mov_id' => $file->id,
                 'target_title' => $target->title,
             ]);
+            if ($draft) {
+                $row = [...array_slice($row, 0, -6), ...array_fill(0, 6, '')];
+                $documents = collect();
+            }
             $lines->push([...$this->line($type, $target->title, $hierarchy, $row, $documents, $appendix, $target->weight), 'office_target_id' => $target->id]);
         }
 

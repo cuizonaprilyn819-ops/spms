@@ -64,6 +64,7 @@
                 </tr>
             @endforelse
         </table>
+        @if ($form['overall'] ?? null)<p>Final average rating · {{ $form['overall'] }}</p>@endif
         @if ($form['mov_appendix'])
             <table>
                 <tr><th colspan="3">MEANS OF VERIFICATION (MOV)</th></tr>

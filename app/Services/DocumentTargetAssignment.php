@@ -212,6 +212,10 @@ class DocumentTargetAssignment
             $this->planning->event($root, $actor, 'Document target assigned and approved', ['document_draft_id' => $draft->id,
                 'reviewed_target' => $data, 'reviewed_hierarchy' => $review, 'recipient_type' => $byOffice ? 'office' : 'individual', 'shares' => $appointmentShares]);
 
+            if (PcrSuggestions::enabled()) {
+                DB::afterCommit(fn () => app(PcrSuggestions::class)->onAssignment($source->id));
+            }
+
             return $source;
         });
     }

@@ -321,6 +321,11 @@ class ReportWorkflowController extends Controller
             $from = $current->status;
             $form->setRawAttributes($current->getAttributes(), true);
             $form->update(['status' => $to, ...$extra]);
+            if ($to === 'returned' && $current->commitmentPlan?->isPlannerAssigned()) {
+                $current->commitmentPlan->events()->create([
+                    'actor_id' => $actor, 'action' => \App\Services\PcrDecisions::RETURNED, 'data' => [],
+                ]);
+            }
             if (in_array($to, ['submitted', 'resubmitted'])) {
                 app(PcrCompliance::class)->recordSubmission($form);
             }

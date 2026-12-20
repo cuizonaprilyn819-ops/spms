@@ -61,35 +61,54 @@ class IpcrPdfFormat
     {
         if (! function_exists('imagecreatefromstring') || ! function_exists('imagepng')) return [];
 
-        $ids = collect($forms)->flatMap(fn ($form) => $form['school_format']['evidence'])
-            ->pluck('target_mov_id')->filter()->unique();
+        $attachments = collect($forms)->flatMap(fn ($form) => $form['mov_appendix'] ?? $form['school_format']['evidence'] ?? []);
+        $ids = $attachments->pluck('target_mov_id')->filter()->unique();
         $images = [];
         foreach (TargetMov::whereKey($ids->all())->cursor() as $mov) {
             if (! app(TargetMovReview::class)->canViewFile($viewer, $mov)) continue;
             $files = app(EvidenceFiles::class);
             [$disk, $path] = $files->original($mov);
             $path = $files->previewPath($mov) ?? $path;
-            if (! $disk->exists($path) || $disk->size($path) > 10 * 1024 * 1024) continue;
-            $bytes = $disk->get($path);
-            $info = $bytes ? @getimagesizefromstring($bytes) : false;
-            if (! $info || $info[0] * $info[1] > 16000000 || ! in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP], true)) continue;
-            $original = @imagecreatefromstring($bytes);
-            if (! $original) continue;
-            $scale = min(1, 1000 / max($info[0], $info[1]));
-            $image = imagescale($original, max(1, (int) round($info[0] * $scale)), max(1, (int) round($info[1] * $scale)));
-            if (! $image) continue;
+            $this->embed($images, $mov->id, $disk, $path);
+        }
 
-            ob_start();
-            try {
-                $jpeg = function_exists('imagejpeg');
-                if ($jpeg ? imagejpeg($image, null, 80) : imagepng($image)) {
-                    $images[$mov->id] = 'data:image/'.($jpeg ? 'jpeg' : 'png').';base64,'.base64_encode(ob_get_contents());
-                }
-            } finally {
-                ob_end_clean();
+        $outputs = $attachments->whereNotNull('output_id')->groupBy('output_id');
+        $disk = \Illuminate\Support\Facades\Storage::disk('local');
+        foreach (\App\Models\PlanningOutput::with('target.plan.office')->whereKey($outputs->keys()->all())->get() as $output) {
+            if (!$output->validated_at || !$output->target?->plan
+                || !app(PlanningOrganization::class)->canView($viewer, $output->target->plan)) continue;
+            $files = [$output->evidence, ...($output->evidence['attachments'] ?? [])];
+            foreach ($outputs[$output->id] as $item) {
+                $file = $files[$item['file_index']] ?? null;
+                if (!$file || $file['name'] !== $item['name']
+                    || !preg_match('~^planning-outputs/[a-zA-Z0-9_-]+\.(?:png|jpg|jpeg|webp)$~iD', $file['path'] ?? '')) continue;
+                $this->embed($images, $item['image_id'], $disk, $file['path']);
             }
         }
 
         return $images;
+    }
+
+    private function embed(array &$images, int|string $id, $disk, string $path): void
+    {
+        if (isset($images[$id]) || memory_get_usage(true) > 180 * 1024 * 1024 || ! $disk->exists($path) || $disk->size($path) > 10 * 1024 * 1024) return;
+        $bytes = $disk->get($path);
+        $info = $bytes ? @getimagesizefromstring($bytes) : false;
+        if (! $info || $info[0] * $info[1] > 16000000 || ! in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP], true)) return;
+        $original = @imagecreatefromstring($bytes);
+        if (! $original) return;
+        $scale = min(1, 1000 / max($info[0], $info[1]));
+        $image = imagescale($original, max(1, (int) round($info[0] * $scale)), max(1, (int) round($info[1] * $scale)));
+        if (! $image) return;
+
+        ob_start();
+        try {
+            $jpeg = function_exists('imagejpeg');
+            if ($jpeg ? imagejpeg($image, null, 80) : imagepng($image)) {
+                $images[$id] = 'data:image/'.($jpeg ? 'jpeg' : 'png').';base64,'.base64_encode(ob_get_contents());
+            }
+        } finally {
+            ob_end_clean();
+        }
     }
 }

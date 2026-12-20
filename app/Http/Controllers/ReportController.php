@@ -207,6 +207,7 @@ class ReportController extends Controller
             return Pdf::loadView('reports.exports.organizational', $data)->setPaper('legal', 'landscape');
         }
         if ($type !== 'ipcr') {
+            if ($data['ratedOnly']) $data['ipcrEvidenceImages'] = app(\App\Services\IpcrPdfFormat::class)->evidenceImages($data['forms'], request()->user());
             return Pdf::loadView('reports.exports.pdf', $data)->setPaper('a4', 'landscape');
         }
 
@@ -254,7 +255,7 @@ class ReportController extends Controller
     private function wordDownload(string $type, ?int $finishedId = null): Response
     {
         $report = $this->reportData($type, true, $finishedId, true);
-        if (in_array($type, ['ipcr', 'upcr', 'dpcr'], true)) {
+        if ($report['ratedOnly'] || in_array($type, ['ipcr', 'upcr', 'dpcr'], true)) {
             $report['evidence_images'] = app(\App\Services\IpcrPdfFormat::class)->evidenceImages($report['forms'], request()->user());
         }
         return response(app(\App\Services\WordReport::class)->generate($report), 200, [
@@ -286,7 +287,11 @@ class ReportController extends Controller
         $records = $records->filter(fn ($record) => ! $record->commitmentPlan || app(PlanningOrganization::class)->canView(request()->user(), $record->commitmentPlan));
         abort_if(($finishedId !== null || request()->filled('plan')) && $records->isEmpty(), 404);
         $combineAssignedTargets = $type === 'ipcr' && $finishedId === null;
-        $ratedOnly = $combineAssignedTargets && request()->query('mode') === 'final';
+        // Explicit exports share the same filtered rows; older progress and archive links stay intact.
+        $mode = $finishedId === null ? request()->query('mode') : null;
+        abort_unless(in_array($mode, [null, 'draft', 'final'], true), 404);
+        $ratedOnly = $mode === 'final';
+        $draft = $mode === 'draft';
         $formRecords = $combineAssignedTargets ? $records->unique(function (Ipcr $report) {
             $periodId = app(\App\Services\PcrCompliance::class)->cycle($report)?->id;
             $officeId = $report->responsibleOffice()?->id;
@@ -294,13 +299,22 @@ class ReportController extends Controller
             return $report->office_target_id && ! $report->commitmentPlan && $periodId && $officeId
                 ? "assigned:{$report->employee_id}:{$officeId}:{$periodId}" : "report:{$report->id}";
         }) : $records;
-        $forms = $formRecords->map(fn ($record): array => app(PcrForm::class)->form($type, $record, $schoolPdf, $combineAssignedTargets, $ratedOnly));
+        $forms = $formRecords->map(fn ($record): array => app(PcrForm::class)->form($type, $record, $schoolPdf, $combineAssignedTargets, $ratedOnly, draft: $draft));
         if ($ratedOnly) {
             $forms = $forms->filter(fn (array $form) => $form['rows'] !== []);
             $formRecords = $formRecords->filter(fn ($record, $key) => $forms->has($key));
         }
         $headers = $this->headers();
-        $rows = $formRecords->map(fn ($record): array => $this->row($type, $record))->values()->all();
+        if ($mode) {
+            // The summary must never read raw totals for targets excluded by this export.
+            $headers = ['Form', 'Cycle', 'Office', 'Employee', 'Targets'];
+            $rows = $formRecords->map(fn ($record, $key) => [
+                strtoupper($type), $forms[$key]['evaluation_period'], app(PcrForm::class)->officeLabel($type, $record),
+                app(PcrForm::class)->employeeLabel($type, $record), (string) count($forms[$key]['rows']),
+            ])->values()->all();
+        } else {
+            $rows = $formRecords->map(fn ($record): array => $this->row($type, $record))->values()->all();
+        }
         if ($finishedId !== null && request()->user()->hasRole('Administrator')) {
             $rating = app(ApprovedPcrRatings::class)->summary($records->first());
             $headers[array_key_last($headers)] = $rating['label'] ?? 'Rating';
@@ -309,9 +323,10 @@ class ReportController extends Controller
         }
         $data = [
             'type' => $type,
-            'canExport' => $finishedId !== null || $this->canExport(),
+            'mode' => $mode,
+            'canExport' => $finishedId !== null || ($this->canExport() && (!$mode || $forms->isNotEmpty())),
             'archiveId' => $finishedId,
-            'title' => $this->titles[$type],
+            'title' => ($mode ? ucfirst($mode).' ' : '').$this->titles[$type],
             'generatedAt' => now(),
             'headers' => $headers,
             'rows' => $rows,
@@ -466,7 +481,8 @@ class ReportController extends Controller
 
     private function filename(string $type, string $extension, ?int $report = null): string
     {
-        return $type.'-report'.($report === null ? '' : '-'.$report).'-'.now()->format('Y-m-d').'.'.$extension;
+        $mode = $report === null ? request()->query('mode') : null;
+        return $type.($mode ? '-'.$mode : '').'-report'.($report === null ? '' : '-'.$report).'-'.now()->format('Y-m-d').'.'.$extension;
     }
 
     public function organizationalWorksheet(Upcr|Dpcr $report): array

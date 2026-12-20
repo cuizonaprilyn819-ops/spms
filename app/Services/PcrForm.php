@@ -48,16 +48,30 @@ class PcrForm
     /**
      * @return array<string, mixed>
      */
-    public function form(string $type, object $record, bool $schoolPdf, bool $combineAssignedTargets, bool $ratedOnly, bool $archive = false): array
+    public function form(string $type, object $record, bool $schoolPdf, bool $combineAssignedTargets, bool $ratedOnly, bool $archive = false, bool $draft = false): array
     {
         $targetLines = ($record->commitmentPlan ? $record->commitmentPlan->targets()->get() : $record->performanceTargets)
             ->loadMissing(['movs.analysis', 'accomplishments', 'evaluations']);
-        if ($ratedOnly) $targetLines = $targetLines->filter(fn ($target) => $record->isApproved() && $target->evaluations->isNotEmpty())->values();
-        $summaries = app(CommitmentPlanning::class)->summaries($targetLines->whereNotNull('commitment_plan_id'));
+        if ($record instanceof Ipcr && $ratedOnly) {
+            foreach ($targetLines as $target) {
+                $target->setRelation('evaluations', $target->evaluations->where('employee_id', $record->employee_id)->values());
+            }
+        }
+        $summaries = $draft ? collect() : app(CommitmentPlanning::class)->summaries($targetLines->whereNotNull('commitment_plan_id'));
+        $total = $targetLines->count();
+        if ($ratedOnly) {
+            $decisions = app(PcrDecisions::class);
+            $events = $record->commitmentPlan && !$record->isApproved() ? $decisions->latest($record->commitmentPlan) : collect();
+            $targetLines = $targetLines->filter(fn ($target) => $decisions->qualifies(
+                $record, $target, $summaries->get($target->id), $events->get($target->id)
+            ))->values();
+            $summaries = $summaries->only($targetLines->modelKeys());
+        }
+        $partial = $ratedOnly && (!$record->isApproved() || $total !== $targetLines->count());
         $files = new \Illuminate\Database\Eloquent\Collection($summaries->flatMap(fn ($s) => $s['outputs'])->unique('id')->all());
         $files->loadMissing('analysis');
-        $rows = $targetLines->map(fn ($target): array => $this->formRow($type, $record, $target, $summaries->get($target->id)))->values()->all();
-        $matrix = app(PcrTargetMatrix::class)->data($type, $record, $targetLines, $rows, $summaries, $combineAssignedTargets, $ratedOnly, $archive);
+        $rows = $targetLines->map(fn ($target): array => $this->formRow($type, $record, $target, $summaries->get($target->id), $ratedOnly))->values()->all();
+        $matrix = app(PcrTargetMatrix::class)->data($type, $record, $targetLines, $rows, $summaries, $combineAssignedTargets, $ratedOnly, $archive, $draft);
         $combined = $combineAssignedTargets && $record instanceof Ipcr && $record->office_target_id && $matrix['lines']->count() > 1;
         $rows = $matrix['lines']->map(function ($line) use ($type) {
             $row = $line['row'];
@@ -65,7 +79,7 @@ class PcrForm
 
             return $row;
         })->all();
-        if ($record instanceof Opcr) {
+        if ($record instanceof Opcr && !$ratedOnly && !$draft) {
             foreach (app(\App\Services\CampusPcrOverview::class)->saved($record)['rows'] ?? [] as $campusRow) {
                 if (str_starts_with($campusRow['id'], 'office-') || str_starts_with($campusRow['id'], 'performance-')) continue;
                 $rows[] = [$campusRow['title'], '', $campusRow['indicator'], ...array_fill(0, 8, '')];
@@ -80,25 +94,51 @@ class PcrForm
             $schoolFormat = app(\App\Services\OrganizationalSchoolFormat::class)->data($record, $targetLines, $matrix);
         }
 
+        if (($draft || $partial) && $schoolFormat) {
+            $schoolFormat = array_replace($schoolFormat, [
+                'approval_date' => '', 'average' => '', 'overall' => '', 'adjectival' => '', 'comments' => '',
+            ]);
+        }
+
+        $overall = null;
+        if ($ratedOnly && !$partial && !$combined && $record->commitmentPlan && $targetLines->isNotEmpty()) {
+            $overall = app(HrIpcrRating::class)->weighted($targetLines->map(function ($target) {
+                $evaluation = $target->evaluations->sortByDesc('created_at')->first();
+
+                return ['weight' => (float) $target->weight, 'rating' => (float) $evaluation->rating,
+                    'weighted' => (float) $evaluation->computed_rating];
+            }));
+            if ($overall) {
+                $overall = number_format($overall['score'], 2).' · '.\App\Models\Evaluation::finalAdjectivalRating($overall['score']);
+            }
+        }
+        $responsibleName = $record->commitmentPlan?->employee?->name ?? $record->commitmentPlan?->office?->head?->name;
+        if (!$draft && !$partial) $responsibleName = null;
+        $modeLabel = $draft ? 'Draft' : ($ratedOnly ? ($partial ? 'Final · Approved targets only' : 'Final') : '');
+        $heading = $schoolPdf && $type === 'dpcr' && !$modeLabel
+            ? 'DEVELOPMENT PERFORMANCE COMMITMENT AND REVIEW (DPCR)' : $this->formHeading($type);
+
         return [
-            'heading' => $schoolPdf && $type === 'dpcr'
-                ? 'DEVELOPMENT PERFORMANCE COMMITMENT AND REVIEW (DPCR)' : $this->formHeading($type),
+            'heading' => ($modeLabel ? $modeLabel.' — ' : '').$heading,
+            'mode_label' => $modeLabel,
+            'overall' => $overall,
+            'partial' => $partial,
             'school_format' => $schoolFormat,
-            'approved' => ! $combined && $record->isApproved(),
+            'approved' => !$draft && !$partial && ! $combined && $record->isApproved(),
             'linked_pcrs' => $record instanceof Ipcr ? app(\App\Services\ReportTargetContext::class)->linkedPcrs($record->upcr) : [],
             'strategic_program' => app(\App\Services\ReportTargetContext::class)->display($record)['strategic_program'] ?? null,
             'program_outcome' => app(\App\Services\ReportTargetContext::class)->display($record)['program_outcome'] ?? null,
             'success_indicators' => $ratedOnly ? null : $record->success_indicators,
-            'commitment' => $this->commitmentStatement($type, $record),
+            'commitment' => $this->commitmentStatement($type, $record, $responsibleName),
             'evaluation_period' => $this->periodLabel($type, $record),
-            'prepared_name' => (string) ($record->preparedBy?->name ?? $this->employeeLabel($type, $record)),
+            'prepared_name' => (string) ($responsibleName ?? $record->preparedBy?->name ?? $this->employeeLabel($type, $record)),
             'prepared_position' => $this->preparedPosition($type, $record),
             'reviewed_by' => $type === 'ipcr' ? ($record->commitmentPlan?->reviewer?->name ?? ($record->office_target_id ? $record->approvedBy?->name ?? 'Reviewer' : $record->upcr?->employee?->name ?? 'Reviewer')) : null,
             'approved_by' => (string) ($record->approvedBy?->name ?? $record->commitmentPlan?->reviewer?->name ?? $this->defaultApprover($type)),
             'approved_position' => $record->commitmentPlan
                 ? (($record->approvedBy ?? $record->commitmentPlan->reviewer)?->positionTitle?->title ?? 'Designated reviewer')
                 : $this->approvedPosition($type),
-            'approval_date' => $record->isApproved() ? $record->approved_at?->format('F j, Y') : null,
+            'approval_date' => !$draft && !$partial && $record->isApproved() ? $record->approved_at?->format('F j, Y') : null,
             'rating_scale' => ['5 - Outstanding', '4 - Very Satisfactory', '3 - Satisfactory', '2 - Unsatisfactory', '1 - Poor'],
             'rows' => $rows,
             'mov_appendix' => $matrix['appendix'],
@@ -121,7 +161,7 @@ class PcrForm
     /**
      * @return array<int, string>
      */
-    private function formRow(string $type, object $record, object $target, ?array $summary): array
+    private function formRow(string $type, object $record, object $target, ?array $summary, bool $ratedOnly): array
     {
         $latestAccomplishment = $target->accomplishments->sortByDesc('created_at')->first();
         $latestEvaluation = $target->evaluations
@@ -150,10 +190,23 @@ class PcrForm
                 $verified = $latest?->analysis?->isReady() ? ($latest->analysis->findings['verified_completed_value'] ?? null) : null;
                 $accomplishment .= '; AI-supported: '.($verified ?? 'Not established');
             }
-            if ($planningStatements !== '') $accomplishment .= "\n\n".$planningStatements;
+            if ($ratedOnly && !$target->contributes_only) {
+                $subject = $type === 'ipcr' ? 'I' : $record->commitmentPlan->office->name;
+                $validated = $summary['validated'];
+                $accomplishment = match ($target->measurement) {
+                    'count', 'shared' => $subject.' completed '.$validated.' '.((float) $validated === 1.0 ? \Illuminate\Support\Str::singular($target->unit) : $target->unit).' (target '.(float) $target->quantity.').',
+                    'rate' => $validated === null ? '' : $subject.' achieved '.$validated.'% (standard '.(float) $target->quantity.'%).',
+                    default => $planningStatements,
+                };
+                if ($type === 'ipcr' && $planningStatements && $accomplishment !== $planningStatements) {
+                    $accomplishment .= "\n".$planningStatements;
+                }
+            } elseif ($planningStatements !== '') {
+                $accomplishment .= "\n\n".$planningStatements;
+            }
             if ($outputs->isEmpty() && ! $latestAccomplishment && ! $latestEvaluation) $accomplishment = '';
             $source = $target->parent_target_id ? '; source #'.$target->parent_target_id : '';
-            $remarks = trim($remarks.' Root OPCR target #'.$target->root_target_id.$source.'; revision '.$target->plan_revision.($target->needs_reconciliation ? '; reconciliation required' : ''));
+            if (!$ratedOnly) $remarks = trim($remarks.' Root OPCR target #'.$target->root_target_id.$source.'; revision '.$target->plan_revision.($target->needs_reconciliation ? '; reconciliation required' : ''));
         }
 
         if ($type === 'ipcr') {
@@ -211,9 +264,9 @@ class PcrForm
         };
     }
 
-    private function commitmentStatement(string $type, object $record): string
+    private function commitmentStatement(string $type, object $record, ?string $responsibleName): string
     {
-        $name = $type === 'opcr' ? $record->preparedBy?->name : $this->employeeLabel($type, $record);
+        $name = $responsibleName ?? ($type === 'opcr' ? $record->preparedBy?->name : $this->employeeLabel($type, $record));
         $role = $this->preparedPosition($type, $record);
 
         return 'I, '.($name ?: 'employee').', '.$role.', commit to deliver and agree to be rated on the attainment of the following targets in accordance with the indicated measures for the period '.$this->periodLabel($type, $record).'.';

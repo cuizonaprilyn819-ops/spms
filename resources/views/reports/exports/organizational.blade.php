@@ -122,8 +122,8 @@
                     <p><strong>{{ $file['reference'] }}</strong> <a href="{{ $file['url'] }}">{{ $file['name'] }}</a>
                         @if (filled($file['description']))<br>{{ $file['description'] }}@endif
                     </p>
-                    @if(isset($ipcrEvidenceImages[$file['target_mov_id'] ?? null]))
-                        <img src="{{ $ipcrEvidenceImages[$file['target_mov_id']] }}" alt="{{ $file['name'] }}" style="max-width:640pt; max-height:320pt; margin-bottom:12pt">
+                    @if(isset($ipcrEvidenceImages[$file['image_id'] ?? $file['target_mov_id'] ?? null]))
+                        <img src="{{ $ipcrEvidenceImages[$file['image_id'] ?? $file['target_mov_id']] }}" alt="{{ $file['name'] }}" style="max-width:640pt; max-height:320pt; margin-bottom:12pt">
                     @endif
                 @endforeach
             @endif

@@ -3,21 +3,26 @@
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ $title }}</h2>
-                <p class="mt-1 text-sm text-gray-500">{{ $archiveId ? 'Approved report archived in Reports.' : 'Preview generated '.$generatedAt->format('F d, Y h:i A').'.' }}</p>
+                <p class="mt-1 text-sm text-gray-500">{{ $archiveId ? 'Approved report archived in Reports.' : match($mode) {
+                    'draft' => 'All assigned targets. Accomplishments, ratings, remarks and MOV stay blank.',
+                    'final' => 'Only reviewed, approved and rated targets. A partial list does not certify the whole report.',
+                    default => 'Progress preview with the latest submissions. Choose Draft or Final for your PCR.',
+                } }}</p>
             </div>
             <div class="flex flex-wrap gap-2">
-                @php($exportParams = $ratedOnly ? ['type' => $type, 'mode' => 'final'] : $type)
-                @if(!$archiveId && request()->filled('plan'))@php($exportParams = array_merge(is_array($exportParams) ? $exportParams : ['type' => $type], ['plan' => request()->query('plan')]))@endif
-                @if($type === 'ipcr' && !$archiveId)
-                    @php($modeParams = array_merge(['type' => 'ipcr'], $ratedOnly ? [] : ['mode' => 'final'], request()->filled('plan') ? ['plan' => request()->query('plan')] : []))
-                    <a class="spms-button spms-button-secondary" href="{{ route('reports.show', $modeParams) }}">{{ $ratedOnly ? 'View IPCR draft' : 'View final IPCR · Rated targets' }}</a>
+                @php($base = ['type' => $type] + (request()->filled('plan') ? ['plan' => request()->query('plan')] : []))
+                @php($exportParams = $base + ($mode ? ['mode' => $mode] : []))
+                @if(!$archiveId)
+                    @foreach(['draft' => 'Draft', 'final' => 'Final'] as $key => $label)
+                        <a class="spms-button {{ $mode === $key ? 'spms-button-primary' : 'spms-button-secondary' }}" @if($mode === $key) aria-current="page" @endif href="{{ route('reports.show', $base + ['mode' => $key]) }}">{{ $label }} {{ strtoupper($type) }}</a>
+                    @endforeach
                 @endif
                 @if($canExport)
                 <a href="{{ $archiveId ? route('reports.finished.pdf', [$type, $archiveId]) : route('reports.pdf', $exportParams) }}" class="rounded-lg bg-spms-navy px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-spms-navy-hover">Export PDF</a>
                 <a href="{{ $archiveId ? route('reports.finished.excel', [$type, $archiveId]) : route('reports.excel', $exportParams) }}" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Export Excel</a>
                 <a download href="{{ $archiveId ? route('reports.finished.word', [$type, $archiveId]) : route('reports.word', $exportParams) }}" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Export Word (.docx)</a>
                 @endif
-                <p class="text-xs text-gray-500">Generate anytime. Unrecorded accomplishments remain blank. Each generation is logged.</p>
+                <p class="text-xs text-gray-500">Each generation is logged.</p>
             </div>
         </div>
     </x-slot>
@@ -30,7 +35,11 @@
                 </div>
             </div>
 
-            @include('reports.partials.form-report')
+            @if($ratedOnly && !$forms)
+                <p class="rounded-xl border bg-white p-5">No targets have both approval and a rating yet. Open Draft to see your assignments.</p>
+            @else
+                @include('reports.partials.form-report')
+            @endif
         </div>
     </div>
 </x-app-layout>

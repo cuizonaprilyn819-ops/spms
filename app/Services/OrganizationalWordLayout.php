@@ -39,6 +39,7 @@ class OrganizationalWordLayout
                 $xpath->query('./w:pPr/w:spacing', $spacer)->item(0)->setAttributeNS(self::WORD, 'w:after', '100');
                 $root->insertBefore($spacer->cloneNode(true), $matrix);
             }
+            if (!empty($form['mode_label'])) $this->write($xpath, $elements[0], $form['heading']);
             $school = $form['school_format'];
             $parentPosition = implode(', ', array_filter([$school['approver_position'], $school['parent_office']]));
 
@@ -110,9 +111,9 @@ class OrganizationalWordLayout
                 $paragraph->appendChild($document->createElementNS(self::WORD, 'w:r'));
                 $this->write($xpath, $paragraph, $file['reference'].'. '.$file['name'].(filled($file['description']) ? "\n".$file['description'] : ''));
                 $root->appendChild($paragraph);
-                if (isset($images[$file['target_mov_id'] ?? null])) {
+                if (isset($images[$file['image_id'] ?? $file['target_mov_id'] ?? null])) {
                     $drawing = new DOMDocument;
-                    $xml = app(IpcrWordLayout::class)->image($images[$file['target_mov_id']], ++$drawingId);
+                    $xml = app(IpcrWordLayout::class)->image($images[$file['image_id'] ?? $file['target_mov_id']], ++$drawingId);
                     $drawing->loadXML('<w:body xmlns:w="'.self::WORD.'">'.$xml.'</w:body>', LIBXML_NONET);
                     $root->appendChild($document->importNode($drawing->documentElement->firstChild, true));
                 }

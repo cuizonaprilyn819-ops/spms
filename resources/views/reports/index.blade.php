@@ -24,7 +24,7 @@
             <x-target-deadlines />
             <section class="mb-6" aria-labelledby="generate-heading">
                 <h3 id="generate-heading" class="text-lg font-bold">Generate a report</h3>
-                <p class="mt-1 text-sm text-slate-500">Choose a report to preview it. Missing accomplishments stay blank. Each generation is logged.</p>
+                <p class="mt-1 text-sm text-slate-500">Choose Draft for all assigned targets, or Final for approved and rated targets. Open the report name to check progress.</p>
                 <div class="spms-report-options" data-action-plain>
                     @foreach($reports as $type => $title)
                         @php
@@ -33,11 +33,17 @@
                                 'upcr' => ['Unit', 'employees'], 'ipcr' => ['Individual', 'movs'],
                             };
                         @endphp
+                        <div>
                         <a href="{{ route('reports.show', $type) }}" class="spms-report-option" data-report="{{ $type }}">
                             <x-workspace-icon :section="$icon" />
                             <span><small>{{ $level }}</small><strong>Generate {{ strtoupper($type) }}</strong></span>
                             <span aria-hidden="true">→</span>
                         </a>
+                        <div class="mt-2 flex flex-wrap gap-2">
+                            <a class="spms-button spms-button-secondary" href="{{ route('reports.show', ['type' => $type, 'mode' => 'draft']) }}">Draft {{ strtoupper($type) }}</a>
+                            <a class="spms-button spms-button-primary" href="{{ route('reports.show', ['type' => $type, 'mode' => 'final']) }}">Final {{ strtoupper($type) }}</a>
+                        </div>
+                        </div>
                     @endforeach
                 </div>
             </section>

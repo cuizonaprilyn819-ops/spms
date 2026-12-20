@@ -23,6 +23,8 @@ use App\Services\AiAssistant;
 use App\Services\CommitmentPlanning;
 use App\Services\EvidenceAi;
 use App\Services\GuidedTargetPlanning;
+use App\Services\PcrDecisions;
+use App\Services\PcrSuggestions;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -238,7 +240,16 @@ class CommitmentPlanningController extends Controller
             $plan->report->setRelation('employee', $plan->employee);
         }
 
+        $suggestions = app(PcrSuggestions::class);
+        $indicators = $plan->state === 'approved' ? $suggestions->indicators($plan, $lines->pluck('target')) : [];
+        $reviewer = $plan->isPlannerAssigned() ? $plan->isAssignedReviewer($r->user()) : $plan->reviewer_id === $r->user()->id;
+        $reviewHints = $reviewer && $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isApproved()
+            ? $suggestions->reviews($lines) : [];
+        $savedScores = $reviewer ? Evaluation::whereIn('performance_target_id', $ids)
+            ->where('employee_id', $plan->responsibleUserId())->get()->keyBy('performance_target_id') : collect();
+
         return view('planning.show', [
+            'indicators' => $indicators, 'reviewHints' => $reviewHints, 'savedScores' => $savedScores,
             'plan' => $plan, 'lines' => $lines, 'sources' => $sources, 'canManage' => $canManage,
             'delegatedIds' => $delegatedIds, 'needsAssignmentPublication' => $needsAssignmentPublication,
             'offices' => $canAllocate ? Office::forCampus()->where('parent_office_id', $plan->office_id)->get(['id', 'name']) : collect(),
@@ -565,6 +576,10 @@ class CommitmentPlanningController extends Controller
             User::find($output->submitted_by)?->notify(new PlanningNotification($p, 'Supporting output was validated. Performance ratings remain separate.'));
         });
 
+        if (PcrSuggestions::enabled()) {
+            DB::afterCommit(fn () => app(PcrSuggestions::class)->onValidation($output->target));
+        }
+
         return back()->with('status', 'Output validated. Ratings remain a separate decision.');
     }
 
@@ -671,22 +686,53 @@ class CommitmentPlanningController extends Controller
                 && \App\Models\User::officeHeads()->whereKey($employeeId)->exists(), 403);
         }
         abort_unless($plan->state === 'approved' && $plan->cycle->isOpen() && $target->plan_revision === $plan->revision && ! $target->needs_reconciliation, 422);
-        $summary = $this->planning->summary($target);
-        abort_if($summary['outputs']->whereNull('validated_at')->isNotEmpty() || ($summary['outputs']->isEmpty() && max((float) $r->input('quality_rating'), (float) $r->input('efficiency_rating'), (float) $r->input('timeliness_rating')) > 0), 422, 'Validate supporting output before recording a positive rating.');
-        $d = $r->validate(['quality_rating' => ['required', 'numeric', 'min:0', 'max:5'], 'efficiency_rating' => ['required', 'numeric', 'min:0', 'max:5'], 'timeliness_rating' => ['required', 'numeric', 'min:0', 'max:5'], 'remarks' => ['nullable', 'string', 'max:5000']]);
-        if ($summary['validated'] !== null && $summary['validated'] <= 0) {
-            $d['quality_rating'] = $d['efficiency_rating'] = $d['timeliness_rating'] = 0;
-        }
-        $average = Evaluation::computeAverage($d['quality_rating'], $d['efficiency_rating'], $d['timeliness_rating']);
-        DB::transaction(function () use ($target, $plan, $r, $d, $average, $employeeId) {
-            CommitmentPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
-            abort_if($plan->report->status === 'approved', 422, 'The final performance report is already approved.');
-            Evaluation::updateOrCreate(['performance_target_id' => $target->id, 'employee_id' => $employeeId], [...$d, 'rated_by' => $r->user()->id, 'rating' => $average, 'computed_rating' => Evaluation::computeRating($average, $target->weight), 'adjectival_rating' => Evaluation::adjectivalRating($average)]);
-            $this->planning->event($plan, $r->user(), 'Performance rating recorded', ['target_id' => $target->id, 'ratings' => $d]);
-            User::find($employeeId)?->notify(new PlanningNotification($plan, 'A performance rating was recorded for '.$target->target.'.'));
+        $data = $r->validate([
+            'quality_rating' => ['required', 'numeric', 'min:0', 'max:5'],
+            'efficiency_rating' => ['required', 'numeric', 'min:0', 'max:5'],
+            'timeliness_rating' => ['required', 'numeric', 'min:0', 'max:5'],
+            'remarks' => ['nullable', 'string', 'max:5000'],
+            'approve_target' => ['sometimes', 'accepted'],
+        ]);
+        $approve = $r->boolean('approve_target');
+        unset($data['approve_target']);
+        DB::transaction(function () use ($target, $plan, $r, $data, $approve, $employeeId) {
+            $this->planning->lockRoot($plan);
+            $plan = CommitmentPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            $target->refresh();
+            $report = $plan->report()->lockForUpdate()->firstOrFail();
+            abort_if($report->isApproved() || $plan->state !== 'approved' || $target->plan_revision !== $plan->revision
+                || $target->needs_reconciliation || $employeeId !== $plan->responsibleUserId() || $plan->reviewer_id !== $r->user()->id,
+                422, 'The report changed. Reload the plan before rating.');
+            $summary = $this->planning->summary($target);
+            $outputs = $summary['outputs'];
+            abort_if($outputs->whereNull('validated_at')->isNotEmpty() || ($outputs->isEmpty()
+                && max($data['quality_rating'], $data['efficiency_rating'], $data['timeliness_rating']) > 0),
+                422, 'Validate supporting output before recording a positive rating.');
+            if ($approve) {
+                abort_unless($plan->isPlannerAssigned() && $plan->agreed_at && $report->status !== 'returned'
+                    && $report->prepared_by !== $r->user()->id && $outputs->isNotEmpty()
+                    && $outputs->every(fn ($out) => $out->validated_by && filled($out->evidence['name'] ?? null)),
+                    422, 'Accept the targets and validate the submitted MOV before approving this target.');
+                $line = collect([['target' => $target, 'summary' => $summary]]);
+                $issues = app(\App\Services\ReportEvidence::class)->issues($report, $line);
+                if ($issues) throw ValidationException::withMessages(['mov' => $issues]);
+            }
+            if ($summary['validated'] !== null && $summary['validated'] <= 0) {
+                $data['quality_rating'] = $data['efficiency_rating'] = $data['timeliness_rating'] = 0;
+            }
+            $average = Evaluation::computeAverage($data['quality_rating'], $data['efficiency_rating'], $data['timeliness_rating']);
+            $score = Evaluation::updateOrCreate(['performance_target_id' => $target->id, 'employee_id' => $employeeId],
+                [...$data, 'rated_by' => $r->user()->id, 'rating' => $average,
+                    'computed_rating' => Evaluation::computeRating($average, $target->weight),
+                    'adjectival_rating' => Evaluation::adjectivalRating($average)]);
+            $event = ['target_id' => $target->id, 'ratings' => $data];
+            if ($approve) $event['fingerprint'] = app(PcrDecisions::class)->fingerprint($target, $score->fresh(), $summary);
+            $action = $approve ? PcrDecisions::APPROVED : PcrDecisions::RATED;
+            $this->planning->event($plan, $r->user(), $action, $event);
+            User::find($employeeId)?->notify(new PlanningNotification($plan, $action.' for '.$target->target.'.'));
         });
 
-        return back()->with('status', 'Reviewer rating recorded separately from commitment approval.');
+        return back()->with('status', $approve ? 'Target approved and rated for the final PCR.' : 'Reviewer rating recorded separately from commitment approval.');
     }
 
     public function approvalEvidence(Request $r, CommitmentPlan $plan, PlanningEvent $event)
