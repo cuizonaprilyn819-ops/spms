@@ -18,7 +18,7 @@
         <a href="#assigned-targets" aria-current="location">My Targets</a>
     @endif
     <a href="#plans" @if(!$user->usesMyReports() && !$assignedOfficeTargets->total()) aria-current="location" @endif>My commitments</a>
-    @if($managesPlanning)<a href="#target-entry">Prepare targets</a>@endif
+    @if($canUploadOpcr)<a href="#target-entry">Prepare targets</a>@endif
     @if($canPropose)<a href="#proposals">Propose a target</a>@endif
     @if($hasReviews)<a href="#reviews">Targets to review</a>@endif
     @if($myProposals->isNotEmpty())<a href="#my-proposals">My proposals</a>@endif
@@ -33,7 +33,7 @@
         </a>
     @endif
 </div>
-@if($managesPlanning)
+@if($canUploadOpcr)
     @include('planning.target-entry')
 @endif
 @if($user->usesMyReports() || $assignedOfficeTargets->total())

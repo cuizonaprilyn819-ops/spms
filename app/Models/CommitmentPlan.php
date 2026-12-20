@@ -6,11 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class CommitmentPlan extends Model
 {
+    public const DOCUMENT_ASSIGNMENTS = ['planning_officer_assignment', 'campus_director_assignment'];
+
     protected $guarded = [];
 
     public function isPlannerAssigned(): bool
     {
-        return $this->approval_method === 'planning_officer_assignment';
+        return in_array($this->approval_method, self::DOCUMENT_ASSIGNMENTS, true);
     }
 
     public function responsibleUserId(): ?int

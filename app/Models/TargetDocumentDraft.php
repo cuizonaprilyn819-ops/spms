@@ -7,6 +7,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TargetDocumentDraft extends Model
 {
+    public function proposalVersion(): string
+    {
+        return hash('sha256', $this->getRawOriginal('proposal'));
+    }
+
     protected $fillable = ['proposal', 'office_target_id'];
 
     protected function casts(): array

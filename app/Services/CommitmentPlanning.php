@@ -63,19 +63,20 @@ class CommitmentPlanning
         }
     }
 
-    public function createPlan(User $actor, EvaluationCycle $cycle, Office $office, string $level, ?CommitmentPlan $parent, ?User $employee = null, ?string $reason = null, bool $documentAssignment = false): CommitmentPlan
+    public function createPlan(User $actor, EvaluationCycle $cycle, Office $office, string $level, ?CommitmentPlan $parent, ?User $employee = null, ?string $reason = null, bool $documentAssignment = false, ?DocumentCascade $cascade = null): CommitmentPlan
     {
-        if ($level !== 'ipcr' && ! $actor->hasAnyRole(['Administrator', 'Planning Officer'])) {
+        $shared = $documentAssignment && $cascade?->allows($actor, $cycle, $office);
+        if (!$shared && $level !== 'ipcr' && ! $actor->hasAnyRole(['Administrator', 'Planning Officer'])) {
             abort_unless($level === $actor->planningCommitmentType(), 403, 'Prepare the organizational report assigned to your role and office level.');
         }
         $reviewOnAssignment = $documentAssignment && DB::transactionLevel() > 0 && $level === 'opcr' && !$parent
             && $office->organization_scope === 'campus' && $actor->hasRole('Planning Officer');
         $directIpcr = $documentAssignment && DB::transactionLevel() > 0 && $level === 'ipcr'
-            && $actor->hasAnyRole(['Administrator', 'Planning Officer']) && $parent?->office_id === $office->id
+            && ($shared || $actor->hasAnyRole(['Administrator', 'Planning Officer'])) && $parent?->office_id === $office->id
             && $parent->isPlannerAssigned() && $office->organization_scope === 'campus';
         $directorIpcr = $directIpcr && $parent->level === 'opcr' && $office->head_id === $employee?->id
             && $employee?->hasRole('Campus Director') && $actor->hasRole('Planning Officer');
-        return DB::transaction(function () use ($actor, $cycle, $office, $level, $parent, $employee, $reason, $reviewOnAssignment, $directIpcr, $directorIpcr) {
+        return DB::transaction(function () use ($actor, $cycle, $office, $level, $parent, $employee, $reason, $reviewOnAssignment, $directIpcr, $directorIpcr, $shared) {
             $cycle = EvaluationCycle::whereKey($cycle->id)->lockForUpdate()->firstOrFail();
             if (! $cycle->planning_enabled || ! $cycle->isOpen()) {
                 $this->fail('Choose an open period with commitment planning enabled.');
@@ -86,16 +87,16 @@ class CommitmentPlanning
                 $this->fail('Use an activated multi-campus period for university and campus offices. Existing periods retain their workflow.');
             }
             $rootOffice = $this->organization->rootForOffice($cycle, $office);
-            abort_if($actor->secondaryOfficeAppointment && (int) $actor->office_id !== $office->id, 403, 'Switch to the office preparing this plan.');
+            abort_if(!$shared && $actor->secondaryOfficeAppointment && (int) $actor->office_id !== $office->id, 403, 'Switch to the office preparing this plan.');
             if ($level !== 'ipcr' && $employee) {
                 $this->fail('Choose a person only for an IPCR; organizational plans belong to their office.');
             }
-            abort_unless($this->organization->isOwner($actor, $office) || ($level === 'ipcr' && $employee?->is($actor)), 403);
+            abort_unless($shared || $this->organization->isOwner($actor, $office) || ($level === 'ipcr' && $employee?->is($actor)), 403);
             $reviewerId = $office->planning_reviewer_id;
             if ($directIpcr && $office->head_id !== $employee?->id && $office->planningReviewer?->hasRole('Campus Director')) {
                 $reviewerId = $office->head_id;
             }
-            if (($reviewerId === $actor->id && !$reviewOnAssignment && !$directorIpcr) || ($employee && $reviewerId === $employee->id)) {
+            if (($reviewerId === $actor->id && !$shared && !$reviewOnAssignment && !$directorIpcr) || ($employee && $reviewerId === $employee->id)) {
                 $this->fail('Assign a reviewer who is separate from the preparer and ratee.');
             }
             if ($level === 'opcr') {
@@ -141,7 +142,9 @@ class CommitmentPlanning
                 return $existing;
             }
             $model = self::REPORTS[$level] ?? abort(422);
-            $data = ['title' => strtoupper($level).' · '.$office->name.($employee ? ' · '.$employee->name : ''), 'prepared_by' => $actor->id, 'status' => 'draft'];
+            // The assigner is recorded on the plan and its events. The ratee owns the new report.
+            $reportOwner = $shared ? ($employee?->id ?? $office->head_id) : $actor->id;
+            $data = ['title' => strtoupper($level).' · '.$office->name.($employee ? ' · '.$employee->name : ''), 'prepared_by' => $reportOwner, 'status' => 'draft'];
             if ($level === 'opcr') {
                 $data += ['office_id' => $office->id, 'evaluation_cycle_id' => $cycle->id];
             }
@@ -163,9 +166,9 @@ class CommitmentPlanning
         });
     }
 
-    public function addTarget(CommitmentPlan $plan, User $actor, array $data, ?PerformanceTarget $parent = null): PerformanceTarget
+    public function addTarget(CommitmentPlan $plan, User $actor, array $data, ?PerformanceTarget $parent = null, ?DocumentCascade $cascade = null): PerformanceTarget
     {
-        abort_unless($this->organization->canPrepare($actor, $plan), 403);
+        abort_unless($cascade?->allows($actor, $plan->cycle, $plan->office) || $this->organization->canPrepare($actor, $plan), 403);
 
         return DB::transaction(function () use ($plan, $actor, $data, $parent) {
             $this->lockRoot($plan);
@@ -679,7 +682,7 @@ class CommitmentPlanning
                 if (! $projection->offices()->whereKey($plan->office_id)->exists()) {
                     $projection->offices()->syncWithoutDetaching([$plan->office_id => ['allocated_target_value' => $line->parentTarget?->quantity ?? $line->quantity]]);
                 }
-                $projection->assignedEmployees()->syncWithoutDetaching([$plan->employee_id => ['assigned_by' => $plan->prepared_by, 'accepted_at' => $plan->agreed_at, 'allocated_target_value' => $line->quantity, 'completed_value' => $summary['reported'] ?? 0]]);
+                $projection->assignedEmployees()->syncWithoutDetaching([$plan->employee_id => ['assigned_by' => $line->allocation_basis['confirmed_by'] ?? $plan->prepared_by, 'accepted_at' => $plan->agreed_at, 'allocated_target_value' => $line->quantity, 'completed_value' => $summary['reported'] ?? 0]]);
             }
         }
     }

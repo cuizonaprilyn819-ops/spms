@@ -15,6 +15,7 @@ use App\Models\WorkflowAudit;
 use App\Notifications\EmployeeTargetAssignedNotification;
 use App\Services\CommitmentPlanning;
 use App\Services\GuidedTargetPlanning;
+use App\Services\OpcrWorkspace;
 use App\Services\PlanningOrganization;
 use App\Services\TargetConflictReview;
 use App\Services\TargetDocumentAi;
@@ -28,11 +29,18 @@ use Illuminate\Validation\ValidationException;
 
 class TargetDocumentController extends Controller
 {
+    public function __construct(private OpcrWorkspace $workspace) {}
+
     public function index(Request $request)
     {
-        $documents = $request->user()->hasRole('Administrator')
-            ? TargetDocument::where('path', '!=', '')->latest()->paginate(10)
-            : TargetDocument::where('path', '!=', '')->where('created_by', $request->user()->id)->latest()->paginate(10);
+        $user = $request->user();
+        $roots = $this->workspace->roots($user);
+        abort_unless($user->hasAnyRole(['Administrator', 'Planning Officer']) || $roots->isNotEmpty(), 403);
+        $documents = $this->workspace->documents($user, $roots)
+            ->with(['uploader:id,name', 'workspaceOffice:id,name', 'evaluationCycle'])
+            ->withCount(['drafts', 'drafts as remaining_count' => fn ($drafts) => $drafts
+                ->whereNull('performance_target_id')->whereNull('office_target_id')])
+            ->latest('id')->paginate(10);
 
         return view('target-documents.index', [
             'documents' => $documents,
@@ -89,6 +97,7 @@ class TargetDocumentController extends Controller
         $data = $request->validate([
             'evaluation_cycle_id' => ['required', Rule::exists('evaluation_cycles', 'id')->where('status', EvaluationCycle::STATUS_OPEN)],
             'file' => ['required', 'file', 'mimes:pdf,doc,docx,xls,xlsx', 'extensions:pdf,doc,docx,xls,xlsx', 'max:'.TargetDocument::MAX_UPLOAD_KIB],
+            'workspace_office_id' => ['nullable', 'integer', 'min:1'],
         ]);
         $file = $data['file'];
         $hash = hash_file('sha256', $file->getRealPath());
@@ -105,14 +114,32 @@ class TargetDocumentController extends Controller
                 $cycle = EvaluationCycle::whereKey($data['evaluation_cycle_id'])->lockForUpdate()->firstOrFail();
                 abort_unless($cycle->isOpen(), 422, 'The evaluation period has closed.');
 
-                // Serialize uploads for a period, including simultaneous retries.
-                return TargetDocument::firstOrCreate([
+                $user = $request->user();
+                $root = $this->workspace->uploadRoot($user, $cycle, $data['workspace_office_id'] ?? null);
+                if ($root) $cycle->ensurePcrCreationOpen();
+
+                // The period lock serializes both uploaders. Never move a private file into a shared workspace.
+                $sameFile = TargetDocument::where('evaluation_cycle_id', $cycle->id)->where('content_hash', $hash);
+                if ($root && ($shared = (clone $sameFile)->where('workspace_office_id', $root->id)->first())) {
+                    return $shared;
+                }
+                if ($owned = $sameFile->where('created_by', $user->id)->first()) {
+                    if ($owned->workspace_office_id !== $root?->id) {
+                        throw ValidationException::withMessages(['file' => 'This file already exists in another workspace or your private uploads. Open the original in Previously uploaded documents.']);
+                    }
+                    return $owned;
+                }
+                $document = TargetDocument::create([
                     'created_by' => $request->user()->id,
+                    'workspace_office_id' => $root?->id,
                     'evaluation_cycle_id' => $cycle->id,
                     'content_hash' => $hash,
-                ], [
                     'original_name' => basename($file->getClientOriginalName()), 'path' => $path, 'mime_type' => $mime,
                 ]);
+                if ($root) {
+                    WorkflowAudit::record($document, 'Campus OPCR uploaded', null, $document->only('original_name', 'evaluation_cycle_id', 'workspace_office_id'));
+                }
+                return $document;
             });
         } catch (\Throwable $exception) {
             Storage::disk('local')->delete($path);
@@ -120,6 +147,7 @@ class TargetDocumentController extends Controller
         }
         if (! $document->wasRecentlyCreated) {
             Storage::disk('local')->delete($path);
+            return redirect()->route('target-documents.show', $document)->with('status', 'This file is already here. Continue from the first unassigned target.');
         }
 
         return redirect()->route('target-documents.show', $document);
@@ -162,7 +190,8 @@ class TargetDocumentController extends Controller
         return view($document->isManual() ? 'target-documents.carry-forward' : 'target-documents.show', ['document' => $document,
             'showCheck' => $showCheck, 'assignmentCheck' => $scan && app(TargetConflictReview::class)->canView($request->user(), $scan) ? $scan : null,
             'officeMatches' => $request->session()->get("office_matches.{$request->user()->id}.{$document->id}", []),
-            'pendingAssignmentApproval' => app(\App\Services\AssignmentApproval::class)->plansForDocument($document)->where('state', 'draft')->exists(),
+            'pendingAssignmentApproval' => $request->user()->hasAnyRole(['Administrator', 'Planning Officer'])
+                && app(\App\Services\AssignmentApproval::class)->plansForDocument($document)->where('state', 'draft')->exists(),
             ...$options]);
     }
 
@@ -191,8 +220,9 @@ class TargetDocumentController extends Controller
     private function assignmentOptions(Request $request, TargetDocument $document): array
     {
         $assignmentPlans = CommitmentPlan::where('evaluation_cycle_id', $document->evaluation_cycle_id)->where('level', 'opcr')
-            ->whereNull('parent_id')->where(fn ($q) => $q->where('state', 'draft')->orWhere(fn ($published) => $published->where('state', 'approved')->where('approval_method', 'planning_officer_assignment')))->with('office')->get()
-            ->filter(fn ($plan) => $document->evaluationCycle->isOpen() && app(PlanningOrganization::class)->canPrepare($request->user(), $plan));
+            ->when($document->workspace_office_id, fn ($q, $id) => $q->where('office_id', $id))
+            ->whereNull('parent_id')->where(fn ($q) => $q->where('state', 'draft')->orWhere(fn ($published) => $published->where('state', 'approved')->whereIn('approval_method', CommitmentPlan::DOCUMENT_ASSIGNMENTS)))->with('office')->get()
+            ->filter(fn ($plan) => $document->evaluationCycle->isOpen() && ($document->workspace_office_id || app(PlanningOrganization::class)->canPrepare($request->user(), $plan)));
         $assignmentPlan = $this->documentPlan($request, $document, $assignmentPlans);
         $actor = $request->user();
         $newRoot = null;
@@ -200,16 +230,17 @@ class TargetDocumentController extends Controller
         $cycle = $document->evaluationCycle;
         if (!$assignmentPlan && $assignmentPlans->isEmpty() && $cycle->planning_enabled && $cycle->isOpen() && !$cycle->usesUniversityOpcr()) {
             $org = app(PlanningOrganization::class);
-            $roots = Office::whereIn('id', $org->rootOfficeIds($cycle))->whereIn('id', $org->ownedOfficeIds($actor))->get();
+            $roots = Office::whereIn('id', $org->rootOfficeIds($cycle))->whereIn('id', $org->ownedOfficeIds($actor))
+                ->when($document->workspace_office_id, fn ($q, $id) => $q->whereKey($id))->get();
             if ($roots->count() === 1) {
                 $candidate = $roots->first();
                 try {
                     $org->verify($candidate);
                     $cycle->ensurePcrCreationOpen();
-                    if ($candidate->planning_reviewer_id === $actor->id && !($actor->hasRole('Planning Officer') && $candidate->organization_scope === 'campus')) {
+                    if (!$document->workspace_office_id && $candidate->planning_reviewer_id === $actor->id && !($actor->hasRole('Planning Officer') && $candidate->organization_scope === 'campus')) {
                         $setupIssue = 'The campus OPCR needs a reviewer other than the preparer.';
                     } elseif (!CommitmentPlan::where('evaluation_cycle_id', $cycle->id)->where('office_id', $candidate->id)->where('level', 'opcr')->exists()
-                        && $org->isOwner($actor, $candidate)) {
+                        && ($document->workspace_office_id || $org->isOwner($actor, $candidate))) {
                         $newRoot = $candidate;
                     }
                 } catch (ValidationException $e) {
@@ -222,16 +253,18 @@ class TargetDocumentController extends Controller
         $root = $assignmentPlan?->office ?? $newRoot;
         $assignment = app(\App\Services\DocumentTargetAssignment::class);
         $director = $root ? $assignment->director($actor, $root) : null;
+        $scope = $document->workspaceOffice ? $this->workspace->officeIds($document->workspaceOffice) : null;
         $directory = $assignment->directory($actor);
-        $assignmentPeople = $assignment->recipients($actor, $directory);
-        $assignmentOffices = $root ? $assignment->offices($actor, $root) : collect();
+        if ($scope) $directory = $directory->whereIn('office_id', $scope);
+        $assignmentPeople = $assignment->recipients($actor, $directory, $scope);
+        $assignmentOffices = $root ? $assignment->offices($actor, $root, $scope) : collect();
         if ($root) {
             $assignmentPeople = $assignmentPeople->whereIn('office_id', $actor->is_demo
                 ? $assignmentPeople->filter(fn ($person) => in_array($root->id, app(PlanningOrganization::class)->ancestors($person->office), true))->pluck('office_id')
                 : $assignmentOffices->pluck('id'));
         }
         $previewOnly = !$root || (!$director && $assignmentPeople->isEmpty() && $assignmentOffices->isEmpty());
-        if ($previewOnly && !$actor->is_demo && $document->evaluationCycle->planning_enabled) {
+        if (!$scope && $previewOnly && !$actor->is_demo && $document->evaluationCycle->planning_enabled) {
             $assignmentOffices = Office::forCampus()->whereIn('id', app(PlanningOrganization::class)->ownedOfficeIds($actor))->orderBy('name')->get();
         }
 
@@ -270,6 +303,7 @@ class TargetDocumentController extends Controller
         $byOffice = $request->input('recipient_type') === 'office';
         $field = $byOffice ? 'office_shares' : 'person_shares';
         $data = $request->validate(CommitmentPlanningController::targetRules() + [
+            'proposal_version' => ['sometimes', 'string', 'max:64'],
             'plan_id' => ['nullable', 'integer', Rule::exists('commitment_plans', 'id')],
             'recipient_type' => ['sometimes', Rule::in(['office', 'individual'])],
             $field => ['required', 'array', 'min:1', 'max:100'],
@@ -286,9 +320,21 @@ class TargetDocumentController extends Controller
         ]);
         $assigned = DB::transaction(function () use ($request, $draft, $assignment, $data, $field, $byOffice) {
             $cycle = EvaluationCycle::lockForUpdate()->findOrFail($draft->document->evaluation_cycle_id);
-            $current = $draft->document->drafts()->lockForUpdate()->findOrFail($draft->id);
+            $document = TargetDocument::lockForUpdate()->findOrFail($draft->target_document_id);
+            $document->setRelation('evaluationCycle', $cycle);
+            $this->authorizeDocument($request, $document);
+            $current = $document->drafts()->lockForUpdate()->findOrFail($draft->id);
             if ($current->performance_target_id || $current->office_target_id) {
                 return false;
+            }
+            if ($document->status !== 'review') {
+                throw ValidationException::withMessages(['assignment' => 'Wait for document analysis to finish, then refresh the page.']);
+            }
+            if ($document->workspace_office_id) {
+                $cycle->ensurePcrCreationOpen();
+                if ($request->filled('proposal_version') && !hash_equals($current->proposalVersion(), (string) $request->input('proposal_version'))) {
+                    return 'changed';
+                }
             }
             if (isset($data['plan_id'])) {
                 $plan = CommitmentPlan::findOrFail($data['plan_id']);
@@ -298,12 +344,13 @@ class TargetDocumentController extends Controller
                 if ($options['previewOnly']) {
                     throw ValidationException::withMessages(['setup' => $options['setupIssue'] ?? 'Verify the campus OPCR and recipients before assigning.']);
                 }
-                $plan = $options['assignmentPlan'] ?? app(CommitmentPlanning::class)->createPlan($request->user(), $cycle, $options['newRoot'], 'opcr', null, documentAssignment: true);
+                $plan = $options['assignmentPlan'] ?? app(CommitmentPlanning::class)->createPlan($request->user(), $cycle, $options['newRoot'], 'opcr', null,
+                    documentAssignment: true, cascade: \App\Services\DocumentCascade::forDocument($document, $request->user()));
             }
             $shares = $data[$field];
-            unset($data['plan_id'], $data[$field], $data['confirmed'], $data['recipient_type']);
+            unset($data['plan_id'], $data[$field], $data['confirmed'], $data['recipient_type'], $data['proposal_version']);
             try {
-                return $assignment->assign($draft, $plan, $request->user(), $data, $shares, $byOffice);
+                return $assignment->assign($current->setRelation('document', $document), $plan, $request->user(), $data, $shares, $byOffice);
             } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
                 if ($exception->getStatusCode() !== 422) {
                     throw $exception;
@@ -311,6 +358,10 @@ class TargetDocumentController extends Controller
                 throw ValidationException::withMessages(['assignment' => $exception->getMessage() ?: 'Check the selected office, parent plan and evaluation period.']);
             }
         });
+        if ($assigned === 'changed') {
+            return redirect(route('target-documents.show', $draft->document).'#assign-target-'.$draft->id)
+                ->with('status', 'This suggestion changed while you were reviewing it. Review the latest details before assigning.');
+        }
         if ($assigned && config('spms.target_assistance.enabled')) {
             // The assignment is committed. A failed advisory scan must never prompt a second assignment.
             try {
@@ -337,9 +388,13 @@ class TargetDocumentController extends Controller
     public function destroy(Request $request, TargetDocument $document)
     {
         $this->authorizeDocument($request, $document);
+        abort_unless($document->created_by === $request->user()->id || $request->user()->hasRole('Administrator'), 403);
         abort_if($document->isManual(), 404);
         DB::transaction(function () use ($document) {
             $locked = TargetDocument::whereKey($document->id)->lockForUpdate()->firstOrFail();
+            if ($locked->workspace_office_id && $locked->drafts()->whereNotNull('performance_target_id')->exists()) {
+                throw ValidationException::withMessages(['document' => 'Keep the shared OPCR as the source for assigned targets.']);
+            }
             if ($locked->status === 'analyzing' && $locked->updated_at->gt(now()->subMinutes(10))) {
                 throw ValidationException::withMessages(['document' => 'Wait for document analysis to finish before deleting this file.']);
             }
@@ -421,6 +476,7 @@ class TargetDocumentController extends Controller
                 $after = [];
                 foreach ($result['mappings'] as $mapping) {
                     $draft = TargetDocumentDraft::whereKey($drafts[$mapping['target_index']]->id)->lockForUpdate()->firstOrFail();
+                    if ($locked->workspace_office_id && ($draft->performance_target_id || $draft->office_target_id)) continue;
                     $before[$draft->id] = $draft->proposal;
                     $changes = \Illuminate\Support\Arr::only($mapping, ['program', 'program_outcome', 'goal_hierarchy']);
                     if ($draft->proposal['goal_category_reviewed'] ?? false) {
@@ -464,6 +520,9 @@ class TargetDocumentController extends Controller
             $heading = $anchor->goalGroupHeading();
             $drafts = $allDrafts->filter(fn ($draft) => $draft->goalGroupHeading() === $heading);
             $hasLinkedTargets = $drafts->contains(fn ($draft) => $draft->office_target_id || $draft->performance_target_id);
+            if ($source->workspace_office_id && $hasLinkedTargets) {
+                throw ValidationException::withMessages(['goal_group' => 'Assigned goals must be changed through an amendment.']);
+            }
             $currentWeight = $anchor->proposal['goal_hierarchy']['category_weight'] ?? null;
             $currentWeight = $currentWeight === null ? null : (float) $currentWeight;
             $requestedWeight = isset($data['goal_category_weight']) ? (float) $data['goal_category_weight'] : null;
@@ -534,6 +593,9 @@ class TargetDocumentController extends Controller
     public function review(Request $request, TargetDocumentDraft $draft, GuidedTargetPlanning $guided)
     {
         $this->authorizeDocument($request, $draft->document);
+        if ($draft->document->workspace_office_id) {
+            return redirect(route('target-documents.show', $draft->document).'#assign-target-'.$draft->id);
+        }
         if (! $draft->document->isManual()) {
             $document = $draft->document;
             $drafts = $document->drafts()->orderBy('id')->get();
@@ -686,6 +748,9 @@ class TargetDocumentController extends Controller
 
     private function authorizeDocument(Request $request, TargetDocument $document): void
     {
-        abort_unless($request->user()->hasRole('Administrator') || $document->created_by === $request->user()->id, 403);
+        $this->workspace->authorize($request->user(), $document);
+        if ($document->workspace_office_id && !$request->isMethodSafe()) {
+            $document->evaluationCycle->ensurePcrCreationOpen();
+        }
     }
 }

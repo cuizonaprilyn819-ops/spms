@@ -38,16 +38,16 @@ class DocumentTargetAssignment
         return $directory;
     }
 
-    public function recipients(User $actor, ?\Illuminate\Support\Collection $directory = null): \Illuminate\Support\Collection
+    public function recipients(User $actor, ?\Illuminate\Support\Collection $directory = null, ?array $scope = null): \Illuminate\Support\Collection
     {
-        $people = ($directory ?? $this->directory($actor))->filter(function ($person, $key) use ($actor, $directory) {
+        $people = ($directory ?? $this->directory($actor))->filter(function ($person, $key) use ($actor, $directory, $scope) {
             // AI personnel IDs identify a user, so do not send ambiguous alternate IDs.
             if ($directory === null && $key !== $person->id) return false;
             return $person->office?->is_active && $person->office->hierarchy_verified_at && trim($person->planning_duties ?? '') !== ''
                 && ($person->office->planning_level === 'unit'
                     || ($person->office->planning_level === 'division' && ($person->office->head_id === $person->id
                         || (!$actor->is_demo && $person->hasRole('Employee')))))
-                && $this->planning->organization->isOwner($actor, $person->office)
+                && ($scope ? in_array($person->office_id, $scope, true) : $this->planning->organization->isOwner($actor, $person->office))
                 && (! $actor->is_demo || ($person->is_demo && $person->hasAnyRole(['Division Head', 'Unit Head', 'Employee'])));
         });
         return $directory === null ? new \Illuminate\Database\Eloquent\Collection($people->values()->all()) : $people;
@@ -64,12 +64,12 @@ class DocumentTargetAssignment
             && filled($head->planning_duties) ? $head : null;
     }
 
-    public function offices(User $actor, Office $root): \Illuminate\Support\Collection
+    public function offices(User $actor, Office $root, ?array $scope = null): \Illuminate\Support\Collection
     {
         if ($actor->is_demo) {
             return collect();
         }
-        return Office::whereIn('id', $this->planning->organization->ownedOfficeIds($actor))
+        return Office::whereIn('id', $scope ?? $this->planning->organization->ownedOfficeIds($actor))
             ->where('is_active', true)->whereNotNull('hierarchy_verified_at')
             ->whereIn('planning_level', ['division', 'unit'])->with('parentOffice.parentOffice')->orderBy('name')->get()
             ->filter(function ($office) use ($root) {
@@ -83,11 +83,12 @@ class DocumentTargetAssignment
         return DB::transaction(function () use ($draft, $root, $actor, $data, $shares, $byOffice) {
             $this->planning->lockRoot($root);
             $draft = TargetDocumentDraft::whereKey($draft->id)->lockForUpdate()->firstOrFail();
+            $cascade = DocumentCascade::forDocument($draft->document, $actor);
             abort_unless($root->level === 'opcr' && ! $root->parent_id
                 && $root->evaluation_cycle_id === $draft->document->evaluation_cycle_id
-                && $this->planning->organization->canPrepare($actor, $root), 403);
+                && ($cascade ? $root->office_id === $cascade->rootId : $this->planning->organization->canPrepare($actor, $root)), 403);
             $approval = app(AssignmentApproval::class);
-            $approval->openForAssignment($root, $actor);
+            $approval->openForAssignment($root, $actor, $cascade);
             $review = \Illuminate\Support\Arr::only($data, ['review_hierarchy', 'review_program', 'review_program_outcome']);
             $data = \Illuminate\Support\Arr::except($data, array_keys($review));
             abort_if($draft->performance_target_id || $draft->office_target_id, 422, 'This target was already assigned.');
@@ -100,8 +101,8 @@ class DocumentTargetAssignment
             }
             $director = $byOffice ? null : $this->director($actor, $root->office);
             $includesDirector = $director && $shares->has($director->id);
-            $recipients = $byOffice ? $this->offices($actor, $root->office)->toBase()->keyBy('id')->only($shares->keys()->all())
-                : $this->recipients($actor, $this->directory($actor))->only($shares->keys()->all());
+            $recipients = $byOffice ? $this->offices($actor, $root->office, $cascade?->officeIds)->toBase()->keyBy('id')->only($shares->keys()->all())
+                : $this->recipients($actor, $this->directory($actor), $cascade?->officeIds)->only($shares->keys()->all());
             if ($includesDirector) {
                 $this->planning->organization->verify($root->office);
                 $recipients->put($director->id, $director);
@@ -155,8 +156,8 @@ class DocumentTargetAssignment
                 $paths[$recipient->id] = $path;
             }
             $departments = collect($paths)->filter()->map(fn ($path) => reset($path))->unique('id');
-            $reason = $byOffice ? 'Planning Officer confirmed office responsibility from the document.'
-                : 'Planning Officer reviewed document responsibility and personnel duties on the document assignment page.';
+            $reason = $byOffice ? 'Office responsibility confirmed from the document.'
+                : 'Document responsibility and personnel duties reviewed during assignment.';
             $directorOnly = $includesDirector && $recipients->count() === 1;
             $normalized = $directorOnly ? [...$data, 'scope_metadata' => [
                 'coverage' => 'campus', 'campus_ids' => [$root->office->campus_id], 'recipient_ids' => [$root->office_id],
@@ -168,8 +169,8 @@ class DocumentTargetAssignment
             if ($includesDirector && !$directorOnly) {
                 $normalized['scope_metadata']['direct_employee_id'] = $director->id;
             }
-            $source = $this->planning->addTarget($root, $actor, $normalized);
-            $approval->publish($root, $actor);
+            $source = $this->planning->addTarget($root, $actor, $normalized, cascade: $cascade);
+            $approval->publish($root, $actor, $cascade);
             $basis = ['document_draft_id' => $draft->id, 'confirmed_by' => $actor->id, 'period_id' => $root->evaluation_cycle_id];
             $targets = [$root->office_id => $source];
             $plans = [$root->office_id => $root];
@@ -181,14 +182,14 @@ class DocumentTargetAssignment
                     if (! isset($plans[$office->id])) {
                         $this->eligibility($parentTarget, $office->id, null, $actor, $reason);
                         $level = ['division' => 'dpcr', 'unit' => 'upcr'][$office->planning_level] ?? abort(422);
-                        $plan = $this->planning->createPlan($actor, $root->cycle, $office, $level, $parent);
+                        $plan = $this->planning->createPlan($actor, $root->cycle, $office, $level, $parent, documentAssignment: true, cascade: $cascade);
                         $plan->refresh();
-                        $approval->openForAssignment($plan, $actor);
+                        $approval->openForAssignment($plan, $actor, $cascade);
                         abort_unless($plan->parent_id === $parent->id, 422);
                         $targets[$office->id] = $this->planning->addTarget($plan, $actor,
                             ['target' => $data['target'], 'quantity' => $branches[$office->id], 'weight' => $data['weight'],
-                                'allocation_basis' => $basis + ['confirmed_quantity' => $branches[$office->id]]], $parentTarget);
-                        $approval->publish($plan, $actor);
+                                'allocation_basis' => $basis + ['confirmed_quantity' => $branches[$office->id]]], $parentTarget, $cascade);
+                        $approval->publish($plan, $actor, $cascade);
                         $plans[$office->id] = $plan;
                     }
                     $parent = $plans[$office->id];
@@ -201,14 +202,14 @@ class DocumentTargetAssignment
                 $this->eligibility($parentTarget, $person->office_id, $person->id, $actor, $reason);
                 $personal = $this->planning->createPlan($actor, $root->cycle, $person->office, 'ipcr', $parent, $person,
                     $person->office->head_id === $person->id ? 'Personal deliverable assigned from the uploaded source at the head’s actual office level.' : null,
-                    documentAssignment: true);
+                    documentAssignment: true, cascade: $cascade);
                 $personal->refresh();
-                $approval->openForAssignment($personal, $actor);
+                $approval->openForAssignment($personal, $actor, $cascade);
                 abort_unless($personal->parent_id === $parent->id, 422);
                 $line = $this->planning->addTarget($personal, $actor, ['target' => $data['target'],
                     'quantity' => $shares[$person->id], 'weight' => $data['weight'],
-                    'allocation_basis' => $basis + ['confirmed_quantity' => $shares[$person->id]]], $parentTarget);
-                $approval->publish($personal, $actor);
+                    'allocation_basis' => $basis + ['confirmed_quantity' => $shares[$person->id]]], $parentTarget, $cascade);
+                $approval->publish($personal, $actor, $cascade);
                 $personalAssignments[] = [$person, $personal, $line];
             }
             $rules = app(TargetConflictRules::class);
@@ -235,6 +236,12 @@ class DocumentTargetAssignment
                 }
             }
             $draft->forceFill(['performance_target_id' => $source->id, 'proposal' => $reviewed])->save();
+            if ($cascade) {
+                \App\Models\WorkflowAudit::record($draft->document, 'OPCR target reviewed and assigned', $original, [
+                    'draft_id' => $draft->id, 'target_id' => $source->id, 'reviewed' => $data, 'details' => $review,
+                    'recipient_type' => $byOffice ? 'office' : 'individual', 'shares' => $appointmentShares,
+                ]);
+            }
             $this->planning->event($root, $actor, 'Document target assigned and approved', ['document_draft_id' => $draft->id,
                 'reviewed_target' => $data, 'reviewed_hierarchy' => $review, 'recipient_type' => $byOffice ? 'office' : 'individual', 'shares' => $appointmentShares]);
 

@@ -40,11 +40,10 @@ class AssignmentApproval
     }
 
     // Only the document assignment transaction may append to this approval mode.
-    public function openForAssignment(CommitmentPlan $plan, User $actor): void
+    public function openForAssignment(CommitmentPlan $plan, User $actor, ?DocumentCascade $cascade = null): void
     {
         abort_unless(DB::transactionLevel() > 0, 500);
-        abort_unless($actor->hasAnyRole(['Administrator', 'Planning Officer'])
-            && $this->planning->organization->canPrepare($actor, $plan), 403);
+        $this->authorizeAssignment($plan, $actor, $cascade);
         $plan->refresh();
         $report = $plan->report->newQuery()->whereKey($plan->report_id)->lockForUpdate()->firstOrFail();
         $plan->setRelation('report', $report);
@@ -62,11 +61,16 @@ class AssignmentApproval
         $this->planning->writable($plan);
     }
 
-    public function publish(CommitmentPlan $plan, User $actor): void
+    private function authorizeAssignment(CommitmentPlan $plan, User $actor, ?DocumentCascade $cascade): void
+    {
+        abort_unless($cascade ? $cascade->allows($actor, $plan->cycle, $plan->office)
+            : ($actor->hasAnyRole(['Administrator', 'Planning Officer']) && $this->planning->organization->canPrepare($actor, $plan)), 403);
+    }
+
+    public function publish(CommitmentPlan $plan, User $actor, ?DocumentCascade $cascade = null): void
     {
         abort_unless(DB::transactionLevel() > 0, 500);
-        abort_unless($actor->hasAnyRole(['Administrator', 'Planning Officer'])
-            && $this->planning->organization->canPrepare($actor, $plan), 403);
+        $this->authorizeAssignment($plan, $actor, $cascade);
         $this->planning->writable($plan);
         $lines = $plan->targets()->get();
         if ($lines->isEmpty() || $lines->sum('weight') > 100.001 || $lines->contains('needs_reconciliation', true)) {
@@ -90,15 +94,16 @@ class AssignmentApproval
                 abort_if($driver?->capacity !== null && $line->quantity > $driver->capacity, 422, 'The allocation exceeds the recorded capacity.');
             }
         }
+        $director = $cascade && $actor->hasRole('Campus Director');
         $plan->update(['state' => 'approved', 'approved_at' => now(), 'approved_revision' => $plan->revision,
-            'approval_method' => 'planning_officer_assignment', 'assignment_approved_by' => $actor->id]);
+            'approval_method' => $director ? 'campus_director_assignment' : 'planning_officer_assignment', 'assignment_approved_by' => $actor->id]);
         if ($plan->employee_id) {
             // The employee owns preparation of the performance report; the audit identifies the assigning officer.
             $plan->report->update(['prepared_by' => $plan->employee_id]);
         }
         $plan->unsetRelation('targets');
         $this->planning->project($plan);
-        $this->planning->event($plan, $actor, 'Assignment approved by Planning Officer', [
+        $this->planning->event($plan, $actor, $director ? 'Assignment approved by Campus Director' : 'Assignment approved by Planning Officer', [
             'target_ids' => $lines->modelKeys(), 'employee_acceptance_required' => (bool) $plan->employee_id,
             'approval_scope' => 'Commitments only; no external signatures, MOV validation, ratings or final performance approval recorded.',
         ]);

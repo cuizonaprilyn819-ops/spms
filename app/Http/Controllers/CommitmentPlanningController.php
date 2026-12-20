@@ -149,7 +149,21 @@ class CommitmentPlanningController extends Controller
             ->whereNull('proposal->kind')->where(fn ($query) => $query
                 ->where('submitted_by', $user->id)->orWhereIn('review_office_id', $ownedIds))->latest()->get();
 
+        $workspace = app(\App\Services\OpcrWorkspace::class);
+        $roots = $workspace->roots($user);
+        $uploadCycles = $cycles->filter(fn ($cycle) => $cycle->isOpen() &&
+            ($managesPlanning || $workspace->forCycle($roots, $cycle)->isNotEmpty()));
+        $sharedRoots = $uploadCycles->mapWithKeys(fn ($cycle) => [$cycle->id => $workspace->forCycle($roots, $cycle)
+            ->map->only(['id', 'name'])->values()]);
         return view('planning.index', [
+            'uploadCycles' => $uploadCycles, 'sharedRoots' => $sharedRoots,
+            'canUploadOpcr' => $managesPlanning || $roots->isNotEmpty(),
+            'sharedUploads' => $roots->isEmpty() ? collect() : $workspace->documents($user, $roots)
+                ->whereNotNull('workspace_office_id')->whereIn('evaluation_cycle_id', $uploadCycles->modelKeys())
+                ->with(['workspaceOffice:id,name', 'evaluationCycle', 'uploader:id,name'])
+                ->withCount(['drafts', 'drafts as remaining_count' => fn ($drafts) => $drafts
+                    ->whereNull('office_target_id')->whereNull('performance_target_id')])
+                ->latest('id')->limit(5)->get(),
             'plans' => $plans,
             'assignedOfficeTargets' => OfficeTarget::with(['createdBy', 'evaluationCycle'])
                 ->whereNull('performance_target_id')->assignedTo($user)
@@ -820,6 +834,7 @@ class CommitmentPlanningController extends Controller
     public function import(Request $r, CommitmentPlan $plan, TargetDocumentDraft $draft)
     {
         $this->manage($r, $plan);
+        abort_if($draft->document->workspace_office_id, 403, 'Assign shared targets from the campus OPCR workspace.');
         abort_unless($plan->level === 'opcr' && ! $plan->parent_id && ! $plan->cycle->multi_campus_enabled && ($r->user()->hasRole('Administrator') || $draft->document->created_by === $r->user()->id || $plan->office->head_id === $r->user()->id) && $draft->document->evaluation_cycle_id === $plan->evaluation_cycle_id, 403);
         $data = $this->targetData($r);
         $data['source_evidence'] = 'Document #'.$draft->document->id.' / draft #'.$draft->id.': '.$draft->proposal['source_excerpt'];

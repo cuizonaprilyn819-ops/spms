@@ -106,6 +106,152 @@ class CampusPlanningFlowTest extends TestCase
         return $this->engine->createPlan($this->campus->head, $this->cycle, $this->campus, 'opcr', null);
     }
 
+    private function workspacePlanner(): User
+    {
+        $planner = User::factory()->create(['office_id' => $this->unit->id])->assignRole('Planning Officer');
+        PlanningGrant::create(['user_id' => $planner->id, 'scope' => 'campus', 'campus_id' => $this->campus->campus_id,
+            'granted_by' => $this->admin->id, 'reason' => 'Campus planning']);
+        $this->campus->update(['planning_reviewer_id' => $planner->id]);
+        $this->department->update(['planning_reviewer_id' => $this->campus->head_id]);
+        return $planner;
+    }
+
+    private function uploadOpcr(User $user, string $name = 'Main Campus OPCR.pdf')
+    {
+        return $this->actingAs($user)->post(route('target-documents.store'), [
+            'evaluation_cycle_id' => $this->cycle->id,
+            'file' => UploadedFile::fake()->createWithContent($name, "%PDF-1.4\nCampus OPCR synthetic test"),
+        ])->assertSessionHasNoErrors()->assertRedirect();
+    }
+
+    public function test_shared_opcr_director_upload_planner_analysis_and_alternating_assignments(): void
+    {
+        $planner = $this->workspacePlanner();
+        $director = $this->campus->head;
+        $this->actingAs($director)->get(route('planning.index'))->assertOk()->assertSee('Shared campus OPCR')
+            ->assertSee('Upload document')->assertDontSee('Add a target manually');
+        $this->uploadOpcr($director);
+        $doc = \App\Models\TargetDocument::sole();
+        $this->assertSame($this->campus->id, $doc->workspace_office_id);
+        $this->assertSame($director->id, $doc->created_by);
+        $this->uploadOpcr($planner, 'renamed.pdf')->assertRedirect(route('target-documents.show', $doc));
+        $this->assertDatabaseCount('target_documents', 1);
+        $this->assertCount(1, Storage::disk('local')->allFiles('target-documents'));
+        $this->get(route('planning.index'))->assertOk()->assertSee($doc->original_name);
+        $this->get(route('target-documents.download', $doc))->assertOk();
+        $this->delete(route('target-documents.destroy', $doc))->assertForbidden();
+        $this->mock(\App\Services\TargetDocumentAi::class, fn ($mock) => $mock->shouldReceive('analyze')->once()->andReturn([
+            'summary' => 'Two campus targets', 'targets' => [
+                ['title' => 'Deploy students', 'target_value' => 2],
+                ['title' => 'Report exchange visits', 'target_value' => 2],
+            ],
+        ]));
+        $this->post(route('target-documents.analyze', $doc))->assertSessionHasNoErrors();
+        [$first, $second] = $doc->drafts()->orderBy('id')->get();
+        $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('Campus OPCR uploaded')
+            ->assertSee('AI document analysis generated')->assertDontSee('Delete document')
+            ->assertDontSee($this->otherCampus->head->name)->assertSee($this->employee->name);
+        $payload = [...$this->data(), 'confirmed' => 1, 'person_shares' => [$this->employee->id => 2]];
+        $this->actingAs($director)->post(route('target-drafts.assign-inline', $first), $payload)
+            ->assertSessionHasNoErrors()->assertRedirect(route('target-documents.show', $doc).'#assign-target-'.$second->id);
+        $this->assertDatabaseCount('performance_targets', 4);
+        $this->assertDatabaseHas('commitment_plans', ['level' => 'opcr', 'reviewer_id' => $planner->id,
+            'assignment_approved_by' => $director->id, 'approval_method' => 'campus_director_assignment']);
+        $personal = CommitmentPlan::where('level', 'ipcr')->sole();
+        $this->assertTrue($personal->isPlannerAssigned());
+        $this->assertSame($this->employee->id, $personal->report->prepared_by);
+        $this->assertFalse($personal->isAssignedReviewer($this->employee));
+        $opcr = CommitmentPlan::where('level', 'opcr')->sole();
+        $this->assertFalse($opcr->isAssignedReviewer($director));
+        $this->assertTrue($opcr->isAssignedReviewer($planner));
+        $this->assertSame($this->department->head_id, CommitmentPlan::where('level', 'dpcr')->sole()->report->prepared_by);
+        $this->actingAs($planner)->get(route('target-documents.index'))->assertOk()->assertSee('1 of 2 assigned');
+        $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('OPCR target reviewed and assigned');
+        $this->post(route('target-drafts.assign-inline', $first), $payload)->assertSessionHas('status', fn ($v) => str_contains($v, 'already assigned'));
+        $this->assertDatabaseCount('performance_targets', 4);
+        $this->post(route('target-drafts.assign-inline', $second), [...$payload, 'target' => 'Report exchange visits',
+            'success_indicator' => 'Submit two reports', 'source_evidence' => 'Reports on visits'])
+            ->assertSessionHasNoErrors()->assertRedirect(route('target-documents.show', $doc).'#assignment-complete');
+        $this->assertDatabaseCount('performance_targets', 8);
+        $this->assertDatabaseCount('commitment_plans', 4);
+        foreach ([$director, $planner] as $actor) {
+            $this->assertDatabaseHas('workflow_audits', ['subject_id' => $doc->id, 'action' => 'OPCR target reviewed and assigned', 'actor_id' => $actor->id]);
+        }
+        $this->actingAs($director)->delete(route('target-documents.destroy', $doc))->assertSessionHasErrors('document');
+        Storage::disk('local')->assertExists($doc->path);
+    }
+
+    public function test_shared_opcr_is_bound_to_the_verified_campus_and_preserves_private_uploads(): void
+    {
+        $planner = $this->workspacePlanner();
+        $director = $this->campus->head;
+        $this->uploadOpcr($planner);
+        $doc = \App\Models\TargetDocument::sole();
+        $doc->update(['status' => 'review']);
+        $draft = $doc->drafts()->create(['proposal' => ['title' => 'Deploy students', 'target_value' => 2]]);
+        $private = \App\Models\TargetDocument::create(['created_by' => $planner->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'original_name' => 'Private source.pdf', 'path' => 'old.pdf', 'mime_type' => 'application/pdf', 'status' => 'review']);
+        $show = route('target-documents.show', $doc);
+        $assign = route('target-drafts.assign-inline', $draft);
+        $this->actingAs($this->employee)->get($show)->assertForbidden();
+        $this->actingAs($this->otherCampus->head)->get($show)->assertForbidden();
+        $this->get(route('target-documents.index'))->assertOk()->assertDontSee($doc->original_name);
+        $this->post($assign)->assertForbidden();
+        $this->get(route('target-documents.download', $doc))->assertForbidden();
+        $this->actingAs($director)->get(route('target-documents.show', $private))->assertForbidden();
+        $this->get(route('target-documents.index'))->assertOk()->assertSee($doc->original_name)->assertDontSee($private->original_name);
+        $this->post(route('target-drafts.manual'))->assertForbidden();
+        $this->post(route('target-documents.approve-assignments', $doc))->assertForbidden();
+        $foreign = $this->engine->createPlan($this->otherCampus->head, $this->cycle, $this->otherCampus, 'opcr', null);
+        $payload = [...$this->data(), 'confirmed' => 1, 'recipient_type' => 'office', 'office_shares' => [$this->unit->id => 2]];
+        $this->post($assign, [...$payload, 'plan_id' => $foreign->id])->assertForbidden();
+        $this->post($assign, [...$payload, 'office_shares' => [$this->otherCampus->id => 2]])->assertSessionHasErrors('assignment');
+        $this->post($assign, [...$payload, 'proposal_version' => 'stale'])->assertSessionHas('status', fn ($v) => str_contains($v, 'changed'));
+        $this->assertDatabaseCount('performance_targets', 0);
+        $this->post($assign, [...$payload, 'proposal_version' => $draft->fresh()->proposalVersion()])->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('performance_targets', 3);
+        $this->assertDatabaseCount('ipcrs', 0);
+        PlanningGrant::where('user_id', $planner->id)->delete();
+        $this->actingAs($planner)->get($show)->assertForbidden();
+        $this->get(route('target-documents.show', $private))->assertOk();
+        $this->cycle->update(['status' => 'closed']);
+        $this->actingAs($director)->post($assign, $payload)->assertSessionHasErrors('evaluation_cycle_id');
+        $this->assertDatabaseCount('performance_targets', 3);
+    }
+
+    public function test_shared_opcr_director_analysis_uses_only_the_verified_campus_catalogue(): void
+    {
+        $planner = $this->workspacePlanner();
+        $this->uploadOpcr($planner);
+        $doc = \App\Models\TargetDocument::sole();
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test-key', 'spms.ai.model' => 'test-model']);
+        $this->mock(\App\Services\PlanningPdfPages::class, fn ($mock) => $mock->shouldReceive('content')->once()
+            ->andReturn([['type' => 'input_text', 'text' => 'Main Campus OPCR. Exchange students.']]));
+        $target = ['source_layout' => 'other', 'title' => 'Exchange visits', 'success_indicator' => 'Two visits',
+            'target_value' => 2, 'unit_of_measure' => 'visits', 'weight' => 10, 'weight_reason' => 'Printed',
+            'deadline' => '2027-06-30', 'source_excerpt' => 'Exchange visits', 'cd_only' => false,
+            'classification_reason' => 'Campus work', 'suggested_offices' => [['office_id' => $this->unit->id, 'reason' => 'Visits']],
+            'suggested_people' => [['user_id' => $this->employee->id, 'quantity' => 2, 'reason' => 'Assigned duties']]];
+        $result = ['summary' => 'For this campus', 'warnings' => '', 'targets' => [$target]];
+        $content = [['type' => 'output_text', 'text' => json_encode($result)]];
+        Http::fakeSequence()->push(['status' => 'completed', 'output' => [['type' => 'message', 'content' => $content]]]);
+        $this->actingAs($this->campus->head)->post(route('target-documents.analyze', $doc))->assertRedirect();
+        $this->assertSame('review', $doc->fresh()->status, $doc->fresh()->error ?? '');
+        Http::assertSent(function ($request) {
+            $context = collect($request['input'][0]['content'])
+                ->map(fn ($item) => json_decode($item['text'] ?? '', true))
+                ->first(fn ($item) => isset($item['evaluation_period'], $item['offices']));
+            if (!$context) return false;
+            $offices = array_column($context['offices'], 'id');
+            return $context['evaluation_period']['selected_campus'] === 'North campus'
+                && in_array($this->unit->id, $offices) && !in_array($this->otherCampus->id, $offices)
+                && in_array($this->employee->id, array_column($context['personnel'], 'user_id'));
+        });
+        $this->actingAs($planner)->post(route('target-drafts.assign-inline', $doc->drafts()->sole()),
+            [...$this->data(), 'confirmed' => 1, 'person_shares' => [$this->employee->id => 2]])->assertSessionHasNoErrors();
+        $this->assertSame($this->campus->head_id, CommitmentPlan::where('level', 'opcr')->sole()->report->prepared_by);
+    }
+
     private function approve(CommitmentPlan $plan): void
     {
         $this->engine->submit($plan, User::findOrFail($plan->prepared_by));

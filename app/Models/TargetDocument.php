@@ -22,7 +22,17 @@ class TargetDocument extends Model
         return $this->belongsTo(EvaluationCycle::class);
     }
 
-    protected $fillable = ['created_by', 'evaluation_cycle_id', 'original_name', 'path', 'mime_type', 'status', 'summary', 'error', 'content_hash', 'analysis_token'];
+    protected $fillable = ['created_by', 'workspace_office_id', 'evaluation_cycle_id', 'original_name', 'path', 'mime_type', 'status', 'summary', 'error', 'content_hash', 'analysis_token'];
+
+    public function workspaceOffice()
+    {
+        return $this->belongsTo(Office::class);
+    }
+
+    public function uploader()
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
 
     public function isManual(): bool
     {

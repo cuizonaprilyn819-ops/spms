@@ -106,11 +106,10 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::post('planning/{plan}/suggest', [CommitmentPlanningController::class, 'suggest'])->middleware('throttle:5,1')->name('planning.suggest');
     Route::post('planning/{plan}/actions/{action}', [CommitmentPlanningController::class, 'transition'])->name('planning.transition');
     Route::get('planning/{plan}/{format}', [CommitmentPlanningController::class, 'export'])->where('format', 'pdf|excel')->name('planning.export');
-    Route::middleware('role:Administrator|Planning Officer')->group(function () {
+    Route::middleware('role:Administrator|Planning Officer|Campus Director')->group(function () {
         Route::get('target-documents', [TargetDocumentController::class, 'index'])->name('target-documents.index');
         Route::post('target-documents', [TargetDocumentController::class, 'store'])->middleware('throttle:10,1')->name('target-documents.store');
         Route::get('target-documents/{document}', [TargetDocumentController::class, 'show'])->name('target-documents.show');
-        Route::post('target-documents/{document}/approve-assignments', [TargetDocumentController::class, 'approveAssignments'])->name('target-documents.approve-assignments');
         Route::delete('target-documents/{document}', [TargetDocumentController::class, 'destroy'])->name('target-documents.destroy');
         Route::get('target-documents/{document}/download', [TargetDocumentController::class, 'download'])->name('target-documents.download');
         Route::post('target-documents/{document}/analyze', [TargetDocumentController::class, 'analyze'])->middleware('throttle:5,1')->name('target-documents.analyze');
@@ -118,12 +117,15 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
         Route::post('target-documents/{document}/hierarchy', [TargetDocumentController::class, 'repairHierarchy'])->middleware('throttle:5,1')->name('target-documents.hierarchy');
         Route::patch('target-documents/{document}/goal', [TargetDocumentController::class, 'updateGoal'])->name('target-documents.goal');
         Route::post('target-documents/{document}/weights', [TargetDocumentController::class, 'divideWeights'])->middleware('throttle:5,1')->name('target-documents.weights');
+        Route::post('target-drafts/{draft}/assign-inline', [TargetDocumentController::class, 'assignInline'])->middleware('throttle:10,1')->name('target-drafts.assign-inline');
+    });
+    Route::middleware('role:Administrator|Planning Officer')->group(function () {
+        Route::post('target-documents/{document}/approve-assignments', [TargetDocumentController::class, 'approveAssignments'])->name('target-documents.approve-assignments');
         Route::post('planning/carry-forward/{balance}/review', \App\Http\Controllers\CarryForwardController::class)
             ->whereNumber('balance')->name('planning.carry-forward');
         Route::post('target-drafts/manual', [TargetDocumentController::class, 'manual'])->middleware('throttle:10,1')->name('target-drafts.manual');
         Route::get('target-drafts/{draft}', [TargetDocumentController::class, 'review'])->name('target-drafts.review');
         Route::post('target-drafts/{draft}/assign', [TargetDocumentController::class, 'assign'])->middleware('throttle:10,1')->name('target-drafts.assign');
-        Route::post('target-drafts/{draft}/assign-inline', [TargetDocumentController::class, 'assignInline'])->middleware('throttle:10,1')->name('target-drafts.assign-inline');
     });
     Route::get('ratings', HrHeadRatingController::class)->middleware('role:HR|HR Head')->name('ratings.index');
     Route::get('ratings/pdf', [HrHeadRatingController::class, 'pdf'])->middleware('role:HR|HR Head')->name('ratings.pdf');

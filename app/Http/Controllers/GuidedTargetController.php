@@ -35,6 +35,7 @@ class GuidedTargetController extends Controller
         }
         if ($r->filled('document_draft_id')) {
             $document = TargetDocumentDraft::findOrFail($r->integer('document_draft_id'));
+            abort_if($document->document->workspace_office_id, 403, 'Assign shared targets from the campus OPCR workspace.');
             abort_unless(! $document->performance_target_id && $document->document->evaluation_cycle_id === $plan->evaluation_cycle_id && ($r->user()->hasRole('Administrator') || $document->document->created_by === $r->user()->id), 403);
         }
 
@@ -71,6 +72,7 @@ class GuidedTargetController extends Controller
         }
         abort_if($proposal && $document, 422);
         if ($document) {
+            abort_if($document->document->workspace_office_id, 403, 'Assign shared targets from the campus OPCR workspace.');
             abort_unless(! $document->performance_target_id && $document->document->evaluation_cycle_id === $plan->evaluation_cycle_id && ($r->user()->hasRole('Administrator') || $document->document->created_by === $r->user()->id), 403);
         }
         $draft = \Illuminate\Support\Facades\DB::transaction(function () use ($plan, $r, $document, $proposal, $data) {

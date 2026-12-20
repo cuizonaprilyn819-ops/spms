@@ -5,11 +5,16 @@
         @if(session('status'))<p role="status" class="spms-alert rounded-lg bg-blue-50 p-4 text-sm text-blue-900" data-tone="info">{{ session('status') }}</p>@endif
         <section class="rounded-xl border border-gray-200 bg-white p-6">
             <h1 class="break-words text-xl font-bold">{{ $document->original_name }}</h1>
+            @if($document->workspaceOffice)
+                <p class="mt-2 text-sm">Shared campus OPCR · {{ $document->workspaceOffice->name }} · {{ $document->evaluationCycle->label }} · Uploaded by {{ $document->uploader->name }}</p>
+                <p class="text-sm">Check the source for your campus share before assigning. Only confirmed changes are shared.</p>
+            @endif
             <div class="mt-4 flex flex-wrap items-center gap-3 border-b border-gray-100 pb-5">
             <a href="{{ route('target-documents.download', $document) }}" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-spms-navy transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700">
                 <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg>
                 Download original
             </a>
+            @if((auth()->id() === $document->created_by || auth()->user()->hasRole('Administrator')) && (!$document->workspace_office_id || !$document->drafts->contains('performance_target_id', '!=', null)))
             <form method="POST" action="{{ route('target-documents.destroy', $document) }}" x-data @submit="if (!window.confirm('Delete this document and its extracted drafts? Previously assigned targets will be kept.')) $event.preventDefault()">
                 @csrf
                 @method('DELETE')
@@ -18,6 +23,7 @@
                     Delete document
                 </button>
             </form>
+            @endif
             </div>
             @if($errors->any())<div role="alert" class="mt-3 text-sm text-red-700">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
             @if($document->error)<p role="alert" class="spms-alert mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700" data-tone="danger">{{ $document->error }}</p>@endif
@@ -112,7 +118,7 @@
         </details>
         @endforeach
         @endif
-        <x-workflow-audit :subject="$document" />
+        <x-workflow-audit :subject="$document" :shared-workspace="(bool) $document->workspace_office_id" />
         @if($document->status === 'review' && $document->drafts->isEmpty())<p class="spms-alert rounded-lg bg-amber-50 p-5 text-sm" data-tone="warning">No targets were extracted. Check the analysis notes and upload a clearer or smaller document.</p>@endif
     </div>
 </x-app-layout>

@@ -60,6 +60,9 @@
     x-effect="check()" @input="check()" @change="check()" @submit="submit($event)" @pageshow.window="sending = false">
     @csrf
     <input type="hidden" name="inline_draft" value="{{ $draft->id }}">
+    @if($document->workspace_office_id)
+        <input type="hidden" name="proposal_version" value="{{ $draft->proposalVersion() }}">
+    @endif
     @include('target-documents.assignment-fields')
 <fieldset>
     <legend class="font-semibold">Recipients and allocation</legend>

@@ -1,5 +1,5 @@
-@props(['subject'])
-@if(Auth::user()->hasRole('Administrator') || (int) $subject->created_by === (int) Auth::id())
+@props(['subject', 'sharedWorkspace' => false])
+@if($sharedWorkspace || Auth::user()->hasRole('Administrator') || (int) $subject->created_by === (int) Auth::id())
 <section class="mt-6 rounded-lg border border-gray-200 bg-white p-6">
     <h3 class="text-lg font-bold text-spms-ink">Target change audit log</h3>
     <p class="mt-1 text-sm text-gray-500">Original AI suggestions and confirmed changes are retained with the actor and time.</p>

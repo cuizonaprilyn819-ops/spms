@@ -21,9 +21,16 @@ class TargetDocumentAi
     public function analyze(TargetDocument $document): array
     {
         $offices = Office::forCampus()->get(['id', 'name', 'code', 'campus', 'description', 'campus_id', 'organization_scope', 'parent_office_id', 'mandate', 'hierarchy_verified_at']);
-        $author = \App\Models\User::findOrFail($document->created_by);
+        $author = $document->workspace_office_id ? auth()->user() : \App\Models\User::findOrFail($document->created_by);
+        $scope = null;
+        if ($root = $document->workspaceOffice) {
+            $workspace = app(OpcrWorkspace::class);
+            $workspace->authorize($author, $document);
+            $scope = $workspace->officeIds($root);
+            $offices = $offices->whereIn('id', $scope);
+        }
         $people = $document->evaluationCycle->planning_enabled
-            ? app(DocumentTargetAssignment::class)->recipients($author) : collect();
+            ? app(DocumentTargetAssignment::class)->recipients($author, scope: $scope) : collect();
         if ($document->evaluationCycle?->multi_campus_enabled) {
             $organization = app(PlanningOrganization::class);
             $roots = $organization->rootOfficeIds($document->evaluationCycle);
@@ -36,6 +43,9 @@ class TargetDocumentAi
         $instructions .= self::OFFICE_MATCH;
         $instructions .= ' Check every responsibility field on the target card, including separate Responsible office and Responsible personnel rows. Preserve both in source_responsibility. If the source names a unique catalogue person in that office and prints their allocation, include that person and quantity in suggested_people even when an office suggestion is present. Return empty arrays when there is no supported match.';
         $cycle = $document->evaluationCycle;
+        if ($root) {
+            $instructions .= ' This is a shared campus OPCR. Identify targets applicable to the selected campus, including university-wide requirements. Exclude targets explicitly limited to other campuses. Flag uncertain coverage in warnings for human review. Never treat the university total as a campus allocation without source support.';
+        }
         if ($cycle->multi_campus_enabled) {
             $instructions .= ' Use only the supplied verified university and campus office catalogue and recorded mandates. Coverage and recipients require guided OPCR confirmation; extracted targets never create assignments.';
         }
@@ -47,6 +57,7 @@ class TargetDocumentAi
         $source = $this->sourceContent($document);
         $instructions .= ' Use both embedded text and page images. Rotate sideways tables mentally. Skip annexes, sample evidence, signature blocks and rating scales. Preserve each printed target ID in title. Read Target Weight from its own column, never from Success Indicators. For a Strategic Goal heading, use category and category_weight, with objective for its strategic objective. Return required_mov as a string copied from Remarks / MOV, or null if absent. Keep percentages as numbers with unit_of_measure "%". Keep reasons concise. Flag ambiguous cells in warnings for human review.';
         $period = ['label' => $cycle->label, 'starts_on' => $cycle->periodStart()->toDateString(), 'ends_on' => $cycle->periodEnd()->toDateString()];
+        if ($root) $period['selected_campus'] = $root->campusRecord?->name ?? $root->name;
         $batched = $document->mime_type === 'application/pdf' && count($source) > 8;
         $instructions .= ' For planning-enabled personnel suggestions, return suggested_people for every target as an array of {user_id, quantity, reason}. Use only the supplied personnel catalogue IDs. Suggest people only when source responsibility and recorded duties support the match. Quantity is an editable proposal, never a verified capacity or an assignment. Do not invent workload. When individual quantities are printed, preserve them. Otherwise recommend a complete count distribution using source responsibilities and supplied duties, explicitly describing it as an editable recommendation rather than a source fact. Never infer workload or maximum capacity. If responsibilities and duties cannot support a match, leave only that missing quantity null and explain the missing information. For known count totals, recommended distinct shares must sum exactly to the target total; do not divide percentages or multiply shared outputs. Never assign a CD-only target to other personnel.';
         $context = ['type' => 'input_text', 'text' => json_encode(['offices' => $offices->values()->all(), 'evaluation_period' => $period,

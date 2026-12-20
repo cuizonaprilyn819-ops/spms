@@ -8,9 +8,9 @@
             <a class="font-semibold text-blue-800 underline" href="{{ route('planning.index') }}#target-entry">Import targets from a document in Commitment Planning</a>
         </div>
         <section class="rounded-xl border border-gray-200 bg-white p-6">
-            <h2 class="text-lg font-bold">Your documents</h2>
+            <h2 class="text-lg font-bold">OPCR documents</h2>
             @forelse($documents as $document)
-                <a href="{{ route('target-documents.show', $document) }}" class="mt-3 flex items-center justify-between gap-4 rounded-lg border border-gray-200 p-4 hover:bg-blue-50"><span class="break-all font-semibold">{{ $document->original_name }}</span><span class="text-xs uppercase text-gray-500">{{ $document->status }}</span></a>
+                @include('target-documents.workspace-link')
             @empty<p class="mt-3 text-sm text-gray-500">No documents uploaded yet.</p>@endforelse
             <div class="mt-4">{{ $documents->links() }}</div>
         </section>

@@ -33,7 +33,7 @@
 @php($responsible = $plan->belongsToActiveRecipient(auth()->user()))
 @if($plan->isPlannerAssigned() && $plan->state==='approved')
     <p class="spms-alert mt-3" data-tone="info">
-        {{ $campusReview ? 'Assigned by the Planning Officer.' : 'Approved at assignment by the Planning Officer.' }}
+        {{ $campusReview ? 'Assigned' : 'Approved at assignment' }} by the {{ $plan->approval_method === 'campus_director_assignment' ? 'Campus Director' : 'Planning Officer' }}.
         @if($responsible && $plan->cycle->isOpen() && !$plan->report->isFinished())
             @if(!$plan->agreed_at)
                 Accept your targets before recording accomplishments. No additional commitment review is needed.

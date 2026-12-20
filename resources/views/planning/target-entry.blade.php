@@ -1,16 +1,26 @@
 <section id="target-entry" class="space-y-4">
     <h2 class="text-lg font-semibold">Prepare targets</h2>
     @php
-        $openCycles = $cycles->filter(fn ($cycle) => $cycle->isOpen());
+        $openCycles = $uploadCycles;
         $defaultCycleId = $openCycles->sortByDesc(fn ($cycle) => [$cycle->opened_at?->timestamp, $cycle->id])->first()?->id;
     @endphp
+    @if($sharedRoots->flatten(1)->isNotEmpty())
+        <div class="planning-card">
+            <h3 class="font-bold">Shared campus OPCR</h3>
+            <p class="mt-1 text-sm">The Campus Director and Planning Officer can upload the Main Campus file and continue each other’s work. Open a document to review the next unassigned target.</p>
+            @foreach($sharedUploads as $document)
+                @include('target-documents.workspace-link')
+            @endforeach
+        </div>
+    @endif
     @if($openCycles->isEmpty())
-        <p class="text-sm text-slate-600">Open an evaluation period to prepare targets.</p>
+        <p class="text-sm text-slate-600">An open campus planning period is required to upload an OPCR.</p>
     @else
-        <details id="import-targets" class="planning-card" @if($errors->has('file')) open @endif>
+        <details id="import-targets" class="planning-card" @if($errors->hasAny(['file', 'workspace_office_id', 'evaluation_cycle_id'])) open @endif>
             <summary>Import targets from a document</summary>
             @include('target-documents.upload-form', ['cycles' => $openCycles, 'defaultCycleId' => $defaultCycleId])
         </details>
+        @if($managesPlanning)
         <details id="manual-entry" class="planning-card" @if(old('title')) open @endif>
             <summary>Add a target manually</summary>
             <form method="post" action="{{ route('target-drafts.manual') }}" class="planning-form">
@@ -33,12 +43,13 @@
                 <button>Review target</button>
             </form>
         </details>
+        @endif
     @endif
     <a class="spms-button spms-button-secondary inline-flex" href="{{ route('target-documents.index') }}">
         <x-workspace-icon section="historical-pcrs" class="h-5 w-5" />
         Previously uploaded documents
     </a>
-    @if($manualEntries->isNotEmpty())
+    @if($manualEntries?->isNotEmpty())
         <details class="planning-card" @if(request()->has('manual_page')) open @endif>
             <summary>Previously entered targets</summary>
             <ul class="mt-3 space-y-2">
