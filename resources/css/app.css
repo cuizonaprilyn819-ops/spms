@@ -233,7 +233,7 @@ details[open] > :not(summary) { animation: spms-reveal .16s ease-out; }
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 @media print {
-    .spms-sidebar, .spms-topbar, .spms-loading-bar, .spms-section-nav, .spms-action, .spms-action-tooltip { display: none !important; }
+    .spms-sidebar, .spms-topbar, .spms-assistant, .spms-loading-bar, .spms-section-nav, .spms-action, .spms-action-tooltip { display: none !important; }
     .spms-workspace { background: white; }
 }
 
@@ -387,8 +387,7 @@ details[open] > :not(summary) { animation: spms-reveal .16s ease-out; }
 .spms-recovery-message a { margin-top: 10px; }
 .spms-assistant button { min-height: 44px; }
 .spms-assistant textarea { border-color: #ccd7e5; border-radius: 5px; }
-.spms-assistant > section { max-height: calc(100vh - 7rem); max-height: calc(100dvh - 7rem); }
-.spms-assistant [role=log] { min-height: 0; flex-shrink: 1; }
+.spms-assistant [role=log] { min-height: 6rem; flex-shrink: 1; }
 .spms-assistant > section > :not([role=log]) { flex-shrink: 0; }
 @media (min-width: 768px) { .spms-menu-toggle { display: none; } }
 @media (max-width: 1100px) { .spms-university { display: none; } .spms-topbar-tools { width: 100%; } .spms-content { padding-inline: 22px; } }

@@ -15,8 +15,25 @@ class AiChatTest extends TestCase
     {
         $this->blade('<x-ai-chat />')
             ->assertSee('Open SPMS AI assistant')
+            ->assertSee('Minimize SPMS AI assistant')
             ->assertSee('http://localhost/assistant/chat', false)
             ->assertSee('Messages are sent to OpenAI.');
+    }
+
+    public function test_workspace_places_one_chat_outside_the_header_and_refreshable_content(): void
+    {
+        $this->withoutVite();
+        $this->get('/login')->assertOk()->assertDontSee('spms-chat-launcher');
+        $this->seed(\Database\Seeders\RoleSeeder::class);
+        $this->actingAs(User::factory()->create()->assignRole('Employee'));
+        $html = $this->get('/notifications')->assertOk()->getContent();
+        $apiHtml = $this->getJson('/api/notifications')->assertOk()->json('html');
+        foreach ([$html, $apiHtml] as $page) {
+            $this->assertSame(1, substr_count($page, 'class="spms-chat-launcher"'));
+            $this->assertSame(1, substr_count($page, 'id="spms-ai-chat"'));
+            $this->assertStringContainsString('aria-controls="spms-ai-chat"', $page);
+            $this->assertMatchesRegularExpression('~</main>.*</footer>.*class="spms-assistant"~s', $page);
+        }
     }
 
     public function test_guests_cannot_use_chat(): void

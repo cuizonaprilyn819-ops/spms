@@ -1,9 +1,13 @@
 <div x-data="aiChat" data-endpoint="{{ route('assistant.chat') }}" data-user-id="{{ auth()->id() }}" class="spms-assistant" @keydown.escape.window="if (open) toggle()" @click.outside="open = false">
-    <button type="button" x-ref="launcher" @click="toggle()" :aria-expanded="open" aria-controls="spms-ai-chat" aria-label="Open SPMS AI assistant" title="SPMS Assistant" class="spms-chat-launcher">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-5 w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h8M8 14h5M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2V11.5a9.5 9.5 0 0 1 19 0Z"/></svg>
-        <span>AI assistant</span>
+    <button type="button" x-ref="launcher" @click="toggle()" :aria-expanded="open" aria-controls="spms-ai-chat"
+            :aria-label="open ? 'Minimize SPMS AI assistant' : 'Open SPMS AI assistant'"
+            :title="open ? 'Minimize assistant' : 'AI assistant'" class="spms-chat-launcher">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="h-6 w-6" aria-hidden="true">
+            <path x-show="!open" d="M8 10h8M8 14h5M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2V11.5a9.5 9.5 0 0 1 19 0Z"/>
+            <path x-cloak x-show="open" d="m6 9 6 6 6-6"/>
+        </svg>
     </button>
-    <section x-show="open" style="display: none" id="spms-ai-chat" aria-labelledby="spms-ai-title" class="mb-3 flex w-[calc(100vw-2.5rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl" role="region">
+    <section x-cloak :class="open ? 'flex' : 'hidden'" id="spms-ai-chat" aria-labelledby="spms-ai-title" class="flex-col overflow-y-auto overscroll-contain rounded-2xl border border-gray-200 bg-white shadow-2xl" role="region">
         <header class="flex items-center justify-between bg-spms-navy px-4 py-3 text-white">
             <div><h2 id="spms-ai-title" class="font-bold">SPMS Assistant</h2><p class="text-xs text-blue-100">Help with targets and reports</p></div>
             <button type="button" @click="toggle()" class="rounded p-2 hover:bg-white/10" aria-label="Close assistant">✕</button>

@@ -27,9 +27,6 @@
                     <div class="spms-university"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 21h18M5 21V3h14v18M9 7h1M14 7h1M9 11h1M14 11h1M10 21v-5h4v5"/></svg><span>Southern Leyte State University</span></div>
                     <div class="spms-topbar-tools">
                         <x-period-reference />
-                        @auth
-                            <x-ai-chat />
-                        @endauth
                         <x-account-menu />
                     </div>
                 </header>
@@ -52,6 +49,9 @@
                 </main>
                 <footer class="spms-workspace-footer"><span>SLSU SPMS</span><span>-HINUNANGAN CAMPUS Performance Management</span></footer>
             </div>
+            @auth
+                <x-ai-chat />
+            @endauth
         </div>
     </body>
 </html>

@@ -152,16 +152,26 @@
     .spms-workspace main #target-entry > #import-targets { border-left-color: #119988; }
     .spms-workspace main .planning-form :is(input,textarea,select) { margin-bottom: 4px; }
     .spms-workspace main form input[type=file].sr-only { width: 1px; height: 1px; min-height: 0; padding: 0; }
-    .spms-topbar .spms-assistant { flex: none; }
-    .spms-topbar .spms-chat-launcher {
-        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-        color: #2e4c86; background: #edf4ff; border: 1px solid #dae6fa; padding: 0 12px;
-        min-width: 44px; border-radius: 10px; font-weight: 650; font-size: 13px;
+    .spms-assistant {
+        --chat-gap: clamp(12px, 2vw, 24px);
+        --chat-right: max(var(--chat-gap), env(safe-area-inset-right));
+        --chat-bottom: max(var(--chat-gap), env(safe-area-inset-bottom));
+        --chat-size: 56px;
+        position: fixed; right: var(--chat-right); bottom: var(--chat-bottom); z-index: 40;
     }
-    .spms-topbar .spms-chat-launcher:is(:hover,[aria-expanded=true]) { background: #dfeaff; }
-    .spms-topbar .spms-assistant #spms-ai-chat {
-        position: absolute; top: calc(100% + 8px); right: 0; z-index: 50;
-        max-height: calc(100dvh - 126px); width: min(100%, 385px);
+    .spms-chat-launcher {
+        display: grid; place-items: center;
+        width: var(--chat-size); height: var(--chat-size); border-radius: 50%;
+        color: white; background: var(--workspace-primary); border: 3px solid white;
+        box-shadow: 0 4px 16px #12245433;
+    }
+    .spms-chat-launcher:is(:hover,[aria-expanded=true]) { background: var(--workspace-primary-hover); }
+    .spms-assistant #spms-ai-chat {
+        position: fixed; bottom: calc(var(--chat-bottom) + var(--chat-size) + 12px); right: var(--chat-right);
+        width: min(385px, 100% - var(--chat-right) - max(var(--chat-gap), env(safe-area-inset-left)));
+        --chat-reserved: calc(var(--chat-bottom) + var(--chat-size) + 12px + max(var(--chat-gap), env(safe-area-inset-top)));
+        max-height: calc(100vh - var(--chat-reserved));
+        max-height: calc(100dvh - var(--chat-reserved));
     }
     .spms-assistant #spms-ai-chat > header { background: linear-gradient(110deg,#122454,#264585); }
     .spms-assistant #spms-ai-chat textarea { border-radius: 9px; }
@@ -235,15 +245,11 @@
     .spms-banner .spms-title-content .flex > * { min-width: 0; max-width: 100%; }
     .spms-workspace main .spms-directory-filters { grid-template-columns: 1fr; }
 }
-@media screen and (max-width: 1180px) {
-    .spms-topbar .spms-chat-launcher { padding: 0; }
-    .spms-topbar .spms-chat-launcher span { display: none; }
-}
 @media screen and (max-width: 767px) {
     .spms-workspace .spms-topbar-tools { gap: 3px; }
     .spms-workspace .spms-period-reference { margin-right: auto; }
     .spms-workspace .spms-topbar-tools > .relative { margin-left: 0; gap: 2px; }
-    .spms-topbar .spms-assistant #spms-ai-chat { max-height: calc(100dvh - 200px); }
+    .spms-assistant { --chat-size: 50px; }
     .spms-access { padding: 16px; }
     .spms-access-card { grid-template-columns: 1fr; max-width: 470px; }
     .spms-access-brand { flex-direction: row; align-items: center; padding: 22px; gap: 16px; }
