@@ -39,7 +39,7 @@ class AssignmentApproval
         });
     }
 
-    // Only the document assignment transaction may append to this approval mode.
+    // Only an authorized assignment transaction may append to this approval mode.
     public function openForAssignment(CommitmentPlan $plan, User $actor, ?DocumentCascade $cascade = null): void
     {
         abort_unless(DB::transactionLevel() > 0, 500);
@@ -63,6 +63,10 @@ class AssignmentApproval
 
     private function authorizeAssignment(CommitmentPlan $plan, User $actor, ?DocumentCascade $cascade): void
     {
+        if ($cascade?->delegatingPlanId) {
+            abort_unless($plan->level === 'ipcr' && $plan->parent_id === $cascade->delegatingPlanId
+                && $plan->employee_id !== $actor->id, 403);
+        }
         abort_unless($cascade ? $cascade->allows($actor, $plan->cycle, $plan->office)
             : ($actor->hasAnyRole(['Administrator', 'Planning Officer']) && $this->planning->organization->canPrepare($actor, $plan)), 403);
     }
@@ -94,16 +98,20 @@ class AssignmentApproval
                 abort_if($driver?->capacity !== null && $line->quantity > $driver->capacity, 422, 'The allocation exceeds the recorded capacity.');
             }
         }
-        $director = $cascade && $actor->hasRole('Campus Director');
+        [$method, $event] = match (true) {
+            (bool) $cascade?->delegatingPlanId => ['office_head_assignment', 'Assignment approved by Office Head'],
+            $cascade && $actor->hasRole('Campus Director') => ['campus_director_assignment', 'Assignment approved by Campus Director'],
+            default => ['planning_officer_assignment', 'Assignment approved by Planning Officer'],
+        };
         $plan->update(['state' => 'approved', 'approved_at' => now(), 'approved_revision' => $plan->revision,
-            'approval_method' => $director ? 'campus_director_assignment' : 'planning_officer_assignment', 'assignment_approved_by' => $actor->id]);
+            'approval_method' => $method, 'assignment_approved_by' => $actor->id]);
         if ($plan->employee_id) {
             // The employee owns preparation of the performance report; the audit identifies the assigning officer.
             $plan->report->update(['prepared_by' => $plan->employee_id]);
         }
         $plan->unsetRelation('targets');
         $this->planning->project($plan);
-        $this->planning->event($plan, $actor, $director ? 'Assignment approved by Campus Director' : 'Assignment approved by Planning Officer', [
+        $this->planning->event($plan, $actor, $event, [
             'target_ids' => $lines->modelKeys(), 'employee_acceptance_required' => (bool) $plan->employee_id,
             'approval_scope' => 'Commitments only; no external signatures, MOV validation, ratings or final performance approval recorded.',
         ]);

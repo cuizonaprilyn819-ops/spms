@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class CommitmentPlan extends Model
 {
-    public const DOCUMENT_ASSIGNMENTS = ['planning_officer_assignment', 'campus_director_assignment'];
+    public const DOCUMENT_ASSIGNMENTS = ['planning_officer_assignment', 'campus_director_assignment', 'office_head_assignment'];
 
     protected $guarded = [];
 
@@ -23,6 +23,19 @@ class CommitmentPlan extends Model
     public function belongsToActiveRecipient(User $actor): bool
     {
         return $this->responsibleUserId() === $actor->id && $actor->office_id === $this->office_id;
+    }
+
+    public function canDelegate(User $actor, PerformanceTarget $target): bool
+    {
+        return !$this->employee_id && $this->level !== 'ipcr' && $this->isPlannerAssigned()
+            && $this->belongsToActiveRecipient($actor) && $actor->organizationalReportType()
+            && $this->state === 'approved' && $this->approved_revision === $this->revision && $this->agreed_at
+            && $this->cycle->planning_enabled && $this->cycle->isOpen()
+            && (!$this->cycle->pcr_creation_closes_at || now()->lte($this->cycle->pcr_creation_closes_at))
+            && $this->report->status === 'draft'
+            && $target->commitment_plan_id === $this->id && $target->plan_revision === $this->revision
+            && !$target->needs_reconciliation && !$target->contributes_only && !$target->evaluations_exists
+            && in_array($target->measurement, ['count', 'rate'], true);
     }
 
     /** An office can be attached directly to campus at the division tier of the cascade. */

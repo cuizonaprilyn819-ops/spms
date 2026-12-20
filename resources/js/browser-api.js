@@ -166,6 +166,7 @@ export function installBrowserApi(Alpine) {
             buttons.forEach(button => { button.disabled = false; });
             busy = false;
             feedback(false, form);
+            form.dispatchEvent?.(new CustomEvent('spms-submit-ended'));
         }
     });
 

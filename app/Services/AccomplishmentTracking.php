@@ -91,13 +91,13 @@ class AccomplishmentTracking
             ->where('needs_reconciliation', false)
             ->with(['plan.employee', 'plan.office.head', 'plan.cycle', 'targetable', 'evaluations'])->get();
         if ($lines->isEmpty()) return collect();
-        $delegated = $personal ? $parents->whereIn('parent_target_id', $lines->modelKeys())->pluck('parent_target_id')->flip() : collect();
+        $delegated = $personal ? PerformanceTarget::assignedChildren($lines->modelKeys())->pluck('parent_target_id')->flip() : collect();
         $summaries = app(CommitmentPlanning::class)->summaries($lines);
         $outputs = new Models($summaries->flatMap(fn ($s) => $s['outputs'])->unique('id')->all());
         $outputs->loadMissing(['analysis', 'target.plan']);
         $visible = array_flip($this->organization->visiblePlanIds($user));
 
-        return $lines->toBase()->map(function ($line) use ($summaries, $visible, $user, $delegated) {
+        return $lines->toBase()->map(function ($line) use ($summaries, $visible, $user, $delegated, $personal) {
             $plan = $line->plan;
             $summary = $summaries[$line->id];
             $outputs = $summary['outputs']->filter(fn ($o) => isset($visible[$o->target?->commitment_plan_id]))->sortByDesc('id');
@@ -117,9 +117,12 @@ class AccomplishmentTracking
             $wording = $canWork && ReportCorrection::wordingOnly($line->targetable);
             $accept = $canWork && !$wording && $plan->isPlannerAssigned() && !$plan->agreed_at;
             $canUpload = $canWork && !$accept && !$wording && !$delegated->has($line->id);
+            $plan->setRelation('report', $line->targetable);
+            $canDelegate = $personal && $canUpload && $plan->canDelegate($user, $line) && $summary['outputs']->isEmpty()
+                && $line->evaluations->isEmpty() && !$plan->openAmendment();
             $url = route('planning.show', $plan);
             return $this->row($line, $plan->cycle, $plan->office, $owner, $line->targetable, [
-                'key' => 'plan-'.$line->id, 'type' => strtoupper($plan->level), 'files' => $files,
+                'key' => 'plan-'.$line->id, 'type' => strtoupper($personal ? ($plan->generationTypeFor($user) ?? $plan->level) : $plan->level), 'files' => $files,
                 'required' => $manual ? null : $line->quantity, 'actual' => $summary['reported'],
                 'validated' => $summary['validated'], 'unit' => $line->measurement === 'rate' ? '%' : $line->unit,
                 'details' => $output?->details, 'ai' => $this->analysis($output?->analysis),
@@ -130,6 +133,7 @@ class AccomplishmentTracking
                 'action' => $accept ? 'Review and accept' : ($wording ? 'Correct wording' : 'View plan'),
                 'upload' => $canUpload ? route('planning.show', [$plan, 'upload' => $line->id]).'#mov-'.$line->id : null,
                 'delegated' => $delegated->has($line->id),
+                'delegate' => $canDelegate ? route('planning.show', [$plan, 'delegate' => $line->id]).'#delegate-'.$line->id : null,
             ]);
         });
     }

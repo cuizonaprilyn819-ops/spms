@@ -9,15 +9,22 @@
     }
     $source = trim($p['source_responsibility'] ?? '');
     $rate = in_array(strtolower(trim($p['unit_of_measure'] ?? '')), ['%', 'percent', 'percentage'], true);
-    $choices = [
-        'individual' => $assignmentPeople->map(fn ($user, $key) => $user->name.' · '.$user->roles->pluck('name')->join(', ').' · '.($user->office?->name ?? 'No office').(is_string($key) ? ' (secondary)' : '')),
-        'office' => $assignmentOffices->mapWithKeys(fn ($office) => [$office->id => $office->name.match ($office->planning_level) {
-            'division' => ' · Division (DPCR)', 'unit' => ' · Unit office (UPCR)', default => '',
-        }]),
+    $levels = auth()->user()->is_demo ? [] : [
+        'opcr' => 'OPCR · Campus office', 'dpcr' => 'DPCR · Division', 'upcr' => 'UPCR · Unit office',
     ];
+    $levels['ipcr'] = 'IPCR · Individual';
+    $groups = $assignmentOffices->groupBy(fn ($office) => $office->assignmentReportType());
+    $choices = [];
     $rows = [];
-    foreach (['individual' => 'person_shares', 'office' => 'office_shares'] as $kind => $key) {
-        $individual = $kind === 'individual';
+    $officeLabels = [];
+    foreach ($levels as $kind => $label) {
+        $individual = $kind === 'ipcr';
+        $key = $individual ? 'person_shares' : 'office_shares';
+        $group = $individual ? $assignmentPeople : $groups->get($kind, collect());
+        $choices[$kind] = $individual
+            ? $group->map(fn ($user, $key) => $user->name.' · '.$user->office->name.' · '.$user->roles->pluck('name')->join(', ').(is_string($key) ? ' (secondary)' : ''))
+            : $group->mapWithKeys(fn ($office) => [$office->id => $office->name.' · '.$office->head->name]);
+        if (!$individual) $officeLabels += $choices[$kind]->all();
         $suggestions = collect($p[$individual ? 'suggested_people' : 'suggested_offices'] ?? [])->keyBy($individual ? 'user_id' : 'office_id');
         $matches = $suggestions->only($choices[$kind]->keys()->all());
         if ($allowOld && old('recipient_type') === $kind) {
@@ -26,7 +33,7 @@
             continue;
         }
         if ($source !== '' && $suggestions->isEmpty()) {
-            $exact = ($individual ? $assignmentPeople : $assignmentOffices)->filter(fn ($item) =>
+            $exact = $group->filter(fn ($item) =>
                 !strcasecmp($item->name, $source) || ($individual && $item->roles->contains(fn ($role) =>
                     !strcasecmp($role->name, $source) || ($source === 'HR' && $role->name === 'HR Head'))));
             if ($individual && $exact->count() > 1) {
@@ -45,12 +52,14 @@
             return ['id' => (string)$id, 'qty' => $rate ? $total : ($qty ?? ($suggestions->count() <= 1 ? $total : null)), 'reason' => $suggestion['reason'] ?? ''];
         })->values()->all();
     }
-    $matchedPerson = collect($rows['individual'])->contains(fn ($row) => !isset($recipientIssues[$row['id']]));
-    $mode = auth()->user()->is_demo || $matchedPerson || (!$rows['office'] && $assignmentPeople->isNotEmpty()) ? 'individual' : 'office';
-    if ($allowOld && in_array(old('recipient_type'), ['office', 'individual'], true)) $mode = old('recipient_type');
-    $unmatched = !$rows['individual'] && !$rows['office'];
-    foreach ($rows as &$list) {
-        if (!$list) $list[] = ['id' => '', 'qty' => $p['target_value'] ?? null, 'reason' => ''];
+    $matchedPerson = collect($rows['ipcr'])->contains(fn ($row) => !isset($recipientIssues[$row['id']]));
+    $officeMode = collect($rows)->except('ipcr')->filter()->keys()->first();
+    $mode = $matchedPerson ? 'ipcr' : ($officeMode ?? 'ipcr');
+    if ($allowOld && is_string(old('recipient_type')) && isset($levels[old('recipient_type')])) $mode = old('recipient_type');
+    $unmatched = !$rows['ipcr'] && !$officeMode;
+    foreach ($rows as $kind => &$list) {
+        if (!$list) $list[] = ['id' => $kind !== 'ipcr' && $choices[$kind]->count() === 1
+            ? (string) $choices[$kind]->keys()->first() : '', 'qty' => $p['target_value'] ?? null, 'reason' => ''];
     }
     unset($list);
     $parents = $assignmentOffices->where('planning_level', 'unit')->pluck('parent_office_id', 'id');
@@ -68,8 +77,8 @@
     <legend class="font-semibold">Recipients and allocation</legend>
     <p>{{ isset($p['carry_forward']) ? 'Previous recipient' : 'Responsible in document' }}: <strong>{{ $source ?: 'Not specified' }}</strong></p>
     @foreach($p['suggested_offices'] ?? [] as $suggestion)
-        @if($choices['office']->has($suggestion['office_id']))
-            <p class="text-sm"><strong>{{ isset($p['carry_forward']) ? 'Previous office' : 'AI suggested office' }} · {{ $choices['office'][$suggestion['office_id']] }}</strong> — {{ $suggestion['reason'] ?? '' }}</p>
+        @if(isset($officeLabels[$suggestion['office_id']]))
+            <p class="text-sm"><strong>{{ isset($p['carry_forward']) ? 'Previous office' : 'AI suggested office' }} · {{ $officeLabels[$suggestion['office_id']] }}</strong> — {{ $suggestion['reason'] ?? '' }}</p>
         @endif
     @endforeach
     @if($unmatched)<p class="text-sm">No unique recipient matched. Choose an office or individual and review the proposed allocation.</p>@endif
@@ -86,47 +95,21 @@
     @endif
     @if($rate)<p class="my-2 text-sm">Each recipient must meet {{ $p['target_value'] ?? '' }}% of its own workload. Do not split this rate between offices.</p>@endif
     <label>Assign to
-        <select name="recipient_type" x-model="mode">
-            <option value="individual">Individual · IPCR</option>
-            @unless(auth()->user()->is_demo)<option value="office">Division (DPCR) or unit office (UPCR)</option>@endunless
+        <select name="recipient_type" x-model="mode" @change="$el.form.elements.confirmed.checked = false">
+            @foreach($levels as $kind => $label)
+                <option value="{{ $kind }}" @selected($mode === $kind)>{{ $label }}</option>
+            @endforeach
         </select>
     </label>
-    <p class="text-sm">Review suggested recipients. Count allocations must add up to the total. Each recipient gets the full percentage standard for rates.</p>
-    @foreach(['individual' => 'person_shares', 'office' => 'office_shares'] as $kind => $key)
-        @continue($kind === 'office' && auth()->user()->is_demo)
-        <div x-show="mode === '{{ $kind }}'" x-cloak>
-            @if($choices[$kind]->isEmpty())
-                <p>No {{ $kind }} available. Check planning access, office setup and personnel duties.</p>
-            @endif
-                <template x-for="(row, i) in rows.{{ $kind }}" :key="i">
-                    <div class="mt-3">
-                        <label>{{ ucfirst($kind) }}
-                            <select x-model="row.id" @change="row.reason = ''" :required="i === 0" :disabled="mode !== '{{ $kind }}'">
-                                <option value="">Choose {{ $kind === 'office' ? 'an office' : 'a person' }}</option>
-                                @foreach($choices[$kind] as $id => $label)
-                                    <option value="{{ $id }}" :disabled="rows.{{ $kind }}.some(other => other !== row && other.id === '{{ $id }}')">{{ $label }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        @if($kind === 'individual')
-                            <small x-text="row.reason"></small>
-                        @endif
-                        <label>Allocation ({{ $p['unit_of_measure'] ?? 'quantity' }})
-                            <input type="number" min="0.01" step="0.01" required x-model="row.qty" :name="'{{ $key }}[' + row.id + ']'" :disabled="mode !== '{{ $kind }}' || !row.id">
-                        </label>
-                        <button type="button" x-show="rows.{{ $kind }}.length > 1" @click="rows.{{ $kind }}.splice(i, 1)">Remove recipient</button>
-                    </div>
-                </template>
-                <div class="mt-3">
-                    <button type="button"
-                        @click="rows.{{ $kind }}.push({id:'',qty: $el.form.elements.measurement.value === 'rate' ? $el.form.elements.quantity.value : '',reason:''})">+ Add recipient (optional)</button>
-                    @if($choices[$kind]->count() === 1)
-                        <p class="mt-2 text-sm">Only one {{ $kind }} is available. You can assign the full target to this {{ $kind }}.</p>
-                    @else
-                        <p class="mt-2 text-sm">One recipient is enough. Extra rows without a selected recipient are ignored.</p>
-                    @endif
-                </div>
-        </div>
+    <p class="text-sm" x-show="mode !== 'ipcr'">Only offices with an assigned head are listed. The head can assign the work to employees after accepting it.</p>
+    <p class="text-sm" x-show="mode === 'ipcr'">Choose the person and office for this assignment. Check the appointment if a name appears twice.</p>
+    @if(!$rate)<p class="text-sm">Count allocations must add up to the total.</p>@endif
+    @foreach($levels as $kind => $label)
+        @include('planning.recipient-rows', [
+            'options' => $choices[$kind], 'person' => $kind === 'ipcr',
+            'field' => $kind === 'ipcr' ? 'person_shares' : 'office_shares',
+            'unit' => $p['unit_of_measure'] ?? 'quantity',
+        ])
     @endforeach
 </fieldset>
     @unless($previewOnly)

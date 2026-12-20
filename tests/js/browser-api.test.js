@@ -100,7 +100,10 @@ test('submits to the form action with session cookies and CSRF protection', asyn
 
 test('shows validation errors without replacing the form or retrying the write', async t => {
     const harness = formHarness(t, { ok: false, status: 422, json: async () => ({ errors: { file: ['Unsupported file type.'] } }) });
+    let endEvent;
+    harness.form.dispatchEvent = event => { endEvent = event.type; };
     await harness.submit();
+    assert.equal(endEvent, 'spms-submit-ended');
     assert.equal(harness.form.error, 'Unsupported file type.');
     assert.equal(harness.form.isConnected, true);
     assert.equal(harness.calls.length, 1);

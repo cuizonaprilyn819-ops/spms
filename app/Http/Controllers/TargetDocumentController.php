@@ -169,15 +169,15 @@ class TargetDocumentController extends Controller
         $options = $this->assignmentOptions($request, $document);
         $options['recipientIssues'] = [];
         if (!$request->user()->is_demo && $document->status === 'review' && $document->evaluationCycle->planning_enabled) {
-            // The picker lists registered users. Keep assignment authorization and AI inputs scoped separately.
+            // An appointment needs a headed office. Eligibility and AI access are checked separately.
             $eligible = $options['previewOnly'] ? [] : $options['assignmentPeople']->all();
-            $options['assignmentPeople'] = $options['directory'];
+            $options['assignmentPeople'] = $options['directory']->filter(fn ($person) =>
+                $person->office?->is_active && $person->office->head_id && $person->office->head?->belongsToOffice($person->office_id));
             foreach ($options['assignmentPeople'] as $key => $person) {
                 if (isset($eligible[$key]) || $options['director']?->id === $key) {
                     continue;
                 }
                 $options['recipientIssues'][$key] = match (true) {
-                    !$person->office?->is_active => 'An active office is required.',
                     !$person->office->hierarchy_verified_at => 'Verify the office hierarchy for IPCR assignment.',
                     !trim($person->planning_duties ?? '') => 'Record verified planning duties for this person.',
                     default => 'Check the IPCR reporting level and access under this OPCR.',
@@ -255,7 +255,18 @@ class TargetDocumentController extends Controller
         $director = $root ? $assignment->director($actor, $root) : null;
         $scope = $document->workspaceOffice ? $this->workspace->officeIds($document->workspaceOffice) : null;
         $directory = $assignment->directory($actor);
-        if ($scope) $directory = $directory->whereIn('office_id', $scope);
+        if ($scope) {
+            $directory = $directory->whereIn('office_id', $scope);
+        } else {
+            $organization = app(PlanningOrganization::class);
+            $directory = $directory->whereIn('office_id', $organization->ownedOfficeIds($actor));
+            if ($root) {
+                $directory = $directory->filter(fn ($person) => $person->office
+                    && $person->office->organization_scope === $root->organization_scope
+                    && $person->office->campus_id === $root->campus_id && $person->office->campus === $root->campus
+                    && in_array($root->id, $organization->ancestors($person->office), true));
+            }
+        }
         $assignmentPeople = $assignment->recipients($actor, $directory, $scope);
         $assignmentOffices = $root ? $assignment->offices($actor, $root, $scope) : collect();
         if ($root) {
@@ -264,8 +275,10 @@ class TargetDocumentController extends Controller
                 : $assignmentOffices->pluck('id'));
         }
         $previewOnly = !$root || (!$director && $assignmentPeople->isEmpty() && $assignmentOffices->isEmpty());
-        if (!$scope && $previewOnly && !$actor->is_demo && $document->evaluationCycle->planning_enabled) {
-            $assignmentOffices = Office::forCampus()->whereIn('id', app(PlanningOrganization::class)->ownedOfficeIds($actor))->orderBy('name')->get();
+        if (!$root && !$scope && $previewOnly && !$actor->is_demo && $document->evaluationCycle->planning_enabled) {
+            $assignmentOffices = Office::forCampus()->whereIn('id', app(PlanningOrganization::class)->ownedOfficeIds($actor))
+                ->with(['head.roles', 'head.secondaryOfficeAppointment.role'])->whereNotNull('head_id')
+                ->orderBy('name')->get()->filter(fn ($office) => $office->assignmentReportType())->values();
         }
 
         return compact('assignmentPlans', 'assignmentPlan', 'assignmentPeople', 'assignmentOffices', 'previewOnly', 'newRoot', 'setupIssue', 'director', 'directory');
@@ -300,12 +313,13 @@ class TargetDocumentController extends Controller
     {
         $this->authorizeDocument($request, $draft->document);
         abort_unless($draft->document->evaluationCycle->planning_enabled, 422);
-        $byOffice = $request->input('recipient_type') === 'office';
+        $byOffice = in_array($request->input('recipient_type'), ['opcr', 'dpcr', 'upcr', 'office'], true);
         $field = $byOffice ? 'office_shares' : 'person_shares';
         $data = $request->validate(CommitmentPlanningController::targetRules() + [
             'proposal_version' => ['sometimes', 'string', 'max:64'],
             'plan_id' => ['nullable', 'integer', Rule::exists('commitment_plans', 'id')],
-            'recipient_type' => ['sometimes', Rule::in(['office', 'individual'])],
+            'recipient_type' => ['sometimes', Rule::in(['opcr', 'dpcr', 'upcr', 'ipcr', 'office', 'individual'])],
+            ($byOffice ? 'person_shares' : 'office_shares') => ['prohibited'],
             $field => ['required', 'array', 'min:1', 'max:100'],
             $field.'.*' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'],
             'confirmed' => ['accepted'],
@@ -348,9 +362,10 @@ class TargetDocumentController extends Controller
                     documentAssignment: true, cascade: \App\Services\DocumentCascade::forDocument($document, $request->user()));
             }
             $shares = $data[$field];
-            unset($data['plan_id'], $data[$field], $data['confirmed'], $data['recipient_type'], $data['proposal_version']);
+            $level = $byOffice ? $data['recipient_type'] : 'ipcr';
+            unset($data['plan_id'], $data['office_shares'], $data['person_shares'], $data['confirmed'], $data['recipient_type'], $data['proposal_version']);
             try {
-                return $assignment->assign($current->setRelation('document', $document), $plan, $request->user(), $data, $shares, $byOffice);
+                return $assignment->assign($current->setRelation('document', $document), $plan, $request->user(), $data, $shares, $level);
             } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
                 if ($exception->getStatusCode() !== 422) {
                     throw $exception;

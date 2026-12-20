@@ -66,6 +66,10 @@ class CommitmentPlanning
     public function createPlan(User $actor, EvaluationCycle $cycle, Office $office, string $level, ?CommitmentPlan $parent, ?User $employee = null, ?string $reason = null, bool $documentAssignment = false, ?DocumentCascade $cascade = null): CommitmentPlan
     {
         $shared = $documentAssignment && $cascade?->allows($actor, $cycle, $office);
+        if ($cascade?->delegatingPlanId) {
+            abort_unless($shared && $level === 'ipcr' && $parent?->id === $cascade->delegatingPlanId
+                && $employee?->hasRole('Employee') && !$actor->is($employee), 403);
+        }
         if (!$shared && $level !== 'ipcr' && ! $actor->hasAnyRole(['Administrator', 'Planning Officer'])) {
             abort_unless($level === $actor->planningCommitmentType(), 403, 'Prepare the organizational report assigned to your role and office level.');
         }
@@ -73,7 +77,7 @@ class CommitmentPlanning
             && $office->organization_scope === 'campus' && $actor->hasRole('Planning Officer');
         $directIpcr = $documentAssignment && DB::transactionLevel() > 0 && $level === 'ipcr'
             && ($shared || $actor->hasAnyRole(['Administrator', 'Planning Officer'])) && $parent?->office_id === $office->id
-            && $parent->isPlannerAssigned() && $office->organization_scope === 'campus';
+            && $parent->isPlannerAssigned() && in_array($office->organization_scope, ['campus', 'legacy'], true);
         $directorIpcr = $directIpcr && $parent->level === 'opcr' && $office->head_id === $employee?->id
             && $employee?->hasRole('Campus Director') && $actor->hasRole('Planning Officer');
         return DB::transaction(function () use ($actor, $cycle, $office, $level, $parent, $employee, $reason, $reviewOnAssignment, $directIpcr, $directorIpcr, $shared) {
@@ -127,7 +131,8 @@ class CommitmentPlanning
                         $this->fail('Record the employee’s office and verified duties first.');
                     }
                     $ordinary = $parent->level === 'upcr' && $parent->office_id === $office->id;
-                    if ($directIpcr && $parent->level === 'dpcr' && $office->planning_level === 'division'
+                    if ($directIpcr && (($parent->level === 'dpcr' && $office->planning_level === 'division')
+                        || ($parent->level === 'opcr' && $office->planning_level === 'office'))
                         && $employee->hasRole('Employee') && $office->head_id !== $employee->id) {
                         $ordinary = true;
                     }
@@ -246,6 +251,13 @@ class CommitmentPlanning
 
     private function fitsScope(PerformanceTarget $source, CommitmentPlan $destination, ?Collection $offices = null): bool
     {
+        if (isset($source->scope_metadata['direct_employee_ids']) && $source->plan->level === 'opcr' && $destination->level === 'ipcr') {
+            return $destination->office_id === $source->plan->office_id
+                && in_array($destination->employee_id, $source->scope_metadata['direct_employee_ids'], true);
+        }
+        if (isset($source->scope_metadata['office_only']) && $destination->office_id !== $source->scope_metadata['office_only']) {
+            return false;
+        }
         if (isset($source->scope_metadata['direct_employee_id']) && $destination->level === 'ipcr'
             && $source->plan->level === 'opcr' && $destination->employee_id !== $source->scope_metadata['direct_employee_id']) {
             return false;

@@ -22,6 +22,7 @@ use App\Notifications\PlanningNotification;
 use App\Notifications\TargetProposalNotification;
 use App\Services\AiAssistant;
 use App\Services\CommitmentPlanning;
+use App\Services\DocumentTargetAssignment;
 use App\Services\EvidenceAi;
 use App\Services\GuidedTargetPlanning;
 use App\Services\PcrDecisions;
@@ -270,8 +271,12 @@ class CommitmentPlanningController extends Controller
 
         // The parent picker is only rendered while editing a child draft.
         $sources = $draft && $plan->parent ? $this->planning->draftSources($plan) : collect();
-        $delegatedIds = $plan->level === 'ipcr' || $ids->isEmpty() ? [] : PerformanceTarget::whereIn('parent_target_id', $ids)
-            ->whereHas('plan', fn ($q) => $q->where('state', 'approved'))->pluck('parent_target_id')->all();
+        $delegations = $plan->level === 'ipcr' || $ids->isEmpty() ? collect() : PerformanceTarget::assignedChildren($ids)
+            ->get(['parent_target_id', 'commitment_plan_id', 'quantity', 'unit']);
+        $delegatedIds = $delegations->pluck('parent_target_id')->all();
+        if ($delegations->isNotEmpty() && $plan->belongsToActiveRecipient($r->user())) {
+            $delegations->load(['plan.employee:id,name', 'plan.office:id,name']);
+        }
 
         if ($r->user()->office_id === $plan->office_id) $r->user()->setRelation('office', $plan->office);
         if ($plan->employee_id === $r->user()->id && !$r->session()->get('use_secondary_office')) {
@@ -304,10 +309,16 @@ class CommitmentPlanningController extends Controller
             if ($amendment || !$events->hasMorePages()) $plan->setRelation('lastAmendment', $amendment);
         }
 
+        $canDelegate = $lines->contains(fn ($line) => $plan->canDelegate($r->user(), $line['target'])
+            && !in_array($line['target']->id, $delegatedIds, true) && $line['summary']['outputs']->isEmpty())
+            && !$plan->openAmendment();
+
         return view('planning.show', [
+            'delegationEmployees' => $canDelegate ? app(DocumentTargetAssignment::class)->directory($r->user(), $plan->office_id) : null,
             'indicators' => $indicators, 'reviewHints' => $reviewHints, 'savedScores' => $savedScores,
             'plan' => $plan, 'lines' => $lines, 'sources' => $sources, 'canManage' => $canManage,
-            'delegatedIds' => $delegatedIds, 'needsAssignmentPublication' => $needsAssignmentPublication,
+            'delegatedIds' => $delegatedIds, 'delegatedLines' => $delegations->groupBy('parent_target_id'),
+            'needsAssignmentPublication' => $needsAssignmentPublication,
             'offices' => $canAllocate ? Office::forCampus()->where('parent_office_id', $plan->office_id)->get(['id', 'name']) : collect(),
             'people' => $canAllocate ? User::where('office_id', $plan->office_id)->get(['id', 'name']) : collect(),
             'eligibilities' => $canAllocate ? DB::table('target_eligibilities')->whereIn('performance_target_id', $ids)->get() : collect(),
@@ -519,6 +530,24 @@ class CommitmentPlanningController extends Controller
         return back()->with('status', 'Commitment planning updated.');
     }
 
+    public function delegate(Request $r, PerformanceTarget $target, DocumentTargetAssignment $assignment)
+    {
+        $data = $r->validate([
+            'allocations' => ['required', 'array', 'min:1', 'max:100'],
+            'allocations.*' => ['nullable', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'],
+            'confirmed' => ['accepted'],
+        ]);
+        try {
+            $assignment->delegate($target, $r->user(), $data['allocations']);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            if ($e->getStatusCode() !== 422) throw $e;
+            throw ValidationException::withMessages(['assignment' => $e->getMessage() ?: 'Check the employee IPCR and office assignment.']);
+        }
+
+        return redirect(route('planning.show', $target->commitment_plan_id).'#target-'.$target->id)
+            ->with('status', 'Employees notified. They can accept the target in My Assigned Targets and upload their MOV.');
+    }
+
     public function output(Request $r, PerformanceTarget $target)
     {
         abort_unless($target->plan, 404);
@@ -575,6 +604,7 @@ class CommitmentPlanningController extends Controller
                 \App\Services\ReportCorrection::assertEvidenceEditable($report);
                 if ($p->isPlannerAssigned()) {
                     abort_unless(in_array($report->status, ['draft', 'returned'], true), 422, 'The performance report is under review or archived.');
+                    abort_if($p->level !== 'ipcr' && $target->hasAssignedChildren(), 422, 'This target is delegated. Report the work on the receiving plan.');
                 }
                 abort_unless($p->state === 'approved' && $p->cycle->isOpen() && ! $target->needs_reconciliation && !$p->report->isFinished(), 422, 'Commitments changed or the final report is archived. Refresh before reporting.');
                 abort_if($p->isPlannerAssigned() && ! $p->agreed_at, 422, 'Accept your assigned targets before recording accomplishments.');

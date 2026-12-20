@@ -1,11 +1,15 @@
 <x-app-layout>
-<x-slot name="header"><div class="flex flex-wrap items-center justify-between gap-3"><div><h1 class="text-2xl font-bold">{{ $plan->level_label }} · {{ $plan->office->name }}</h1><p class="text-sm text-gray-600">@if($plan->employee){{ $plan->employee->name }} · @endif{{ $plan->cycle->label }} · Revision {{ $plan->revision }}</p></div><a class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50" href="{{ route('planning.index') }}">All plans</a></div></x-slot>
+@php
+    $generationType = $plan->generationTypeFor(auth()->user());
+    $officeUpcr = $plan->level === 'dpcr' && $generationType === 'upcr';
+    $planLabel = $officeUpcr ? 'UPCR' : $plan->level_label;
+@endphp
+<x-slot name="header"><div class="flex flex-wrap items-center justify-between gap-3"><div><h1 class="text-2xl font-bold">{{ $planLabel }} · {{ $plan->office->name }}</h1><p class="text-sm text-gray-600">@if($plan->employee){{ $plan->employee->name }} · @endif{{ $plan->cycle->label }} · Revision {{ $plan->revision }}</p></div><a class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50" href="{{ route('planning.index') }}">All plans</a></div></x-slot>
 <div class="planning-page mx-auto max-w-7xl space-y-6 p-6">
 @include('planning.messages')
 @if($needsAssignmentPublication ?? false)<p class="spms-alert" data-tone="info">The Planning Officer needs to activate approval for these older assignments once, using Approve existing assigned commitments on the uploaded document. You do not need to submit another commitment review. After activation, accept your targets and upload your accomplishment with MOV.</p>@endif
 @php
     $campusReview = $plan->level === 'opcr' && $plan->report->internalReviewOnly();
-    $generationType = $plan->generationTypeFor(auth()->user());
     $canReviewOffice = !auth()->user()->hasRole('Campus Director') || app(\App\Services\TargetHierarchy::class)->isParentOfficeHead(auth()->user(), $plan->office);
     $canRateTargets = ($plan->isPlannerAssigned() ? $plan->isAssignedReviewer(auth()->user()) : auth()->id() === $plan->reviewer_id)
         && $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isFinished()
@@ -15,7 +19,7 @@
 <x-plan-lineage :plan="$plan" />
 @if ($plan->level === 'opcr')<x-campus-pcr-overview :report="$plan->report" />@endif
 @if($plan->state !== 'approved')<x-pcr-compliance :report="$plan->report" :type="$plan->level" />@endif
-<div class="flex flex-wrap items-center justify-between gap-3"><nav class="spms-plan-path" aria-label="Target reporting levels">@foreach($plan->cycle->planningLevels() as $level=>$levelLabel)<span @if(($plan->level_label==='University OPCR' ? 'university' : $plan->level)===$level) aria-current="step" @endif>{{ $levelLabel }}</span>@unless($loop->last)<span aria-hidden="true">→</span>@endunless @endforeach</nav><x-planning-status :state="$campusReview && $plan->state === 'approved' ? ($plan->report->isFinished() ? 'finalized' : 'confirmed') : $plan->state" /></div>
+<div class="flex flex-wrap items-center justify-between gap-3"><nav class="spms-plan-path" aria-label="Target reporting levels">@foreach($plan->cycle->planningLevels() as $level=>$levelLabel)<span @if(($officeUpcr ? 'upcr' : ($plan->level_label==='University OPCR' ? 'university' : $plan->level))===$level) aria-current="step" @endif>{{ $levelLabel }}</span>@unless($loop->last)<span aria-hidden="true">→</span>@endunless @endforeach</nav><x-planning-status :state="$campusReview && $plan->state === 'approved' ? ($plan->report->isFinished() ? 'finalized' : 'confirmed') : $plan->state" /></div>
 <nav class="spms-section-nav" aria-label="Plan sections"><a href="#responsibility" aria-current="location">Commitments</a><a href="#plan-targets">Targets</a>@if($plan->state==='approved')<a href="#performance-review">Final review</a>@endif<a href="#planning-history">History</a></nav>
 <section id="responsibility" class="planning-card"><div class="flex flex-wrap justify-between gap-3"><div><h2>Commitments and responsibility</h2><p class="text-sm text-slate-600">Reviewer: {{ $plan->reviewer->name }}. {{ $campusReview ? 'Internal review and ratings only. No external approval is required.' : 'Planning approval is separate from final performance review.' }}</p>
 @if($plan->parent)<a href="{{ route('planning.show',$plan->parent) }}" class="text-blue-700 underline">Parent: {{ strtoupper($plan->parent->level) }} #{{ $plan->parent_id }}</a>
@@ -49,7 +53,7 @@
     <p class="spms-alert mt-3" data-tone="info">Switch to {{ $plan->office->name }} in your account menu to work on this assignment.</p>
 @endif
 @if(!($needsAssignmentPublication ?? false) && $plan->cycle->isOpen() && ($plan->isPlannerAssigned() ? ($plan->canAcceptAssignment(auth()->user()) && !$plan->agreed_at && !$plan->report->isFinished()) : ($plan->employee_id===auth()->id() && in_array($plan->state,['draft','submitted']))))<form id="accept-targets" class="planning-form scroll-mt-32" method="post" action="{{ route('planning.transition',[$plan,'agree']) }}">
-@if($plan->isPlannerAssigned())<p>Review all targets in this {{ strtoupper($plan->level) }} before accepting. Your agreement covers the whole plan.</p>
+@if($plan->isPlannerAssigned())<p>Review all targets in this {{ $planLabel }} before accepting. Your agreement covers the whole plan.</p>
 <ul class="list-disc pl-5">@foreach($lines as $assignment)<li>{{ $assignment['target']->target }} · {{ $assignment['target']->quantity }} {{ $assignment['target']->unit }}</li>@endforeach</ul>@endif
 @csrf<label><input type="checkbox" name="confirmed" value="1" required> I reviewed and agree with my assigned targets.</label><button>{{ $plan->isPlannerAssigned() ? 'Accept assigned targets' : 'Record my agreement' }}</button></form>
 @endif
@@ -126,6 +130,9 @@
 @if($t->measurement==='count')<x-semantic-progress :value="$s['validated'] ?? 0" :max="$t->quantity" label="Validated accomplishment" tone="success" />@endif
 @if($s['extra']>0)<p class="mt-2 text-amber-800">Additional output: {{ $s['extra'] }}. Original commitment unchanged; validate the supporting work separately.</p>
 @endif
+@if($delegationEmployees !== null && $plan->canDelegate(auth()->user(), $t) && !in_array($t->id, $delegatedIds, true) && $s['outputs']->isEmpty())
+    @include('planning.delegate')
+@endif
 @if($canManage && $plan->state==='draft')<details class="mt-4"><summary>Edit / reconcile draft target</summary><form class="planning-form" method="post" action="{{ route('planning.target-update',$t) }}">
 @csrf
 @if(!$plan->parent_id)
@@ -153,6 +160,14 @@
 @endif
 @if($plan->isPlannerAssigned() && $responsible && in_array($t->id, $delegatedIds, true))
 <p class="mt-4 text-sm text-slate-600">This target is assigned to a lower level. Its reported work and validated MOV appear here automatically.</p>
+<ul class="mt-2 space-y-1 text-sm">
+    @foreach($delegatedLines[$t->id] as $child)
+        <li>
+            <a class="font-semibold underline" href="{{ route('planning.show', $child->plan) }}">{{ $child->plan->employee?->name ?? $child->plan->office->name }}</a>
+            · {{ $child->quantity }} {{ $child->unit }} · {{ $child->plan->agreed_at ? 'Accepted' : 'Awaiting acceptance' }}
+        </li>
+    @endforeach
+</ul>
 @elseif($plan->state==='approved' && $plan->cycle->isOpen() && !$plan->report->isFinished() && !$t->contributes_only && !in_array($t->id, $delegatedIds, true)
     && !\App\Services\ReportCorrection::wordingOnly($plan->report)
     && ($plan->isPlannerAssigned() ? ($responsible && $plan->agreed_at && in_array($plan->report->status, ['draft','returned'])) : $plan->responsibleUserId()===auth()->id()))
@@ -226,7 +241,7 @@
 @if($campusReview)
     <p>{{ $plan->report->isFinished() ? 'Campus OPCR complete. Open your final report in My Reports.' : 'Send the OPCR to your designated reviewer. Validated MOV and ratings for every target finalize the report automatically.' }}</p>
 @else
-<p>Submit the {{ strtoupper($plan->level) }} for review once the evidence is ready. The reviewer validates accomplishments and records ratings before final approval.</p>
+<p>Submit the {{ $planLabel }} for review once the evidence is ready. The reviewer validates accomplishments and records ratings before final approval.</p>
 @endif
 <x-report-workflow :report="$plan->report" :type="$plan->level" :display-lines="$lines" /></section>
 @endif

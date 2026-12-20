@@ -20,7 +20,9 @@ class TargetDocumentAi
 
     public function analyze(TargetDocument $document): array
     {
-        $offices = Office::forCampus()->get(['id', 'name', 'code', 'campus', 'description', 'campus_id', 'organization_scope', 'parent_office_id', 'mandate', 'hierarchy_verified_at']);
+        $offices = Office::forCampus()
+            ->when($document->evaluationCycle->planning_enabled, fn ($query) => $query->whereHas('head'))
+            ->get(['id', 'name', 'code', 'campus', 'description', 'campus_id', 'organization_scope', 'parent_office_id', 'mandate', 'hierarchy_verified_at']);
         $author = $document->workspace_office_id ? auth()->user() : \App\Models\User::findOrFail($document->created_by);
         $scope = null;
         if ($root = $document->workspaceOffice) {

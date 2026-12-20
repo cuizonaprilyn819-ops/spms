@@ -81,6 +81,8 @@ class PerformanceMonitor
     private const ACTIONS = [
         'Assignment approved by Campus Director' => 'Targets assigned',
         'Assignment approved by Planning Officer' => 'Targets assigned',
+        'Assignment approved by Office Head' => 'Targets assigned',
+        'Office target delegated to employees' => 'Target assigned to employees',
         'Commitments approved' => 'Commitments approved',
         'Campus commitments reviewed' => 'Campus commitments reviewed',
         'Employee agreed' => 'Targets accepted',

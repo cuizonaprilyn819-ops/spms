@@ -12,6 +12,18 @@ const check = (items, overrides = {}) => allocationWarning({
     },
 });
 
+test('switching PCR level uses only active shares and checks duplicate appointments and offices', () => {
+    const rows = {
+        opcr: [{ id: '1', qty: 10 }], dpcr: [{ id: '2', qty: 4 }], upcr: [{ id: '3', qty: 6 }, { id: '3', qty: 4 }],
+        ipcr: [{ id: '7', qty: 4 }, { id: '7_office_3_1', qty: 6 }],
+    };
+    const checkLevel = mode => allocationWarning({ ...defaults, rows, mode });
+    assert.equal(checkLevel('opcr'), '');
+    assert.match(checkLevel('dpcr'), /remaining 6/);
+    assert.match(checkLevel('upcr'), /each office only once/);
+    assert.match(checkLevel('ipcr'), /one appointment/);
+});
+
 test('shows the difference while editing and ignores an empty optional row', () => {
     assert.match(check([[1, 5], [2, 4], [3, 3]]), /Allocated 12 of 10 sessions. Reduce the allocations by 2/);
     assert.match(check([[1, 5], [2, 4]]), /Allocate the remaining 1/);

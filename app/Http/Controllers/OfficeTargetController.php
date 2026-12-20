@@ -115,7 +115,8 @@ class OfficeTargetController extends Controller
     {
         if ($officeTarget->performance_target_id) {
             $plans = PerformanceTarget::where('root_target_id', $officeTarget->performance_target_id)->with('plan')->get()->pluck('plan')->filter()->unique('id');
-            $plan = $plans->first(fn ($p) => app(PlanningOrganization::class)->canView($request->user(), $p));
+            $plan = $plans->first(fn ($p) => $p->level !== 'ipcr' && $p->belongsToActiveRecipient($request->user()))
+                ?? $plans->first(fn ($p) => app(PlanningOrganization::class)->canView($request->user(), $p));
             abort_unless($plan, 403);
 
             return redirect()->route('planning.show', $plan);

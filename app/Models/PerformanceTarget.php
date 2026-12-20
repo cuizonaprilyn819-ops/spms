@@ -62,6 +62,27 @@ class PerformanceTarget extends Model
         return $this->hasMany(PlanningOutput::class);
     }
 
+    public function scopeAssignedChildren(Builder $query, $ids): Builder
+    {
+        return $query->whereIn('parent_target_id', $ids)->where('contributes_only', false)
+            ->whereHas('plan', fn ($q) => $q->where(fn ($p) => $p
+                ->whereColumn('commitment_plans.approved_revision', 'performance_targets.plan_revision')
+                ->orWhere(fn ($old) => $old->whereNull('approved_revision')->where('state', 'approved')
+                    ->whereColumn('commitment_plans.revision', 'performance_targets.plan_revision'))));
+    }
+
+    /** An amendment can leave an earlier approved allocation in force. */
+    public function hasAssignedChildren(): bool
+    {
+        $ids = [];
+        for ($line = $this; $line; $line = $line->supersedes_id ? self::findOrFail($line->supersedes_id) : null) {
+            abort_if(isset($ids[$line->id]), 422, 'Check the revision history of this target.');
+            $ids[$line->id] = true;
+        }
+
+        return self::assignedChildren(array_keys($ids))->exists();
+    }
+
     public function createdBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

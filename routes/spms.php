@@ -94,6 +94,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::post('planning/targets/{target}/update', [CommitmentPlanningController::class, 'updateTarget'])->name('planning.target-update');
     Route::post('planning/targets/{target}/eligibility', [CommitmentPlanningController::class, 'eligibility'])->name('planning.eligibility');
     Route::post('planning/targets/{target}/driver', [CommitmentPlanningController::class, 'driver'])->name('planning.driver');
+    Route::post('planning/targets/{target}/delegate', [CommitmentPlanningController::class, 'delegate'])->name('planning.delegate');
     Route::post('planning/targets/{target}/outputs', [CommitmentPlanningController::class, 'output'])->name('planning.output');
     Route::post('planning/outputs/{output}/validate', [CommitmentPlanningController::class, 'validateOutput'])->name('planning.output-validate');
     Route::post('planning/outputs/{output}/evidence', [CommitmentPlanningController::class, 'supplement'])->name('planning.output-evidence');

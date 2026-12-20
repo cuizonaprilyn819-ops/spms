@@ -67,6 +67,27 @@ class Office extends Model
         return $this->belongsTo(User::class, 'head_id');
     }
 
+    /** The head's appointment determines the report they prepare, even for units directly under campus. */
+    public function assignmentReportType(): ?string
+    {
+        if (!$this->is_active || !$this->head_id || !$this->head) return null;
+        $head = $this->head;
+        if ($head->office_id !== $this->id) {
+            $appointment = $head->secondaryOfficeAppointment;
+            if ($appointment?->office_id !== $this->id || !$appointment->role) return null;
+            $head = clone $head;
+            $head->setRelation('roles', new \Illuminate\Database\Eloquent\Collection([$appointment->role]));
+        }
+
+        $type = $head->organizationalReportType();
+        return match ($this->planning_level) {
+            'office' => $type === 'opcr' ? $type : null,
+            'division' => in_array($type, ['dpcr', 'upcr'], true) ? $type : null,
+            'unit' => $type === 'upcr' ? $type : null,
+            default => null,
+        };
+    }
+
     public function headCandidates()
     {
         return User::withRoleAtOffice($this->id, ['Campus Director', 'Division Head', 'Unit Head', 'Supervisor', 'HR Head']);

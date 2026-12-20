@@ -3,12 +3,14 @@ export function allocationWarning({ mode, rows, issues, parents, measure, quanti
     const recipients = rows[mode].filter(row => row.id);
     if (!recipients.length) return 'Choose a recipient to assign this target.';
     const ids = recipients.map(row => String(row.id));
-    if (mode === 'individual') {
+    if (mode === 'individual' || mode === 'ipcr') {
         if (new Set(ids.map(id => id.split('_office_')[0])).size !== ids.length) {
             return 'Choose only one appointment per person for this target.';
         }
         const issue = ids.find(id => issues[id]);
         if (issue) return issues[issue];
+    } else if (new Set(ids).size !== ids.length) {
+        return 'Choose each office only once.';
     } else if (ids.some(id => ids.includes(String(parents[id])))) {
         return 'Choose either the division or its units to avoid counting the same work twice.';
     }

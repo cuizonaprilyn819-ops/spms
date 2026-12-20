@@ -45,12 +45,15 @@
                             @if($row['delegated'] ?? false)
                                 <p>Assigned to your team. Progress and evidence come from their submissions.</p>
                             @elseif($row['action'] === 'Review and accept')
-                                <p>Accept the assignment first to enable MOV upload.</p>
+                                <p>Accept the assignment first to enable MOV upload. @if($row['type'] !== 'IPCR')Office heads can then assign available targets to employees.@endif</p>
                             @elseif($row['action'] === 'Correct wording')
                                 <p>Only the report wording needs correction. Your original files stay attached.</p>
                             @endif
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
+                            @if($row['delegate'] ?? null)
+                                <a class="spms-button spms-button-primary" href="{{ $row['delegate'] }}">Assign to employees</a>
+                            @endif
                             @if($row['upload'])
                                 <a class="spms-button spms-button-primary" href="{{ $row['upload'] }}" aria-label="Upload MOV for {{ $row['title'] }}">Upload MOV</a>
                             @endif

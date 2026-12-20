@@ -479,7 +479,7 @@ class CampusPlanningFlowTest extends TestCase
         $draft = $doc->drafts()->create(['proposal' => ['title' => 'Meetings', 'target_value' => 6, 'cd_only' => true]]);
         $this->actingAs($planner)->get(route('target-documents.show', $doc))->assertOk()
             ->assertDontSee('Campus Director only')->assertSee($this->campus->head->name)->assertSee('Assign and next target')
-            ->assertSee('AI suggestion only')->assertSee('Division (DPCR)')->assertSee('Unit office (UPCR)');
+            ->assertSee('AI suggestion only')->assertSee('DPCR · Division')->assertSee('UPCR · Unit office');
         $url = route('target-drafts.assign-inline', $draft);
         $data = [...$this->data(), 'recipient_type' => 'individual', 'quantity' => 6, 'confirmed' => 1];
         $this->post($url, [...$data, 'person_shares' => [$this->otherCampus->head_id => 6]])->assertSessionHasErrors('assignment');
@@ -536,8 +536,8 @@ class CampusPlanningFlowTest extends TestCase
         $unassigned = User::factory()->create(['office_id' => null, 'name' => 'Registered without an office']);
         $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('Add recipient (optional)')
             ->assertSee('Only one office is available')->assertDontSee('rows.office.length >=', false)
-            ->assertSee('Registered without an office')->assertSee('No office')->assertSee($this->employee->name)
-            ->assertSee('An active office is required.')->assertDontSee('rows.individual.length >=', false);
+            ->assertDontSee('Registered without an office')->assertSee($this->employee->name)
+            ->assertSee('Verify the office hierarchy for IPCR assignment.')->assertDontSee('rows.ipcr.length >=', false);
         $this->post(route('target-drafts.assign-inline', $draft), [...$this->data(), 'confirmed' => 1,
             'recipient_type' => 'individual', 'person_shares' => [$unassigned->id => 2]])->assertSessionHasErrors('assignment');
         $this->unit->update(['hierarchy_verified_at' => now()]);
@@ -554,6 +554,185 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertDatabaseCount('performance_targets', 3);
         $this->assertEquals($planner->id, CommitmentPlan::where('level', 'opcr')->sole()->reviewer_id);
         $this->assertEquals(2, CommitmentPlan::where('level', 'upcr')->sole()->targets()->sole()->quantity);
+    }
+
+    private function officeDraft(): \App\Models\TargetDocumentDraft
+    {
+        $planner = $this->workspacePlanner();
+        $this->actingAs($planner);
+        $document = \App\Models\TargetDocument::create(['created_by' => $planner->id, 'evaluation_cycle_id' => $this->cycle->id,
+            'workspace_office_id' => $this->campus->id, 'original_name' => 'Office tests.pdf', 'path' => 'test.pdf',
+            'mime_type' => 'application/pdf', 'status' => 'review']);
+        return $document->drafts()->create(['proposal' => ['title' => 'Two deployments', 'target_value' => 2,
+            'unit_of_measure' => 'students', 'success_indicator' => 'Deploy two students', 'source_excerpt' => 'Synthetic',
+            'weight' => 10, 'deadline' => '2027-06-30', 'suggested_offices' => [['office_id' => $this->unit->id, 'reason' => 'Unit duty']]]]);
+    }
+
+    public function test_pcr_picker_uses_the_head_appointment_and_excludes_headless_and_unrelated_offices(): void
+    {
+        $draft = $this->officeDraft();
+        $hr = $this->office('division', $this->campus, $this->campus->campusRecord);
+        $hr->head->syncRoles('HR Head');
+        $headless = $this->office('unit', $this->department, $this->campus->campusRecord);
+        $excluded = $headless->head;
+        $headless->update(['head_id' => null]);
+        $page = $this->get(route('target-documents.show', $draft->document))->assertOk()
+            ->assertSeeInOrder(['OPCR · Campus office', 'DPCR · Division', 'UPCR · Unit office', 'IPCR · Individual'])
+            ->assertDontSee($headless->name)->assertDontSee($excluded->name)->assertDontSee($this->otherCampus->name);
+        $html = $page->getContent();
+        foreach (['opcr' => [$this->campus], 'dpcr' => [$this->department], 'upcr' => [$this->unit, $hr]] as $level => $offices) {
+            $options = str(explode('data-recipient-level="'.$level.'"', $html, 2)[1])->before('</select>')->toString();
+            foreach ([$this->campus, $this->department, $this->unit, $hr] as $candidate) {
+                $this->assertSame(in_array($candidate, $offices, true), str_contains($options, e($candidate->name).' · '.e($candidate->head->name)));
+            }
+        }
+        $page->assertSee($this->employee->name.' · '.$this->unit->name)->assertSee('Unit duty');
+        $url = route('target-drafts.assign-inline', $draft);
+        foreach ([['opcr', $hr], ['upcr', $this->department], ['dpcr', $hr], ['upcr', $headless], ['opcr', $this->otherCampus]] as [$level, $office]) {
+            $this->post($url, [...$this->data(), 'confirmed' => 1, 'recipient_type' => $level,
+                'office_shares' => [$office->id => 2]])->assertSessionHasErrors('assignment');
+        }
+        $this->assertDatabaseCount('commitment_plans', 0);
+        $this->post($url, [...$this->data(), 'confirmed' => 1, 'recipient_type' => 'upcr',
+            'office_shares' => [$hr->id => 2]])->assertSessionHasNoErrors();
+        $hrPlan = CommitmentPlan::where('office_id', $hr->id)->sole();
+        $this->assertSame('upcr', $hrPlan->generationTypeFor($hr->head->fresh()));
+        $this->assertSame('opcr', $hrPlan->parent->level);
+        $this->actingAs($hr->head)->get('/my-targets')->assertOk()->assertSee('UPCR');
+        $this->get(route('planning.show', $hrPlan))->assertOk()->assertSee('Review all targets in this UPCR');
+        $this->assertDatabaseMissing('commitment_plans', ['level' => 'ipcr']);
+    }
+
+    public function test_ipcr_selection_routes_a_campus_employee_directly_without_creating_an_extra_office(): void
+    {
+        $draft = $this->officeDraft();
+        $staff = User::factory()->create(['office_id' => $this->campus->id, 'planning_duties' => 'Support campus events'])->assignRole('Employee');
+        $this->post(route('target-drafts.assign-inline', $draft), [...$this->data(), 'confirmed' => 1,
+            'recipient_type' => 'ipcr', 'person_shares' => [$staff->id => 2]])->assertSessionHasNoErrors();
+        $plan = CommitmentPlan::where('level', 'ipcr')->sole();
+        $this->assertSame($staff->id, $plan->employee_id);
+        $this->assertSame('opcr', $plan->parent->level);
+        $this->assertDatabaseCount('commitment_plans', 2);
+        $this->actingAs($staff)->get('/my-targets')->assertOk()->assertSee('Review and accept');
+    }
+
+    public function test_head_can_split_an_accepted_office_target_once_and_employee_mov_rolls_up(): void
+    {
+        $draft = $this->officeDraft();
+        $this->post(route('target-drafts.assign-inline', $draft), [...$this->data(), 'confirmed' => 1,
+            'recipient_type' => 'upcr', 'office_shares' => [$this->unit->id => 2]])->assertSessionHasNoErrors();
+        $parent = CommitmentPlan::where('level', 'upcr')->sole();
+        $target = $parent->targets()->sole();
+        $second = User::factory()->create(['office_id' => $this->unit->id, 'planning_duties' => 'Student deployments'])->assignRole('Employee');
+        $another = User::factory()->create(['office_id' => $this->department->id, 'planning_duties' => 'Other duties'])->assignRole('Employee');
+        $url = route('planning.delegate', $target);
+        $payload = ['confirmed' => 1, 'allocations' => [$this->employee->id => 1, $second->id => 1]];
+        $this->actingAs($this->department->head)->post($url, $payload)->assertForbidden();
+        $this->actingAs($this->employee)->post($url, $payload)->assertForbidden();
+        $this->actingAs($this->unit->head)->post($url, $payload)->assertSessionHasErrors('assignment');
+        $this->post(route('planning.transition', [$parent, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->get('/my-targets')->assertOk()->assertSee('Assign to employees');
+        $this->get(route('planning.show', $parent))->assertOk()->assertSee($url, false)
+            ->assertSee($second->name)->assertDontSee($another->name);
+        foreach ([[$another->id => 2], [$this->employee->id => 1], [$this->employee->id => 3],
+            [$this->employee->id => 0.5, $second->id => 1.5], [$this->unit->head_id => 2]] as $shares) {
+            $this->post($url, ['confirmed' => 1, 'allocations' => $shares])->assertSessionHasErrors('assignment');
+        }
+        $this->assertDatabaseMissing('commitment_plans', ['level' => 'ipcr']);
+        $this->post($url, $payload)->assertSessionHasNoErrors()->assertRedirect();
+        $this->post($url, $payload)->assertSessionHasErrors('assignment');
+        $this->get(route('planning.show', $parent))->assertOk()->assertSee('Awaiting acceptance')
+            ->assertSee($second->name)->assertDontSee($url, false);
+        $this->get('/my-targets')->assertOk()->assertSee('Assigned to your team')->assertDontSee('Assign to employees')->assertDontSee('Upload MOV');
+        $this->post(route('planning.output', $target), ['quantity' => 2, 'evidence' => $this->proofImage()])->assertStatus(422);
+        $this->assertSame(2, CommitmentPlan::where('level', 'ipcr')->count());
+        $this->assertEquals(0, $this->engine->summary($target)['unallocated']);
+        foreach ([$this->employee, $second] as $person) {
+            $this->actingAs($person);
+            $plan = CommitmentPlan::where('employee_id', $person->id)->sole();
+            $this->assertSame($parent->id, $plan->parent_id);
+            $this->assertSame('office_head_assignment', $plan->approval_method);
+            $this->assertSame($person->id, $plan->report->prepared_by);
+            $this->assertNull($plan->agreed_at);
+            $this->assertTrue($person->notifications->contains(fn ($n) => $n->data['plan_id'] === $plan->id));
+            $child = $plan->targets()->sole();
+            $this->assertSame($target->id, $child->parent_target_id);
+            $this->assertEquals(1, $child->quantity);
+            $this->assertEquals($target->deadline, $child->deadline);
+            $this->assertEquals($target->weight, $child->weight);
+            $this->get('/my-targets')->assertOk()->assertSee('Review and accept');
+            $this->post(route('planning.transition', [$plan, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+            $this->post(route('planning.output', $child), ['quantity' => 1, 'evidence' => $this->proofImage()])->assertSessionHasNoErrors();
+        }
+        $this->assertEquals(2, $this->engine->summary($target)['reported']);
+        $this->assertEquals(2, $this->engine->summary(PerformanceTarget::findOrFail($target->root_target_id))['reported']);
+        $this->assertEquals(0, $this->engine->summary($target)['validated']);
+        $this->actingAs($this->unit->head)->get(route('planning.show', $parent))->assertOk()
+            ->assertSee($this->employee->name)->assertDontSee('Awaiting acceptance');
+    }
+
+    public function test_campus_office_receives_opcr_without_personal_assignment_and_can_delegate_a_rate(): void
+    {
+        $draft = $this->officeDraft();
+        $this->post(route('target-drafts.assign-inline', $draft), [...$this->data(), 'confirmed' => 1,
+            'recipient_type' => 'opcr', 'measurement' => 'rate', 'unit' => '%', 'quantity' => 90,
+            'office_shares' => [$this->campus->id => 90]])->assertSessionHasNoErrors();
+        $plan = CommitmentPlan::sole();
+        $this->assertSame('opcr', $plan->level);
+        $line = $plan->targets()->sole();
+        $this->assertArrayNotHasKey('director_id', $line->scope_metadata);
+        $person = User::factory()->create(['office_id' => $this->campus->id, 'planning_duties' => 'Student support'])->assignRole('Employee');
+        $this->actingAs($this->campus->head)->post(route('planning.transition', [$plan, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->post(route('planning.delegate', $line), ['confirmed' => 1, 'allocations' => [$person->id => 45]])->assertSessionHasErrors('assignment');
+        $this->post(route('planning.delegate', $line), ['confirmed' => 1, 'allocations' => [$person->id => 90]])->assertSessionHasNoErrors();
+        $this->assertEquals(90, CommitmentPlan::where('employee_id', $person->id)->sole()->targets()->sole()->quantity);
+    }
+
+    public function test_division_head_can_delegate_to_a_secondary_employee_only_in_the_open_period(): void
+    {
+        $draft = $this->officeDraft();
+        $this->post(route('target-drafts.assign-inline', $draft), [...$this->data(), 'confirmed' => 1,
+            'recipient_type' => 'dpcr', 'office_shares' => [$this->department->id => 2]])->assertSessionHasNoErrors();
+        $plan = CommitmentPlan::where('level', 'dpcr')->sole();
+        $line = $plan->targets()->sole();
+        $role = \Spatie\Permission\Models\Role::findByName('Employee');
+        $this->employee->secondaryOfficeAppointment()->create(['office_id' => $this->department->id, 'role_id' => $role->id]);
+        $key = $this->employee->id.'_office_'.$this->department->id.'_'.$role->id;
+        $this->actingAs($this->department->head)->post(route('planning.transition', [$plan, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $url = '/api/planning/targets/'.$line->id.'/delegate';
+        $data = ['confirmed' => 1, 'allocations' => [$key => 2]];
+        $this->cycle->update(['status' => 'closed']);
+        $this->postJson($url, $data)->assertUnprocessable();
+        $this->assertDatabaseMissing('commitment_plans', ['level' => 'ipcr']);
+        $this->cycle->update(['status' => 'open']);
+        $this->postJson($url, $data)->assertSuccessful();
+        $ipcr = CommitmentPlan::where('level', 'ipcr')->sole();
+        $this->assertSame($plan->id, $ipcr->parent_id);
+        $this->assertSame($this->department->head_id, $ipcr->reviewer_id);
+        $this->assertSame($this->department->id, $ipcr->office_id);
+        $this->assertSame($this->employee->id, $ipcr->employee_id);
+        $this->actingAs($this->employee)->get('/my-targets')->assertDontSee($line->target);
+        $this->withSession(['use_secondary_office' => [$this->department->id, $role->id]])
+            ->get('/my-targets')->assertSee($line->target)->assertSee('Review and accept');
+    }
+
+    public function test_division_delegation_checks_employee_appointment_and_existing_work(): void
+    {
+        $draft = $this->officeDraft();
+        $this->post(route('target-drafts.assign-inline', $draft), [...$this->data(), 'confirmed' => 1,
+            'recipient_type' => 'dpcr', 'office_shares' => [$this->department->id => 2]])->assertSessionHasNoErrors();
+        $plan = CommitmentPlan::where('level', 'dpcr')->sole();
+        $line = $plan->targets()->sole();
+        $role = \Spatie\Permission\Models\Role::findByName('Employee');
+        $this->employee->secondaryOfficeAppointment()->create(['office_id' => $this->department->id, 'role_id' => $role->id]);
+        $key = $this->employee->id.'_office_'.$this->department->id.'_'.$role->id;
+        $this->actingAs($this->department->head)->post(route('planning.transition', [$plan, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->get(route('planning.show', $plan))->assertOk()->assertSee($key);
+        $this->post(route('planning.delegate', $line), ['confirmed' => 1, 'allocations' => [$this->employee->id => 2]])->assertSessionHasErrors('assignment');
+        $this->post(route('planning.output', $line), ['quantity' => 1, 'evidence' => $this->proofImage()])->assertSessionHasNoErrors();
+        $this->post(route('planning.delegate', $line), ['confirmed' => 1, 'allocations' => [$key => 2]])->assertSessionHasErrors('assignment');
+        $this->assertDatabaseMissing('commitment_plans', ['level' => 'ipcr']);
+        $this->assertDatabaseCount('planning_outputs', 1);
     }
 
     public function test_inline_rate_assignment_inherits_the_standard_without_summing_percentages(): void
