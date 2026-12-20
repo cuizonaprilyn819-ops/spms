@@ -21,7 +21,10 @@ class TargetMovReview
     public function lockedTargetsFor(int $employeeId): Builder
     {
         return Ipcr::query()->select('office_target_id')
-            ->where('employee_id', $employeeId)->whereIn('status', [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED, Ipcr::STATUS_APPROVED])
+            ->where('employee_id', $employeeId)
+            ->where(fn ($q) => $q->whereIn('status', [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED, Ipcr::STATUS_APPROVED])
+                ->orWhere(fn ($returned) => $returned->where('status', Ipcr::STATUS_RETURNED)
+                    ->where('target_context->correction->type', 'wording')))
             ->whereNotNull('office_target_id');
     }
 
@@ -36,6 +39,7 @@ class TargetMovReview
 
         return match ($status) {
             Ipcr::STATUS_APPROVED => self::UPLOAD_LOCKED,
+            Ipcr::STATUS_RETURNED => 'This IPCR needs wording changes only. The original MOV is locked.',
             Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED => self::UPLOAD_IN_REVIEW,
             default => null,
         };
@@ -129,7 +133,7 @@ class TargetMovReview
 
         $returned = Ipcr::where('office_target_id', $file->office_target_id)->where('employee_id', $file->user_id)
             ->where('status', Ipcr::STATUS_RETURNED)->first(['target_context', 'returned_at']);
-        if ($returned) {
+        if ($returned && (ReportCorrection::current($returned)['type'] ?? null) !== 'wording') {
             $context = json_decode($returned->getRawOriginal('target_context') ?? 'null', true) ?? [];
             $previousId = $context['submitted_mov_id'] ?? null;
             if ($previousId ? $file->id <= $previousId : $file->created_at->lt($returned->returned_at ?? $file->created_at)) {
@@ -173,7 +177,7 @@ class TargetMovReview
     {
         $officeId = $report->responsibleOffice()?->id;
         $context = json_decode($report->getRawOriginal('target_context') ?? 'null', true) ?? [];
-        $submittedId = in_array($report->status, [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED, Ipcr::STATUS_APPROVED], true)
+        $submittedId = ReportCorrection::wordingOnly($report) || in_array($report->status, [Ipcr::STATUS_SUBMITTED, Ipcr::STATUS_RESUBMITTED, Ipcr::STATUS_APPROVED], true)
             ? ($context['submitted_mov_id'] ?? null) : null;
         $file = null;
         if ($officeId && $report->office_target_id) {

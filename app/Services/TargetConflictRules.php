@@ -31,6 +31,7 @@ class TargetConflictRules
             $planning = app(CommitmentPlanning::class);
             $lines = $subject->targets()->when($assigned, fn ($q) => $q->where('root_target_id', $assigned->root_target_id))
                 ->with('parentTarget.plan')->get();
+            if (!$assigned) $lines = PlanAmendment::preview($subject, $lines);
             foreach ($lines->groupBy('root_target_id') as $group) {
                 if ($group->count() > 1) {
                     $add('duplicate_lineage', 'Duplicate source lines', 'This plan contains more than one line for the same OPCR source.', 'Keep one current line per source lineage.');

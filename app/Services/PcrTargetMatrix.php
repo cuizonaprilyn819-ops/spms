@@ -59,11 +59,12 @@ class PcrTargetMatrix
         $appendix = [];
         $lines = collect();
 
+        $wording = [];
         $indicators = [];
         $assignees = collect();
-        if (($draft || $ratedOnly) && ($plan = $report->commitmentPlan) && $targets->isNotEmpty()) {
-            $indicators = app(PcrSuggestions::class)->indicators($plan, $targets);
-            if ($type !== 'ipcr') {
+        if (($plan = $report->commitmentPlan) && $targets->isNotEmpty() && ($draft || $ratedOnly || in_array($report->status, ['submitted', 'resubmitted'], true))) {
+            $indicators = app(PcrSuggestions::class)->indicators($plan, $targets, $draft || $ratedOnly);
+            if ($type !== 'ipcr' && ($draft || $ratedOnly)) {
                 $assignees = \App\Models\PerformanceTarget::currentPlanningRevision()
                     ->whereIn('parent_target_id', $targets->modelKeys())
                     ->whereHas('plan', fn ($q) => $q->where('parent_id', $plan->id)
@@ -101,10 +102,19 @@ class PcrTargetMatrix
             if (isset($campusWording['performance-'.$target->id])) {
                 $row[2] = $campusWording['performance-'.$target->id];
             }
+            $key = 'performance-'.$target->id;
+            $edits = ReportCorrection::fields($report, $key);
+            $column = match ($type) { 'ipcr' => 0, 'upcr' => 1, default => 2 };
+            $statement = (string) $row[count($row) - 6];
+            if ($target->commitment_plan_id || str_starts_with($statement, 'Reported completion:')) {
+                $statement = trim(explode("\n", $statement, 2)[1] ?? '');
+            }
+            $wording[$key] = ['target' => $target->target, 'indicator' => $edits['indicator'] ?? $indicators[$target->id] ?? $row[$column],
+                'statement' => $edits['statement'] ?? $statement];
+            if (isset($edits['indicator'])) $row[$column] = $edits['indicator'];
             $title = $target->target;
-            if (isset($indicators[$target->id])) {
-                $column = match ($type) { 'ipcr' => 0, 'upcr' => 1, default => 2 };
-                if (!isset($campusWording['performance-'.$target->id])) {
+            if (($draft || $ratedOnly) && isset($indicators[$target->id])) {
+                if (!isset($edits['indicator']) && !isset($campusWording['performance-'.$target->id])) {
                     $row[$column] = $indicators[$target->id];
                 }
                 $title = '';
@@ -154,7 +164,9 @@ class PcrTargetMatrix
             if ($report instanceof Ipcr && (int) $report->office_target_id === $target->id) {
                 $individual = $report;
             }
-            $measure = ($individual?->success_indicators ?: ($campusWording['office-'.$target->id] ?? $officeWording[$target->id] ?? $target->success_indicator))
+            $key = 'office-'.$target->id;
+            $edits = ReportCorrection::fields($individual ?? $report, $key);
+            $measure = ($edits['indicator'] ?? ($individual?->success_indicators ?: ($campusWording['office-'.$target->id] ?? $officeWording[$target->id] ?? $target->success_indicator)))
                 .($required === null ? '' : "\nAssigned: ".$this->number($required).' '.$unit);
             if ($draft || $ratedOnly) {
                 if (is_numeric($target->weight)) $measure .= "\nWeight ".$this->number($target->weight).'%';
@@ -198,6 +210,9 @@ class PcrTargetMatrix
             } elseif (! $draftOnly && ! $review && $statements !== '') {
                 $actual .= "\n".$statements;
             }
+            $wording[$key] = ['target' => $target->title, 'indicator' => $edits['indicator'] ?? ($individual?->success_indicators ?: ($campusWording[$key] ?? $officeWording[$target->id] ?? $target->success_indicator)),
+                'statement' => $edits['statement'] ?? $actual];
+            if (isset($edits['statement'])) $actual = $edits['statement'];
             $objective = $hierarchy['objective'] ?? $source['program'] ?? $target->title;
             $accountable = $target->offices->pluck('name')->implode(', ');
             $ratings = array_fill(0, 5, '');
@@ -242,6 +257,7 @@ class PcrTargetMatrix
         return [
             'lines' => $lines->sortBy([['category', 'asc'], ['goal', 'asc'], ['objective', 'asc']])->values(),
             'appendix' => array_values($appendix),
+            'wording' => $wording,
         ];
     }
 

@@ -7,7 +7,7 @@
 @php
     $user = auth()->user();
     $canPropose = $openPlanningCycles->isNotEmpty() && $user->office?->is_active && $user->office->hierarchy_verified_at;
-    $plansToReview = $plans->filter(fn ($plan) => $plan->reviewer_id === $user->id && $plan->state === 'submitted' && $plan->cycle->isOpen());
+    $plansToReview = $plans->filter(fn ($plan) => $plan->reviewer_id === $user->id && ($plan->state === 'submitted' || $plan->lastAmendment?->action === \App\Services\PlanAmendment::REQUESTED) && $plan->cycle->isOpen());
     $hasReviews = $plansToReview->isNotEmpty() || $reviewProposals->isNotEmpty();
     $activationCycles = $managesPlanning ? $cycles->where('planning_enabled', false)->where('status', 'open') : collect();
     $hasSetup = $setupOffices->isNotEmpty() || $activationCycles->isNotEmpty() || $user->hasRole('Administrator');
@@ -63,7 +63,7 @@
 <h2 class="text-lg font-semibold">{{ $sectionId === 'reviews' ? 'Targets to review' : 'My proposals' }}</h2>
 @if($sectionId === 'reviews')
     @foreach($plansToReview as $plan)
-        <p class="planning-card"><a class="font-semibold text-blue-800 underline" href="{{ route('planning.show', $plan) }}">Review {{ $plan->level_label }} · {{ $plan->employee?->name ?? $plan->office->name }} · {{ $plan->cycle->label }}</a></p>
+        <p class="planning-card"><a class="font-semibold text-blue-800 underline" href="{{ route('planning.show', $plan).($plan->openAmendment() ? '#amendment' : '') }}">{{ $plan->openAmendment() ? 'Review target amendment' : 'Review' }} {{ $plan->level_label }} · {{ $plan->employee?->name ?? $plan->office->name }} · {{ $plan->cycle->label }}</a></p>
     @endforeach
 @endif
 @foreach($proposals as $proposal)<section class="planning-card"><h2>Proposal #{{ $proposal->id }} · {{ $proposal->proposal['target'] }}</h2><p><x-planning-status :state="$proposal->state" /> <span class="ml-2 text-sm text-slate-500">{{ $proposal->office->name }}</span></p><p class="mt-2 text-sm text-slate-600">Current review office: {{ $proposal->reviewOffice->name }} · {{ $proposal->cycle->label }}</p><p>{{ $proposal->review_notes }}</p>

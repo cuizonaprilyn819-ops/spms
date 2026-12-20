@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ReportCorrection;
+
 use App\Models\Dpcr;
 use App\Models\Ipcr;
 use App\Models\Office;
@@ -31,6 +33,7 @@ class ReportWorkflowController extends Controller
     {
         $form = $this->report($type, $report);
         $this->authorizePreparingOffice($request, $form);
+        ReportCorrection::restrictEdit($form);
         abort_unless($form->isEditableBy($request->user()->id), 403);
 
         $targetContext = app(\App\Services\ReportTargetContext::class)->display($form);
@@ -41,6 +44,7 @@ class ReportWorkflowController extends Controller
     {
         $form = $this->report($type, $report);
         $this->authorizePreparingOffice($request, $form);
+        ReportCorrection::restrictEdit($form);
         abort_if($form->commitmentPlan, 422, 'Edit commitments through Commitment Planning; approved revisions are preserved.');
         abort_unless($form->isEditableBy($request->user()->id), 403);
         $data = $request->validate([
@@ -52,6 +56,7 @@ class ReportWorkflowController extends Controller
         ]);
         DB::transaction(function () use ($form, $data, $request) {
             $locked = $form->newQuery()->whereKey($form->id)->lockForUpdate()->firstOrFail();
+            ReportCorrection::restrictEdit($locked);
             abort_unless($locked->isEditableBy($request->user()->id), 403);
             $context = app(\App\Services\ReportTargetContext::class)->display($locked);
             $source = app(\App\Services\ReportTargetContext::class)->source($locked);
@@ -69,6 +74,7 @@ class ReportWorkflowController extends Controller
     {
         $form = $this->report($type, $report);
         $this->authorizePreparingOffice($request, $form);
+        ReportCorrection::restrictEdit($form);
         abort_if($form->commitmentPlan, 422, 'Edit commitments through Commitment Planning.');
         abort_unless($form->isEditableBy($request->user()->id), 403);
         $source = app(\App\Services\ReportTargetContext::class)->source($form);
@@ -83,6 +89,7 @@ class ReportWorkflowController extends Controller
             $wording = $ai->reportWording($source, officeSummary: $form instanceof Upcr || $form instanceof Dpcr);
             DB::transaction(function () use ($form, $source, $wording, $request) {
                 $locked = $form->newQuery()->whereKey($form->id)->lockForUpdate()->firstOrFail();
+                ReportCorrection::restrictEdit($locked);
                 abort_unless($locked->isEditableBy($request->user()->id), 403);
                 abort_if($locked->updated_at->ne($form->updated_at), 409, 'The report changed during AI preparation. Reload and retry.');
                 $before = $locked->toArray();
@@ -94,6 +101,24 @@ class ReportWorkflowController extends Controller
             return back()->withErrors(['paraphrase' => $exception->getMessage()]);
         }
         return back()->with('status', 'Program, outcome and success indicator paraphrased. Review all wording against the original source before submission.');
+    }
+
+    public function wording(Request $request, string $type, int $report, ReportCorrection $corrections): RedirectResponse
+    {
+        $form = $this->report($type, $report);
+        DB::transaction(function () use ($form, $request, $corrections) {
+            $current = $form->newQuery()->lockForUpdate()->findOrFail($form->id);
+            $this->authorizePreparingOffice($request, $current);
+            abort_unless($current->isEditableBy($request->user()->id), 403);
+            if ($plan = $current->commitmentPlan) {
+                $organization = app(PlanningOrganization::class);
+                abort_unless($organization->canView($request->user(), $plan) && $organization->canPrepare($request->user(), $plan), 403);
+                abort_unless($plan->cycle->isOpen() && $plan->state === 'approved', 422);
+            }
+            $corrections->save($current, $request->all());
+        });
+
+        return back()->with('status', 'Changes saved. Review the statement and click Resubmit.');
     }
 
     public function submit(Request $request, string $type, int $report): RedirectResponse
@@ -112,7 +137,6 @@ class ReportWorkflowController extends Controller
         $from = $form->status;
         $to = $from === $form::STATUS_RETURNED ? $form::STATUS_RESUBMITTED : $form::STATUS_SUBMITTED;
         $this->transition($form, $to, $request->user()->id, null, [
-            'submitted_at' => now(),
             'resubmission_count' => $from === $form::STATUS_RETURNED ? $form->resubmission_count + 1 : $form->resubmission_count,
         ]);
         if ($form->status === Opcr::STATUS_FINALIZED) {
@@ -140,9 +164,21 @@ class ReportWorkflowController extends Controller
         $organization = app(\App\Services\OrganizationalPcrReview::class);
         $organizational = ($form instanceof Dpcr || $form instanceof Upcr) && isset($organization->context($form)['organizational_review']);
         if ($organizational) abort_unless($organization->canReview($form, $request->user()), 403);
-        $data = $request->validate(['remarks' => ['required', 'string', 'max:5000'], 'revision_ipcr_id' => ['nullable', 'integer', 'min:1']]);
-        abort_if(isset($data['revision_ipcr_id']) && ! $organizational, 422);
-        $this->transition($form, $form::STATUS_RETURNED, $request->user()->id, $data['remarks'], ['returned_at' => now(), '_revision_ipcr_id' => $data['revision_ipcr_id'] ?? null]);
+        $data = $request->validate([
+            'remarks' => ['required', 'string', 'max:5000'],
+            'correction_type' => ['required', 'in:wording,mov,both'],
+            'revision_ipcr_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $reason = $data['correction_type'];
+        abort_if(isset($data['revision_ipcr_id']) && !$organizational, 422);
+        if (isset($data['revision_ipcr_id']) && $reason === 'wording') {
+            throw \Illuminate\Validation\ValidationException::withMessages(['revision_ipcr_id' => 'Leave the MOV selection blank for wording changes only.']);
+        }
+        if ($organizational && in_array($reason, ['mov','both'], true) && !isset($data['revision_ipcr_id'])) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['revision_ipcr_id' => 'Choose the employee MOV that needs revision.']);
+        }
+        $data['remarks'] = ReportCorrection::REASONS[$reason].' — '.$data['remarks'];
+        $this->transition($form, $form::STATUS_RETURNED, $request->user()->id, $data['remarks'], ['returned_at' => now(), '_correction_type' => $reason, '_revision_ipcr_id' => $data['revision_ipcr_id'] ?? null]);
         $form->preparedBy?->notify(new ReportWorkflowNotification(strtoupper($type), $form, 'returned for correction', $data['remarks']));
 
         return back()->with('status', strtoupper($type).' returned to the employee for correction.');
@@ -196,15 +232,6 @@ class ReportWorkflowController extends Controller
             abort_unless($headApprovalOnly || $movReview->canRate($request->user(), $form), 403, 'Only the responsible office head can rate this IPCR.');
         } else {
             $this->authorizeReviewer($request, $form);
-        }
-        if ($plan = $form->commitmentPlan) {
-            if ($plan->isPlannerAssigned()) {
-                app(\App\Services\ReportEvidence::class)->ensureReady($form);
-            }
-            foreach ($plan->targets as $target) {
-                $summary = app(CommitmentPlanning::class)->summary($target);
-                abort_if($summary['outputs']->whereNull('validated_at')->isNotEmpty() || ! $target->evaluations()->exists(), 422, 'Validate supporting outputs and record reviewer ratings before final approval.');
-            }
         }
         abort_unless(in_array($form->status, [$form::STATUS_SUBMITTED, $form::STATUS_RESUBMITTED], true), 422);
         $ratings = [];
@@ -311,16 +338,34 @@ class ReportWorkflowController extends Controller
             $reviewTarget = in_array($to, ['submitted', 'resubmitted', 'approved', 'returned'], true) && $form instanceof Ipcr && $form->office_target_id
                 ? \App\Models\OfficeTarget::whereKey($form->office_target_id)->lockForUpdate()->firstOrFail() : null;
             $campus = $form instanceof Opcr && $form->commitmentPlan && $form->internalReviewOnly();
-            if ($campus) app(CommitmentPlanning::class)->lockRoot($form->commitmentPlan);
+            if ($form->commitmentPlan) app(CommitmentPlanning::class)->lockRoot($form->commitmentPlan);
             $current = $form->newQuery()->whereKey($form->id)->lockForUpdate()->firstOrFail();
             if (in_array($to, ['submitted', 'resubmitted'])) {
                 abort_unless($current->isEditableBy($actor), 403);
+                abort_unless($current->status === $form->status, 409, 'Refresh the report before submitting.');
                 app(\App\Services\ReportEvidence::class)->ensureReady($current);
-                $extra['submitted_at'] = now();
+                $extra['submitted_at'] = $current->submitted_at ?? now();
             } elseif (in_array($to, ['approved', 'returned'])) {
                 abort_unless(in_array($current->status, ['submitted', 'resubmitted']), 422);
+                abort_unless($current->resubmission_count === $form->resubmission_count, 409, 'Review the latest submission first.');
+                if ($to === 'approved' && ($plan = $current->commitmentPlan)) {
+                    $targets = $plan->targets()->with('evaluations')->get();
+                    $summaries = app(CommitmentPlanning::class)->summaries($targets);
+                    abort_if($targets->isEmpty() || !$plan->cycle->isOpen() || $plan->state !== 'approved', 422);
+                    if ($plan->isPlannerAssigned()) app(\App\Services\ReportEvidence::class)->ensureReady($current);
+                    foreach ($targets as $target) {
+                        $scores = $target->evaluations->where('employee_id', $plan->responsibleUserId())->whereNotNull('rating');
+                        abort_if($target->needs_reconciliation || $summaries[$target->id]['outputs']->whereNull('validated_at')->isNotEmpty()
+                            || $scores->isEmpty(), 422, 'Validate supporting outputs and record reviewer ratings before final approval.');
+                    }
+                }
             }
             $revision = $extra['_revision_ipcr_id'] ?? null;
+            $reason = $extra['_correction_type'] ?? null;
+            unset($extra['_correction_type']);
+            if ($to === 'returned' && $reason) {
+                app(ReportCorrection::class)->start($current, $reason, $remarks, $revision);
+            }
             $organizationalRatings = $extra['_organizational_ratings'] ?? null;
             unset($extra['_revision_ipcr_id'], $extra['_organizational_ratings']);
             if (($current instanceof Dpcr || $current instanceof Upcr) && ! $current->commitmentPlan) {
@@ -343,7 +388,7 @@ class ReportWorkflowController extends Controller
                     $current->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)])->save();
                 }
             }
-            if ($movReview->required($reviewTarget) && $to === 'returned') {
+            if ($movReview->required($reviewTarget) && $to === 'returned' && $reason !== 'wording') {
                 $context = json_decode($current->getRawOriginal('target_context') ?? 'null', true) ?? [];
                 $officeId = $current->responsibleOffice()?->id;
                 if (! isset($context['submitted_mov_id']) && $officeId) {
@@ -352,14 +397,14 @@ class ReportWorkflowController extends Controller
                 }
                 DB::table('office_target_employee')->where('office_target_id', $reviewTarget->id)
                     ->where('user_id', $current->employee_id)->update(['completed_at' => null, 'updated_at' => now()]);
-            } elseif ($movReview->required($reviewTarget)) {
+            } elseif ($movReview->required($reviewTarget) && $to !== 'returned') {
                 $submittedMov = $movReview->submittedFile($current, requireCompletion: true);
                 abort_unless($submittedMov, 422, 'Upload MOV and mark the target complete before sending this IPCR for approval.');
                 if ($to !== 'approved') {
                     $context = json_decode($current->getRawOriginal('target_context') ?? 'null', true) ?? [];
                     $context['submitted_mov_id'] = $submittedMov->id;
-                    $context['submitted_accomplishment'] = $submittedMov->analysis?->isReady()
-                        ? $submittedMov->analysis->statement : $submittedMov->accomplishment;
+                    $context['submitted_accomplishment'] = ReportCorrection::fields($current, 'office-'.$reviewTarget->id)['statement']
+                        ?? ($submittedMov->analysis?->isReady() ? $submittedMov->analysis->statement : $submittedMov->accomplishment);
                     $context['submitted_evidence_remarks'] = $submittedMov->analysis?->evidenceRemarks() ?? '';
                     $current->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)])->save();
                 }

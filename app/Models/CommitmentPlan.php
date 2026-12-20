@@ -85,6 +85,25 @@ class CommitmentPlan extends Model
             : $targets->currentPlanningRevision();
     }
 
+    public function lastAmendment()
+    {
+        return $this->hasOne(PlanningEvent::class)->ofMany(['id' => 'max'],
+            fn ($query) => $query->whereIn('action', \App\Services\PlanAmendment::ACTIONS));
+    }
+
+    public function openAmendment(): ?PlanningEvent
+    {
+        return in_array($this->lastAmendment?->action, [\App\Services\PlanAmendment::REQUESTED, \App\Services\PlanAmendment::RETURNED], true)
+            ? $this->lastAmendment : null;
+    }
+
+    public function canAcceptAssignment(User $user): bool
+    {
+        return $this->belongsToActiveRecipient($user) && ($this->state === 'approved'
+            || ($this->level === 'ipcr' && $this->approved_revision && $this->revision > $this->approved_revision
+                && in_array($this->state, ['draft', 'submitted'], true)));
+    }
+
     public function events()
     {
         return $this->hasMany(PlanningEvent::class)->latest('id');

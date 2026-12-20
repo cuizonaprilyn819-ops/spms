@@ -13,6 +13,10 @@ class ReportEvidence
     /** A planning page can share its already fetched lines. Submission always reads fresh evidence. */
     public function issues(Model $report, ?Collection $displayLines = null): array
     {
+        if ($report->commitmentPlan?->state === 'approved' && $report->commitmentPlan->openAmendment()) {
+            return ['Resolve or withdraw the open amendment before submitting the final report. You may continue recording work.'];
+        }
+        if ($issues = app(ReportCorrection::class)->issues($report)) return $issues;
         if (($report instanceof \App\Models\Upcr || $report instanceof \App\Models\Dpcr) && ! $report->commitmentPlan
             && app(PcrTargetMatrix::class)->legacyTargets($report)->isNotEmpty()) {
             $organization = app(OrganizationalPcrReview::class);
@@ -31,7 +35,7 @@ class ReportEvidence
                 return $issue ? [$issue] : [];
             }
             $files = TargetMov::with('analysis')->where('office_target_id', $report->office_target_id)->where('user_id', $report->employee_id)->get();
-            return $this->check($files, 'Your assigned target');
+            return $this->check(ReportCorrection::revisedFiles($report, $files), 'Your assigned target');
         }
         $display = $report->commitmentPlan ? $displayLines?->keyBy('target.id') : null;
         $targets = $display?->pluck('target') ?? ($report->commitmentPlan ? $report->commitmentPlan->targets()->get() : $report->performanceTargets()->get());
@@ -68,7 +72,7 @@ class ReportEvidence
                 }
                 continue;
             }
-            $files = $byTarget->get($target->id, collect());
+            $files = ReportCorrection::revisedFiles($report, $byTarget->get($target->id, collect()));
             if ($report->commitmentPlan?->isPlannerAssigned() && $report instanceof Ipcr && $target->measurement === 'count') {
                 $files = $files->first()?->submission_mode === 'cumulative' ? $files->sortByDesc('id')->take(1) : $files;
                 if ($files->contains(fn ($file) => ! $file->analysis?->isReady() || ! ($file->analysis->findings['reported_quantity_supported'] ?? false)

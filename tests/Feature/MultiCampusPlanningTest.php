@@ -280,7 +280,7 @@ class MultiCampusPlanningTest extends TestCase
         $this->assertEquals($this->root->id, $proposal->fresh()->root_plan_id);
     }
 
-    public function test_campus_endorsement_keeps_external_evidence_until_parent_approval(): void
+    public function test_campus_endorsement_waits_for_parent_approval_and_keeps_external_evidence_at_university_level(): void
     {
         $source = $this->target();
         [$cp] = $this->child($this->root, $source, $this->roots[0], 'opcr', 1);
@@ -289,7 +289,10 @@ class MultiCampusPlanningTest extends TestCase
         $this->assertEquals(2, $this->engine->summary($source)['unallocated']);
         $this->approve($this->root);
         $this->assertSame('approved', $cp->fresh()->state);
-        $this->assertSame('approval.pdf', $cp->events()->where('action', 'Commitments approved')->first()->data['evidence']);
+        $this->assertSame('approval.pdf', $this->root->events()->where('action', 'Commitments approved')->sole()->data['evidence']);
+        $this->assertTrue($cp->report->internalReviewOnly());
+        $this->assertArrayNotHasKey('evidence', $cp->events()->where('action', 'Campus commitments reviewed')->sole()->data);
+        $this->assertFalse($cp->events()->where('action', 'Commitments approved')->exists());
         $this->assertEquals(1, $this->engine->summary($source)['unallocated']);
     }
 

@@ -37,7 +37,7 @@ class EvidenceAnalysisController extends Controller
         $running = $analysis?->isProcessing();
         $terminal = ! $running && in_array($analysis?->status, ['completed', 'failed'], true);
         $feedback = $running ? $analysis->processingFeedback() : [];
-        $actions = ! $evidence instanceof TargetMov || ! app(TargetMovReview::class)->uploadsLocked($evidence->office_target_id, $evidence->user_id);
+        $actions = ! \App\Services\ReportCorrection::evidenceLocked($evidence);
         return response()->json([...$feedback, 'status' => $running ? $feedback['status'] : ($analysis?->status ?? 'not-analyzed'),
             'html' => $terminal ? view('components.evidence-analysis', compact('evidence', 'actions'))->render() : null,
         ])->header('Cache-Control', 'private, no-store');
@@ -98,6 +98,9 @@ class EvidenceAnalysisController extends Controller
     {
         if ($evidence instanceof TargetMov && ($issue = app(TargetMovReview::class)->uploadIssue($evidence->office_target_id, $evidence->user_id))) {
             abort(422, $issue);
+        }
+        if (!$evidence instanceof TargetMov) {
+            abort_if(\App\Services\ReportCorrection::evidenceLocked($evidence), 422, 'The submitted evidence and analysis are locked.');
         }
     }
 }

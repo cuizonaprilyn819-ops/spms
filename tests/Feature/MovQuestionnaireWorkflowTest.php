@@ -144,6 +144,41 @@ class MovQuestionnaireWorkflowTest extends TestCase
             ->assertSee('Article publication evidence')->assertSee('Supporting files for the assigned university articles.');
     }
 
+    public function test_ipcr_wording_correction_keeps_completed_assignment_and_submitted_mov(): void
+    {
+        [$employee, $target] = $this->fixture();
+        $cycle = \App\Models\EvaluationCycle::create(['year' => 2026, 'semester' => \App\Models\EvaluationCycle::SECOND_SEMESTER, 'status' => 'open']);
+        $target->update(['evaluation_cycle_id' => $cycle->id]);
+        $head = User::factory()->create(['office_id' => $employee->office_id])->assignRole('Unit Head');
+        $employee->office->update(['head_id' => $head->id]);
+        $ipcr = Ipcr::create(['office_target_id' => $target->id, 'office_id' => $employee->office_id,
+            'employee_id' => $employee->id, 'prepared_by' => $employee->id, 'title' => 'Campus articles', 'status' => Ipcr::STATUS_DRAFT]);
+        $route = fn ($action) => route('report-workflow.'.$action, ['ipcr', $ipcr]);
+        $upload = ['mov_flow' => 'files-first', 'target_ref' => 'office:'.$target->id, 'completed_value' => 2];
+        Http::fakeSequence()->push($this->response([...$this->findings(true), 'mov_title' => 'Articles', 'mov_description' => 'Dated articles',
+            'followup_questions' => [], 'verified_completed_value' => 2]));
+        $this->post(route('movs.store'), [...$upload, 'files' => [$this->movImage('original.png')]])->assertSessionHasNoErrors();
+        $this->patch(route('target-movs.complete', $target))->assertRedirect();
+        $this->patch($route('submit'))->assertSessionHasNoErrors();
+        $original = \App\Services\ReportCorrection::context($ipcr->fresh());
+        $completed = $target->assignedEmployees()->first()->pivot->completed_at;
+        $this->actingAs($head)->patch($route('return'), ['correction_type' => 'wording', 'remarks' => 'Use the past tense.'])->assertSessionHasNoErrors();
+        $this->assertNotNull($completed);
+        $this->assertEquals($completed, $target->assignedEmployees()->first()->pivot->completed_at);
+        $this->actingAs($employee)->get(route('office-targets.show', $target))->assertOk()->assertDontSee('Upload revised MOV');
+        $this->post(route('movs.store'), [...$upload, 'files' => [$this->movImage('blocked.png')]])->assertUnprocessable();
+        $this->put($route('wording'), ['version' => \App\Services\ReportCorrection::current($ipcr->fresh())['version'],
+            'lines' => ['office-'.$target->id => ['statement' => 'Published two campus articles.']], 'matches_evidence' => 1])->assertSessionHasNoErrors();
+        $this->patch($route('submit'))->assertSessionHasNoErrors();
+        $after = \App\Services\ReportCorrection::context($ipcr->fresh());
+        $this->assertSame($original['submitted_mov_id'], $after['submitted_mov_id']);
+        $this->assertSame('Published two campus articles.', $after['submitted_accomplishment']);
+        $this->actingAs($head)->patch($route('approve'), ['quality_rating' => 4, 'efficiency_rating' => 5, 'timeliness_rating' => 3])->assertSessionHasNoErrors();
+        $this->assertSame(Ipcr::STATUS_APPROVED, $ipcr->fresh()->status);
+        $this->assertEquals(4, $ipcr->fresh()->average_rating);
+        Http::assertSentCount(1);
+    }
+
     public function test_returned_ipcr_reopens_mov_and_rated_target_appears_in_accomplishments(): void
     {
         [$employee, $target] = $this->fixture();
@@ -165,9 +200,9 @@ class MovQuestionnaireWorkflowTest extends TestCase
         $this->get(route('office-targets.show', $target))->assertOk()->assertSee('This IPCR is awaiting review.')->assertDontSee('Upload MOV files');
         $this->post(route('movs.store'), [...$upload, 'completed_value' => 3, 'files' => [$this->movImage('locked.png')]])->assertUnprocessable();
 
-        $this->actingAs($head)->patch($reviewRoute('return'), ['remarks' => 'Include the third publication.'])->assertSessionHasNoErrors();
+        $this->actingAs($head)->patch($reviewRoute('return'), ['correction_type' => 'mov', 'remarks' => 'Include the third publication.'])->assertSessionHasNoErrors();
         $this->assertSame(Ipcr::STATUS_RETURNED, $ipcr->fresh()->status);
-        $this->assertSame('Include the third publication.', $ipcr->statusHistories()->latest('id')->first()->remarks);
+        $this->assertSame('MOV revision required — Include the third publication.', $ipcr->statusHistories()->latest('id')->first()->remarks);
         $this->assertNull($target->assignedEmployees()->first()->pivot->completed_at);
         $this->actingAs($employee)->get(route('office-targets.show', $target))->assertOk()->assertSee('Upload revised MOV');
         $this->patch(route('target-movs.complete', $target))->assertUnprocessable();

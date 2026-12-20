@@ -76,8 +76,11 @@ class OrganizationalPcrReview
     private function returnChild(Upcr|Ipcr $child, int $actor, string $remarks, string $type): void
     {
         $before = $child->getAttributes();
+        $context = ReportCorrection::context($child);
+        // A later evidence return supersedes any earlier wording-only restriction.
+        $context['correction'] = ['type' => 'mov', 'remarks' => $remarks];
+        $child->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)]);
         if ($child instanceof Ipcr) {
-            $context = json_decode($child->getRawOriginal('target_context') ?? 'null', true) ?? [];
             $context['submitted_mov_id'] ??= app(TargetMovReview::class)->submittedFile($child)?->id;
             $child->forceFill(['target_context' => json_encode($context, JSON_THROW_ON_ERROR)]);
             $child->fill(['quality_rating' => null, 'efficiency_rating' => null, 'timeliness_rating' => null, 'average_rating' => null, 'rating_remarks' => null]);

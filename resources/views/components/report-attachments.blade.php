@@ -7,6 +7,7 @@
 @if ($canUpload)
     <section class="mt-6 rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
         <h2 class="text-lg font-bold text-spms-ink">{{ strtoupper($type) }} Files</h2>
+        @unless(\App\Services\ReportCorrection::wordingOnly($report))
         <form method="POST" action="{{ route('report-attachments.store', [$type, $report->id]) }}" enctype="multipart/form-data" class="mt-4 space-y-3">
             @csrf
             <label for="report-file" class="block text-sm font-semibold">Upload a file</label>
@@ -15,6 +16,7 @@
             <x-input-error :messages="$errors->get('file')" />
             <x-primary-button>Upload File</x-primary-button>
         </form>
+        @endunless
         <ul class="mt-4 space-y-2">
             @forelse (\App\Models\ReportAttachment::where('report_type', $type)->where('report_id', $report->id)->latest()->get() as $attachment)
                 <li><a class="text-sm text-spms-navy underline" href="{{ route('report-attachments.download', $attachment) }}">{{ $attachment->original_name }}</a></li>

@@ -219,8 +219,12 @@ class TargetDeadlineTest extends TestCase
         $this->patch(route('report-workflow.submit', ['ipcr', $report]))->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('submitted', $report->refresh()->status);
         $this->get('/dashboard')->assertOk()->assertDontSee('Targets to submit for approval');
-        $this->actingAs($head)->patch(route('report-workflow.return', ['ipcr', $report]), ['remarks' => 'Correct the dates'])->assertRedirect();
+        $this->actingAs($head)->patch(route('report-workflow.return', ['ipcr', $report]), ['correction_type' => 'wording', 'remarks' => 'Correct the dates'])->assertRedirect();
         $this->actingAs($this->staff)->get('/dashboard')->assertOk()->assertSee('Returned for correction');
+        $this->put(route('report-workflow.wording', ['ipcr', $report]), [
+            'lines' => ['performance-'.$report->performanceTargets()->sole()->id => ['statement' => 'Submitted the January attendance log.']],
+            'version' => \App\Services\ReportCorrection::current($report->fresh())['version'], 'matches_evidence' => 1,
+        ])->assertSessionHasNoErrors();
         $this->artisan('spms:send-deadline-reminders')->assertSuccessful();
         $this->patch(route('report-workflow.submit', ['ipcr', $report]))->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('resubmitted', $report->refresh()->status);

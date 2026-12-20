@@ -102,6 +102,7 @@ class AccomplishmentController extends Controller
     {
         abort_if($request->user()->hasRole('Administrator'), 403);
         $target = $this->tracking->legacyTargets($request->user(), true)->findOrFail($id);
+        \App\Services\ReportCorrection::assertEvidenceEditable($target->targetable);
         abort_if(app(PcrCompliance::class)->cycle($target->targetable)?->isOpen() === false, 422, 'This period is closed.');
 
         return $target;

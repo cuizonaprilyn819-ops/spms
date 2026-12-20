@@ -29,12 +29,12 @@
 @if($canManage && $plan->state==='draft' && !($needsAssignmentPublication ?? false))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'submit']) }}">
 @csrf<button>Submit commitments for review</button></form>
 @endif
-@if($plan->isPlannerAssigned())<p class="spms-alert mt-3" data-tone="info">{{ $campusReview ? 'Assigned by the Planning Officer.' : 'Approved at assignment by the Planning Officer.' }} Accept your targets, report actual accomplishments and upload MOV. No additional commitment review is needed.</p>@endif
+@if($plan->isPlannerAssigned() && $plan->state==='approved')<p class="spms-alert mt-3" data-tone="info">{{ $campusReview ? 'Assigned by the Planning Officer.' : 'Approved at assignment by the Planning Officer.' }} Accept your targets, report actual accomplishments and upload MOV. No additional commitment review is needed.</p>@endif
 @php($responsible = $plan->belongsToActiveRecipient(auth()->user()))
 @if($plan->isPlannerAssigned() && !$responsible && $plan->responsibleUserId() === auth()->id())
     <p class="spms-alert mt-3" data-tone="info">Switch to {{ $plan->office->name }} in your account menu to work on this assignment.</p>
 @endif
-@if(!($needsAssignmentPublication ?? false) && $plan->cycle->isOpen() && ($plan->isPlannerAssigned() ? ($responsible && $plan->state==='approved' && !$plan->agreed_at && !$plan->report->isFinished()) : ($plan->employee_id===auth()->id() && in_array($plan->state,['draft','submitted']))))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'agree']) }}">
+@if(!($needsAssignmentPublication ?? false) && $plan->cycle->isOpen() && ($plan->isPlannerAssigned() ? ($plan->canAcceptAssignment(auth()->user()) && !$plan->agreed_at && !$plan->report->isFinished()) : ($plan->employee_id===auth()->id() && in_array($plan->state,['draft','submitted']))))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'agree']) }}">
 @csrf<label><input type="checkbox" name="confirmed" value="1" required> I reviewed and agree with my assigned targets.</label><button>{{ $plan->isPlannerAssigned() ? 'Accept assigned targets' : 'Record my agreement' }}</button></form>
 @endif
 @if($plan->state==='endorsed')
@@ -64,8 +64,8 @@
 <form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'return']) }}">
 @csrf<label>Correction needed<textarea name="reason" required></textarea></label><button class="is-secondary">Return to preparer</button></form>
 @endif
-@if($canManage && $plan->state==='approved' && !$plan->report->isFinished())<details class="mt-4"><summary>Propose an amendment</summary><form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'amend']) }}">
-@csrf<label>Reason<textarea name="reason" required></textarea></label><button class="is-secondary">Open a new revision for review</button></form></details>
+@if($plan->state === 'approved' && $plan->cycle->isOpen() && $plan->report->status === 'draft')
+    @include('planning.amendment')
 @endif
 </section>
 @if($plan->parent && $canManage && $plan->state==='draft')<section class="planning-card"><h2>Get relevant targets</h2><p>Drafts do not reserve quantities. Approval checks the remaining allocation again.</p><form method="post" action="{{ route('planning.suggest',$plan) }}" class="planning-form">
@@ -138,6 +138,7 @@
 @if($plan->isPlannerAssigned() && $responsible && in_array($t->id, $delegatedIds, true))
 <p class="mt-4 text-sm text-slate-600">This target is assigned to a lower level. Its reported work and validated MOV appear here automatically.</p>
 @elseif($plan->state==='approved' && $plan->cycle->isOpen() && !$plan->report->isFinished() && !$t->contributes_only && !in_array($t->id, $delegatedIds, true)
+    && !\App\Services\ReportCorrection::wordingOnly($plan->report)
     && ($plan->isPlannerAssigned() ? ($responsible && $plan->agreed_at && in_array($plan->report->status, ['draft','returned'])) : $plan->responsibleUserId()===auth()->id()))
 <details class="mt-4"><summary>{{ $plan->isPlannerAssigned() ? 'Record accomplishment and upload MOV' : 'Record supporting output' }}</summary><p class="text-sm text-gray-600">Enter the actual quantity you accomplished, even if it exceeds the allocation. AI checks whether the MOV supports both the target and your full claim. Use distinct references and keep the same incremental or cumulative reporting method.</p><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output',$t) }}">
 @csrf
@@ -155,11 +156,12 @@
 @disabled($s['outputs']->isEmpty())>Record contribution</button></form></details>
 @endif
 @foreach($s['outputs'] as $out)<div class="mt-3 border-t pt-3"><p><strong>{{ $out->reference }}</strong> · {{ $out->validated_at ? 'Validated' : 'Reported, pending validation' }} · {{ $out->details }}</p><a class="text-blue-700 underline" href="{{ route('planning.output-download',$out) }}">Supporting evidence</a>
-<x-evidence-analysis :evidence="$out" />
+<x-evidence-analysis :evidence="$out" :actions="!\App\Services\ReportCorrection::wordingOnly($plan->report)" />
 @foreach($out->evidence['attachments'] ?? [] as $index=>$file)
 <a class="ml-3 text-blue-700 underline" href="{{ route('planning.output-download',$out) }}?attachment={{ $index }}">{{ $file['name'] }}</a>
 @endforeach
 @if($out->submitted_by===auth()->id() && !$plan->report->isFinished() && $plan->cycle->isOpen()
+    && !\App\Services\ReportCorrection::wordingOnly($plan->report)
     && (!$plan->isPlannerAssigned() || ($responsible && $out->target->plan->is($plan) && in_array($plan->report->status,['draft','returned']))))
 @if($plan->isPlannerAssigned() && $plan->report->status==='draft' && !$out->validated_at && $out->target->measurement==='count' && $out->submission_mode==='cumulative')
 <details class="mt-3"><summary>Correct my reported quantity</summary><form class="planning-form" method="post" action="{{ route('planning.output-claim',$out) }}">@csrf @method('PATCH')<label>Correct actual total<input name="quantity" type="number" min="0.01" step="0.01" value="{{ $out->quantity }}" required></label><button>Correct claim and recheck MOV</button></form></details>
@@ -171,7 +173,9 @@
 @csrf<button>Validate this output</button></form>
 @endif</div>
 @endforeach
-@if($canRateTargets)
+@if($canRateTargets && ($plan->openAmendment()?->data['target_id'] ?? null) === $t->id)
+    <a class="mt-4 block font-semibold underline" href="#amendment">Review the requested amendment before rating this target</a>
+@elseif($canRateTargets && $plan->report->status !== 'returned')
 @php($hint = $reviewHints[$t->id] ?? [])
 @php($score = $savedScores->get($t->id))
 <details class="mt-4"><summary>Record reviewer ratings</summary>

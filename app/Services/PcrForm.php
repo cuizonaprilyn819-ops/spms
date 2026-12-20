@@ -48,7 +48,7 @@ class PcrForm
     /**
      * @return array<string, mixed>
      */
-    public function form(string $type, object $record, bool $schoolPdf, bool $combineAssignedTargets, bool $ratedOnly, bool $archive = false, bool $draft = false): array
+    public function form(string $type, object $record, bool $schoolPdf, bool $combineAssignedTargets, bool $ratedOnly, bool $archive = false, bool $draft = false, bool $forCorrection = false): array
     {
         $targetLines = ($record->commitmentPlan ? $record->commitmentPlan->targets()->get() : $record->performanceTargets)
             ->loadMissing(['movs.analysis', 'accomplishments', 'evaluations']);
@@ -72,6 +72,7 @@ class PcrForm
         $files->loadMissing('analysis');
         $rows = $targetLines->map(fn ($target): array => $this->formRow($type, $record, $target, $summaries->get($target->id), $ratedOnly))->values()->all();
         $matrix = app(PcrTargetMatrix::class)->data($type, $record, $targetLines, $rows, $summaries, $combineAssignedTargets, $ratedOnly, $archive, $draft);
+        if ($forCorrection) return $matrix['wording'];
         $combined = $combineAssignedTargets && $record instanceof Ipcr && $record->office_target_id && $matrix['lines']->count() > 1;
         $rows = $matrix['lines']->map(function ($line) use ($type) {
             $row = $line['row'];
@@ -176,14 +177,16 @@ class PcrForm
         $evidenceStatements = $target->movs
             ->when($type === 'ipcr', fn ($files) => $files->where('uploaded_by', $record->employee_id))
             ->map(fn ($mov) => $mov->analysis?->isReady() ? $mov->analysis->statement : null)->filter()->unique()->implode("\n\n");
+        $wording = ReportCorrection::fields($record, 'performance-'.$target->id);
         $accomplishment = $latestAccomplishment ? 'Reported completion: '.$latestAccomplishment->completion_percentage.'%' : '';
-        $details = $evidenceStatements ?: ($latestAccomplishment?->details ?? '');
+        $details = $wording['statement'] ?? ($evidenceStatements ?: ($latestAccomplishment?->details ?? ''));
         if (filled($details)) {
             $accomplishment = trim($accomplishment."\n".$details);
         }
         if ($summary !== null) {
             $outputs = $target->contributes_only ? $summary['outputs']->where('performance_target_id', $target->id) : $summary['outputs'];
             $planningStatements = $outputs->each(fn ($output) => $output->loadMissing('analysis'))->map(fn ($output) => $output->analysis?->isReady() ? $output->analysis->statement : null)->filter()->unique()->implode("\n\n");
+            $planningStatements = $wording['statement'] ?? $planningStatements;
             $accomplishment = 'Committed: '.$target->quantity.' '.$target->unit.'; Reported: '.($summary['reported'] ?? 'Unavailable').'; Validated: '.($summary['validated'] ?? 'Unavailable').'; Unallocated: '.($summary['unallocated'] ?? 'Not applicable');
             if ($type === 'ipcr' && $record->commitmentPlan?->isPlannerAssigned() && $target->measurement === 'count') {
                 $latest = $outputs->sortByDesc('id')->first();
@@ -198,7 +201,7 @@ class PcrForm
                     'rate' => $validated === null ? '' : $subject.' achieved '.$validated.'% (standard '.(float) $target->quantity.'%).',
                     default => $planningStatements,
                 };
-                if ($type === 'ipcr' && $planningStatements && $accomplishment !== $planningStatements) {
+                if (($type === 'ipcr' || isset($wording['statement'])) && $planningStatements && $accomplishment !== $planningStatements) {
                     $accomplishment .= "\n".$planningStatements;
                 }
             } elseif ($planningStatements !== '') {

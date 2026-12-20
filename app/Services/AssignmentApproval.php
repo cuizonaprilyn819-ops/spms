@@ -49,6 +49,7 @@ class AssignmentApproval
         $report = $plan->report->newQuery()->whereKey($plan->report_id)->lockForUpdate()->firstOrFail();
         $plan->setRelation('report', $report);
         abort_unless($report->status === 'draft', 422, 'This performance report is already under review or archived.');
+        abort_if($plan->openAmendment(), 422, 'Resolve the pending amendment before adding targets to this plan.');
         abort_if($plan->approved_revision !== null && $plan->revision !== $plan->approved_revision, 422, 'Complete the pending amendment before assigning additional targets.');
         if (! $plan->isPlannerAssigned() && $plan->targets()->exists()) {
             $roots = $plan->targets()->pluck('root_target_id')->unique();

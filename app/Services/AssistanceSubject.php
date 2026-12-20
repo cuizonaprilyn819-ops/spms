@@ -71,7 +71,7 @@ class AssistanceSubject
             unset($data[$key]);
         }
         if ($m instanceof CommitmentPlan) {
-            $data['lines'] = ($m->relationLoaded('targets') ? $m->targets->sortBy('id')->values() : $m->targets()->orderBy('id')->get())->map->getAttributes()->all();
+            $data['lines'] = PlanAmendment::preview($m, $m->relationLoaded('targets') ? $m->targets->sortBy('id')->values() : $m->targets()->orderBy('id')->get())->map->getAttributes()->all();
         }
         if ($m instanceof HistoricalPcr) {
             $data['archive_revision'] = $m->revision?->getAttributes();
@@ -172,7 +172,7 @@ class AssistanceSubject
             return false;
         }
         if (in_array($this->kind($m), ['mov', 'target-mov', 'planning-output'], true)) {
-            return $m->analysis?->isReady() && ($m->analysis?->findings['supported'] ?? false) && (! ($m instanceof PlanningOutput) || $m->target?->plan?->report?->status !== 'approved');
+            return !ReportCorrection::evidenceLocked($m) && $m->analysis?->isReady() && ($m->analysis?->findings['supported'] ?? false) && (! ($m instanceof PlanningOutput) || $m->target?->plan?->report?->status !== 'approved');
         }
         if ($m instanceof HistoricalPcr) {
             return true;
@@ -187,7 +187,8 @@ class AssistanceSubject
             return (int) $m->submitted_by === $u->id && in_array($m->state, ['returned', 'rejected', 'pending'], true);
         }
         if ($m instanceof Accomplishment) {
-            return (int) $m->submitted_by === $u->id && ! $m->performanceTarget->commitment_plan_id;
+            return (int) $m->submitted_by === $u->id && ! $m->performanceTarget->commitment_plan_id
+                && !ReportCorrection::wordingOnly($m->performanceTarget->targetable);
         }
         if ($m instanceof PerformanceTarget) {
             return $this->canEdit($u, $m->plan ?? $m->targetable);
@@ -199,12 +200,17 @@ class AssistanceSubject
             return ! $m->performance_target_id && $m->evaluationCycle?->isOpen() && ($u->hasRole('Administrator') || ((int) $m->created_by === $u->id && $u->hasAnyRole(['Planning Officer', 'Campus Director'])));
         }
 
-        return ! $m->commitmentPlan && $m->isEditableBy($u->id) && app(PcrCompliance::class)->cycle($m)?->isOpen();
+        return ! $m->commitmentPlan && $m->isEditableBy($u->id) && !ReportCorrection::current($m)
+            && app(PcrCompliance::class)->cycle($m)?->isOpen();
     }
 
     public function canReview(User $u, Model $m): bool
     {
         $m = $this->canonical($m);
+        if ($m instanceof CommitmentPlan && $m->state === 'approved' && $m->lastAmendment?->action === PlanAmendment::REQUESTED) {
+            return $this->canView($u, $m, reload: false) && PlanAmendment::canDecide($m, $u)
+                && $u->id !== $m->lastAmendment->data['requester_id'];
+        }
         if (! $this->canView($u, $m, reload: false) || in_array($u->id, $this->ownerIds($m))) {
             return false;
         }
@@ -255,7 +261,7 @@ class AssistanceSubject
     {
         $m = $this->canonical($m);
         if ($m instanceof CommitmentPlan) {
-            return $m->targets()->orderBy('id')->get()->map(fn ($t) => ['key' => 'target:'.$t->id, 'root' => $t->root_target_id, 'parent' => $t->parent_target_id, 'wording' => $t->target, 'indicator' => $t->success_indicator, 'quantity' => $t->quantity, 'unit' => $t->unit, 'deadline' => $t->deadline?->toDateString(), 'standards' => $t->standards, 'contributor' => $t->contributes_only, 'mandate' => $m->office?->mandate, 'duties' => $m->employee?->planning_duties])->all();
+            return PlanAmendment::preview($m, $m->targets()->orderBy('id')->get())->map(fn ($t) => ['key' => 'target:'.$t->id, 'root' => $t->root_target_id, 'parent' => $t->parent_target_id, 'wording' => $t->target, 'indicator' => $t->success_indicator, 'quantity' => $t->quantity, 'unit' => $t->unit, 'deadline' => $t->deadline?->toDateString(), 'standards' => $t->standards, 'contributor' => $t->contributes_only, 'mandate' => $m->office?->mandate, 'duties' => $m->employee?->planning_duties])->all();
         }
         if ($m instanceof HistoricalPcr) {
             return [];

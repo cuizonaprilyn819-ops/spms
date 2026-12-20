@@ -1,5 +1,6 @@
 @props(['report', 'type', 'displayLines' => null])
 @php
+    $correction = \App\Services\ReportCorrection::current($report);
     $campusReview = $report instanceof \App\Models\Opcr && $report->internalReviewOnly();
     $reportContext = app(\App\Services\ReportTargetContext::class)->display($report);
     $pcrCycle = app(\App\Services\PcrCompliance::class)->cycle($report);
@@ -51,14 +52,21 @@
 @endif
 <section class="mt-6 rounded-lg border border-gray-200 bg-white p-5">
 
+    @if($correction)
+        @include('reports.correction')
+    @endif
     @if($report->isEditableBy(Auth::id()))
         @php($evidenceIssues = app(\App\Services\ReportEvidence::class)->issues($report, $displayLines))
         @if($campusReview && !$report->commitmentPlan && !$report->internalReviewer())
             @php($evidenceIssues[] = 'Assign an independent Planning Officer as campus reviewer.')
         @endif
         @if($evidenceIssues)
-        <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><h3 class="font-semibold">MOV required before submission</h3><ul class="mt-2 list-disc space-y-1 pl-5">@foreach($evidenceIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul>
-        @if($requiresMovReview)
+        <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><h3 class="font-semibold">Before submission</h3><ul class="mt-2 list-disc space-y-1 pl-5">@foreach($evidenceIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul>
+        @if($report->commitmentPlan?->openAmendment())
+            <a href="#amendment" class="mt-2 inline-block font-semibold underline">Open amendment</a>
+        @elseif($correction && $correction['type'] === 'wording')
+            <p>Keep the existing MOV. Only the report text needs correction.</p>
+        @elseif($requiresMovReview)
             <a class="mt-2 inline-block font-semibold underline" href="{{ route('office-targets.show', $report->office_target_id) }}#target-movs">Open MOV submission</a>
         @elseif($campusReview && $report->commitmentPlan?->isPlannerAssigned())
             <p class="mt-2">The system includes validated evidence from the assigned offices and staff. Check the targets above for pending work.</p>
@@ -79,7 +87,7 @@
         </div>
         <div class="flex flex-wrap items-center gap-2 self-start">
             @if($report->isEditableBy(Auth::id()))
-                @unless($report->commitmentPlan)<a href="{{ route('report-workflow.edit', [$type, $report]) }}" class="inline-flex items-center justify-center rounded-md border border-gray-300 px-4 py-2 text-sm font-semibold">Edit report</a>@endunless
+                @unless($report->commitmentPlan || $correction)<a href="{{ route('report-workflow.edit', [$type, $report]) }}" class="inline-flex items-center justify-center rounded-md border border-gray-300 px-4 py-2 text-sm font-semibold">Edit report</a>@endunless
                 <form method="POST" action="{{ route('report-workflow.submit', [$type, $report]) }}">@csrf @method('PATCH')
                     <button @disabled(!empty($evidenceIssues)) class="inline-flex items-center justify-center rounded-md bg-spms-navy px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{{ $report->status === $report::STATUS_RETURNED ? 'Resubmit' : ($campusReview ? 'Send for internal review' : 'Submit for review') }}</button>
                 </form>
@@ -88,22 +96,33 @@
         </div>
     </div>
     @if($organizationalReview ? $canReviewOrganization : ($requiresMovReview ? ($reviewable && ($responsibleHead || $headApprovalOnly)) : $canReview))
-    <details id="return-corrections-{{ $type }}-{{ $report->id }}" class="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4" @if($errors->has('remarks')) open @endif>
+    <details id="return-corrections-{{ $type }}-{{ $report->id }}" class="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4" @if($errors->hasAny(['remarks','correction_type','revision_ipcr_id'])) open @endif>
         <summary class="cursor-pointer text-sm font-semibold text-amber-800">Return for correction</summary>
         <form method="POST" action="{{ route('report-workflow.return', [$type, $report]) }}" class="mt-4 space-y-3">@csrf @method('PATCH')
+            <label class="block text-sm font-semibold">Reason for return
+                <select name="correction_type" required class="mt-1 block w-full rounded-md border-gray-300">
+                    <option value="">Select the correction needed</option>
+                    @foreach(\App\Services\ReportCorrection::REASONS as $value => $label)
+                        <option value="{{ $value }}" @selected(old('correction_type') === $value)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <x-input-error :messages="$errors->get('correction_type')" />
+            <p class="text-sm">For wording only, the employee keeps the existing MOV. Specify the target and the exact change needed.</p>
             <x-input-label for="remarks-{{ $type }}-{{ $report->id }}" value="Required corrections"/>
             <textarea id="remarks-{{ $type }}-{{ $report->id }}" name="remarks" required rows="3" maxlength="5000" class="block w-full rounded-md border-gray-300" placeholder="Explain the missing or incorrect information.">{{ old('remarks') }}</textarea>
             <x-input-error :messages="$errors->get('remarks')" />
             @if($canReviewOrganization && $reviewSources->isNotEmpty())
                 <label class="block text-sm font-semibold">MOV to revise
                     <select name="revision_ipcr_id" class="mt-1 block w-full rounded-md border-gray-300">
-                        <option value="">Report correction only</option>
+                        <option value="">Leave blank for wording only</option>
                         @foreach($reviewSources as $source)
                             <option value="{{ $source->id }}">{{ $source->officeTarget->title }} · {{ $source->employee?->name }}</option>
                         @endforeach
                     </select>
                 </label>
             @endif
+            <x-input-error :messages="$errors->get('revision_ipcr_id')" />
             <button type="submit" class="inline-flex rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white">Confirm return</button>
         </form>
     </details>
@@ -205,7 +224,10 @@
                     </div>
                 </fieldset>
             @endif
-            <div class="flex justify-end border-t border-gray-100 pt-4"><button class="inline-flex items-center justify-center rounded-md bg-spms-green px-5 py-2.5 text-sm font-semibold text-white">{{ $requiresMovReview && !$headApprovalOnly ? 'Save rating' : 'Approve' }}</button></div>
+            @if($report->commitmentPlan)
+                <p class="text-sm">Validate the MOV and save the reviewer ratings for each target before approving this report.</p>
+            @endif
+            <div class="flex justify-end border-t border-gray-100 pt-4"><button class="inline-flex items-center justify-center rounded-md bg-spms-green px-5 py-2.5 text-sm font-semibold text-white">{{ $requiresMovReview && !$headApprovalOnly ? 'Save rating and approve IPCR' : 'Approve' }}</button></div>
         </form>
     @endif
     <x-pcr-compliance :report="$report" :type="$type" />

@@ -212,6 +212,24 @@ class PcrModesTest extends TestCase
             $report = [$plan->level, $plan->report_id];
             $this->patch(route('report-workflow.submit', $report))->assertSessionHasNoErrors()->assertRedirect();
             $this->actingAs($plan->reviewer);
+            if ($name === 'Sample Employee A') {
+                $submitted = $plan->report->fresh()->submitted_at;
+                $files = $first->outputs()->sole()->evidence;
+                $this->patch(route('report-workflow.return', $report), [
+                    'correction_type' => 'wording', 'remarks' => 'Specify the type of training.',
+                ])->assertSessionHasNoErrors();
+                $this->actingAs($owner)->get(route('planning.show', $plan))->assertOk()->assertSee('Specify the type of training.');
+                $this->put(route('report-workflow.wording', $report), [
+                    'version' => \App\Services\ReportCorrection::current($plan->report->fresh())['version'],
+                    'lines' => ['performance-'.$first->id => ['statement' => 'I conducted two staff training sessions.']],
+                    'matches_evidence' => 1,
+                ])->assertSessionHasNoErrors();
+                $this->patch(route('report-workflow.submit', $report))->assertSessionHasNoErrors();
+                $this->assertEquals($submitted, $plan->report->fresh()->submitted_at);
+                $this->assertSame($files, $first->outputs()->sole()->evidence);
+                $this->actingAs($plan->reviewer)->get(route('planning.show', $plan))->assertOk()->assertSee('I conducted two staff training sessions.');
+                $this->post($rate, $scores + ['approve_target' => 1])->assertSessionHasNoErrors();
+            }
             if ($plan->level === 'opcr') {
                 $this->get(route('planning.show', $plan))->assertOk()->assertSee('Save review and ratings')
                     ->assertDontSee('Approve and rate this target')->assertDontSee(route('report-workflow.approve', $report));
@@ -234,6 +252,7 @@ class PcrModesTest extends TestCase
                 continue;
             }
             $ready = $this->actingAs($owner)->get($final)->assertOk()->viewData('forms')[0];
+            if ($name === 'Sample Employee A') $this->assertStringContainsString('I conducted two staff training sessions.', json_encode($ready['rows']));
             $this->assertCount(2, $ready['rows']);
             $this->assertFalse($ready['partial']);
             $this->assertStringStartsWith('4.00', $ready['overall']);

@@ -135,6 +135,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::put('report-workflow/{type}/{report}', [ReportWorkflowController::class, 'update'])->name('report-workflow.update');
     Route::post('report-workflow/{type}/{report}/paraphrase', [ReportWorkflowController::class, 'paraphrase'])->middleware('throttle:5,1')->name('report-workflow.paraphrase');
     Route::post('opcrs/{opcr}/campus-wording', [OpcrController::class, 'campusWording'])->middleware('throttle:5,1')->name('opcrs.campus-wording');
+    Route::put('report-workflow/{type}/{report}/wording', [ReportWorkflowController::class, 'wording'])->name('report-workflow.wording');
     Route::patch('report-workflow/{type}/{report}/submit', [ReportWorkflowController::class, 'submit'])->name('report-workflow.submit');
     Route::patch('report-workflow/{type}/{report}/return', [ReportWorkflowController::class, 'returnForCorrection'])->name('report-workflow.return');
     Route::patch('opcrs/{opcr}/internal-review', [ReportWorkflowController::class, 'reviewCampus'])->middleware('role:Planning Officer')->name('opcrs.review');

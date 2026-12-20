@@ -125,7 +125,7 @@ class CommitmentPlanningController extends Controller
         $offices = $context['offices'];
         $ownedIds = $context['ownedIds'];
         $cycles = $context['cycles'];
-        $plans = $this->planning->organization->visiblePlans($user)->with('employee:id,name')->latest()->get();
+        $plans = $this->planning->organization->visiblePlans($user)->with(['employee:id,name', 'lastAmendment'])->latest()->get();
         $officeMap = $offices->keyBy('id');
         $cycleMap = $cycles->keyBy('id');
         if ($officeMap->has($user->office_id)) $user->setRelation('office', $officeMap[$user->office_id]);
@@ -282,6 +282,14 @@ class CommitmentPlanningController extends Controller
         $savedScores = $reviewer ? Evaluation::whereIn('performance_target_id', $ids)
             ->where('employee_id', $plan->responsibleUserId())->get()->keyBy('performance_target_id') : collect();
 
+        $events = $plan->events()->select('planning_events.*')
+            ->selectSub(User::select('name')->whereColumn('users.id', 'planning_events.actor_id'), 'actor_name')
+            ->paginate(20);
+        if ($events->onFirstPage()) {
+            $amendment = $events->getCollection()->first(fn ($event) => in_array($event->action, \App\Services\PlanAmendment::ACTIONS, true));
+            if ($amendment || !$events->hasMorePages()) $plan->setRelation('lastAmendment', $amendment);
+        }
+
         return view('planning.show', [
             'indicators' => $indicators, 'reviewHints' => $reviewHints, 'savedScores' => $savedScores,
             'plan' => $plan, 'lines' => $lines, 'sources' => $sources, 'canManage' => $canManage,
@@ -295,9 +303,7 @@ class CommitmentPlanningController extends Controller
                 ? Office::where('planning_level', 'division')->with('campusRecord')->get()
                     ->filter(fn ($o) => in_array($plan->office_id, $this->planning->organization->ancestors($o), true)) : collect(),
             'campuses' => $rootDraft && $plan->cycle->multi_campus_enabled ? Campus::where('is_active', true)->get() : collect(),
-            'events' => $plan->events()->select('planning_events.*')
-                ->selectSub(User::select('name')->whereColumn('users.id', 'planning_events.actor_id'), 'actor_name')
-                ->paginate(20),
+            'events' => $events,
         ]);
     }
 
@@ -449,7 +455,7 @@ class CommitmentPlanningController extends Controller
             $this->planning->submit($plan, $r->user());
         } elseif ($action === 'agree') {
             abort_unless($plan->cycle->isOpen() && ($plan->isPlannerAssigned()
-                ? $plan->state === 'approved' && $plan->belongsToActiveRecipient($r->user())
+                ? $plan->canAcceptAssignment($r->user())
                 : $plan->employee_id === $r->user()->id && in_array($plan->state, ['draft', 'submitted'])), 403);
             $r->validate(['confirmed' => ['accepted']]);
             DB::transaction(function () use ($plan, $r) {
@@ -459,14 +465,14 @@ class CommitmentPlanningController extends Controller
                     && !$plan->report->isFinished(), 422, 'The assignments changed or the final report is archived.');
                 if ($plan->agreed_at) return;
                 if ($plan->isPlannerAssigned()) {
-                    abort_unless($plan->state === 'approved' && $plan->belongsToActiveRecipient($r->user()), 403);
+                    abort_unless($plan->canAcceptAssignment($r->user()), 403);
                     if (!$plan->employee_id && $plan->report->status === 'draft') {
                         $plan->report->update(['prepared_by' => $r->user()->id]);
                     }
                 }
                 $plan->update(['agreed_at' => now()]);
                 $this->planning->event($plan, $r->user(), $plan->employee_id ? 'Employee agreed' : 'Office head accepted targets');
-                if ($plan->isPlannerAssigned()) $this->planning->project($plan);
+                if ($plan->isPlannerAssigned() && $plan->state === 'approved') $this->planning->project($plan);
             });
         } elseif ($action === 'approve' && $plan->level === 'opcr' && $plan->report->internalReviewOnly()) {
             $this->planning->approve($plan, $r->user());
@@ -480,9 +486,10 @@ class CommitmentPlanningController extends Controller
                     Storage::disk('local')->delete($path);
                 } throw $e;
             }
-        } elseif ($action === 'amend') {
-            $d = $r->validate(['reason' => ['required', 'string', 'max:5000']]);
-            $this->planning->amend($plan, $r->user(), $d['reason']);
+        } elseif (in_array($action, ['amend', 'resubmit-amendment', 'withdraw-amendment', 'approve-amendment', 'return-amendment'], true)) {
+            $status = app(\App\Services\PlanAmendment::class)->handle($plan, $r->user(), $action, $r->all());
+
+            return redirect(route('planning.show', $plan).'#amendment')->with('status', $status);
         } elseif ($action === 'return') {
             abort_unless($r->user()->id === $plan->reviewer_id && in_array($plan->state, ['submitted', 'endorsed'], true), 403);
             if ($r->user()->hasRole('Campus Director')) {
@@ -550,8 +557,9 @@ class CommitmentPlanningController extends Controller
                 $this->planning->lockRoot($p);
                 $p->refresh();
                 $target->refresh();
+                $report = $p->report()->lockForUpdate()->firstOrFail();
+                \App\Services\ReportCorrection::assertEvidenceEditable($report);
                 if ($p->isPlannerAssigned()) {
-                    $report = $p->report->newQuery()->whereKey($p->report_id)->lockForUpdate()->firstOrFail();
                     abort_unless(in_array($report->status, ['draft', 'returned'], true), 422, 'The performance report is under review or archived.');
                 }
                 abort_unless($p->state === 'approved' && $p->cycle->isOpen() && ! $target->needs_reconciliation && !$p->report->isFinished(), 422, 'Commitments changed or the final report is archived. Refresh before reporting.');
@@ -668,11 +676,12 @@ class CommitmentPlanningController extends Controller
             DB::transaction(function () use ($output, $plan, $path, $r) {
                 $this->planning->lockRoot($plan);
                 $output = PlanningOutput::whereKey($output->id)->lockForUpdate()->firstOrFail();
+                $report = $plan->report()->lockForUpdate()->firstOrFail();
+                \App\Services\ReportCorrection::assertEvidenceEditable($report);
                 if ($plan->isPlannerAssigned()) {
-                    $report = $plan->report->newQuery()->whereKey($plan->report_id)->lockForUpdate()->firstOrFail();
                     abort_unless(in_array($report->status, ['draft', 'returned'], true), 422, 'The performance report is under review or archived.');
                 }
-                abort_if($plan->report->fresh()->isFinished(), 422, 'The final performance report is archived.');
+                abort_if($report->isFinished(), 422, 'The final performance report is archived.');
                 $evidence = $output->evidence;
                 $files = $evidence['attachments'] ?? [];
                 abort_if(count($files) >= 10, 422, 'This output already has ten additional files.');
@@ -736,6 +745,8 @@ class CommitmentPlanningController extends Controller
             $plan = CommitmentPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
             $target->refresh();
             $report = $plan->report()->lockForUpdate()->firstOrFail();
+            abort_if($report->status === 'returned', 422, 'Wait for the corrected report before rating the target.');
+            abort_if(($plan->openAmendment()?->data['target_id'] ?? null) === $target->id, 422, 'Resolve the amendment before rating this target.');
             abort_if($report->isFinished() || $plan->state !== 'approved' || $target->plan_revision !== $plan->revision
                 || $target->needs_reconciliation || $employeeId !== $plan->responsibleUserId() || $plan->reviewer_id !== $r->user()->id,
                 422, 'The report changed. Reload the plan before rating.');

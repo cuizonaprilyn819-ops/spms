@@ -453,6 +453,7 @@ class CommitmentPlanning
             if ($plan->report->isFinished()) {
                 $this->fail('The final performance report is archived. Use a later period rather than changing its commitments.');
             }
+            if ($plan->openAmendment()) $this->fail('Resolve the pending amendment before starting a new plan revision.');
             $old = $plan->targets()->get();
             $plan->update(['state' => 'draft', 'revision' => $plan->revision + 1, 'approved_at' => null, 'agreed_at' => null]);
             foreach ($old as $target) {
@@ -514,7 +515,7 @@ class CommitmentPlanning
 
     public function lines(CommitmentPlan $plan, bool $withEvidence = false): Collection
     {
-        $targets = $plan->targets()->get()->each(fn ($target) => $target->setRelation('plan', $plan));
+        $targets = $plan->targets()->withExists('evaluations')->get()->each(fn ($target) => $target->setRelation('plan', $plan));
         $summaries = $this->summaries($targets);
         if ($withEvidence) {
             $files = new \Illuminate\Database\Eloquent\Collection($summaries->flatMap(fn ($s) => $s['outputs'])->unique('id')->all());

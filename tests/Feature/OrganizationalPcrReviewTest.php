@@ -58,7 +58,7 @@ class OrganizationalPcrReviewTest extends TestCase
         $this->actingAs($director)->get(route('dpcrs.show', $dpcr))->assertOk()->assertSee($mov->accomplishment)->assertSee('updates.png');
         $this->assertStringContainsString('/Subtype /Image', $this->get(route('reports.pdf', 'dpcr'))->assertOk()->getContent());
         $this->assertStringContainsString('word/media/mov-'.$mov->id.'.', $this->get(route('reports.word', 'dpcr'))->assertOk()->getContent());
-        $this->patch($action('return', 'dpcr', $dpcr), ['remarks' => 'Attach the signed publication log.', 'revision_ipcr_id' => $ipcr->id])->assertSessionHasNoErrors();
+        $this->patch($action('return', 'dpcr', $dpcr), ['correction_type' => 'mov', 'remarks' => 'Attach the signed publication log.', 'revision_ipcr_id' => $ipcr->id])->assertSessionHasNoErrors();
         $this->assertSame(Dpcr::STATUS_RETURNED, $dpcr->fresh()->status);
         $this->assertSame(Upcr::STATUS_RETURNED, $upcr->fresh()->status);
         $this->assertSame(Ipcr::STATUS_RETURNED, $ipcr->fresh()->status);

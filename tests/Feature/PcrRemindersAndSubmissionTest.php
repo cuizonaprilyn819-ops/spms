@@ -88,7 +88,11 @@ class PcrRemindersAndSubmissionTest extends TestCase
         $record = $ipcr->submissionRecord()->sole();
         $this->assertFalse($record->isLate());
         $this->assertSame('2026-11-03 12:00:00', $record->first_submitted_at->toDateTimeString());
-        $this->actingAs($head)->patch(route('report-workflow.return', ['ipcr', $ipcr]), ['remarks' => 'Correct a detail'])->assertRedirect();
+        $this->actingAs($head)->patch(route('report-workflow.return', ['ipcr', $ipcr]), ['correction_type' => 'wording', 'remarks' => 'Correct a detail'])->assertRedirect();
+        $this->actingAs($staff)->put(route('report-workflow.wording', ['ipcr', $ipcr]), [
+            'lines' => ['performance-'.$ipcr->performanceTargets()->sole()->id => ['statement' => 'Completed the November report.']],
+            'version' => \App\Services\ReportCorrection::current($ipcr->fresh())['version'], 'matches_evidence' => 1,
+        ])->assertSessionHasNoErrors();
         $cycle->update(['pcr_submission_due_at' => '2026-11-06 23:59:59']);
         Carbon::setTestNow('2026-11-08 12:00:00');
         $this->actingAs($staff)->patch(route('report-workflow.submit', ['ipcr', $ipcr]))->assertRedirect();

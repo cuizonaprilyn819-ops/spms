@@ -95,6 +95,80 @@ class CommitmentPlanningTest extends TestCase
         return [$plan, $line];
     }
 
+    public function test_pending_amendment_keeps_the_accepted_ipcr_active_until_independent_approval(): void
+    {
+        [$campus, $root, $source] = $this->root();
+        $division = $this->office('division', $campus);
+        [$dp, $dt] = $this->link($root, $source, $division, 'dpcr', 60);
+        $this->approve($dp);
+        $unit = $this->office('unit', $division);
+        [$up, $ut] = $this->link($dp, $dt, $unit, 'upcr', 50);
+        $this->approve($up);
+        $employee = User::factory()->create(['office_id' => $unit->id, 'planning_duties' => 'Process requests'])->assignRole('Employee');
+        [$ip, $line] = $this->link($up, $ut, $unit, 'ipcr', 10, $employee);
+        $this->approve($ip);
+        $ip->update(['approval_method' => 'planning_officer_assignment']);
+        $accepted = $ip->fresh()->agreed_at;
+        $url = fn ($action) => route('planning.transition', [$ip, $action]);
+        $input = ['target_id' => $line->id, 'target' => $line->target, 'quantity' => 8, 'weight' => 10,
+            'reason' => 'Two cases were transferred', 'confirmed' => 1];
+        $this->actingAs($employee)->get(route('planning.show', $ip))->assertOk()->assertSee('Propose an amendment');
+        $this->post($url('amend'), $input)->assertSessionHasNoErrors()->assertRedirect();
+        $event = $ip->fresh()->openAmendment();
+        $this->assertNotNull($event);
+        $this->assertEquals(10, $line->fresh()->quantity);
+        $this->assertSame('approved', $ip->fresh()->state);
+        $this->post(route('planning.output', $line), ['quantity' => 9, 'details' => 'Nine requests processed',
+            'evidence' => UploadedFile::fake()->create('received.png', 10, 'image/png')])->assertSessionHasNoErrors();
+        $output = $line->outputs()->sole();
+        $this->assertEquals(9, $this->engine->summary($line->fresh())['reported']);
+        $this->assertEquals(8, app(\App\Services\AssistanceSubject::class)->lines($ip->fresh())[0]['quantity']);
+        $this->assertEquals(10, $line->fresh()->quantity);
+        $this->post($url('approve-amendment'), ['event_id' => $event->id])->assertForbidden();
+        $this->actingAs($this->reviewer)->get(route('planning.show', $ip))->assertOk()->assertSee('Approve amendment');
+        $this->post($url('return-amendment'), ['event_id' => $event->id, 'remarks' => 'Only one was transferred'])->assertRedirect();
+        $this->actingAs($employee)->get(route('planning.show', $ip))->assertOk()->assertSee('Resubmit amendment');
+        $this->assertEquals(10, $line->fresh()->quantity);
+        $this->post($url('resubmit-amendment'), [...$input, 'event_id' => $ip->fresh()->openAmendment()->id, 'quantity' => 9])->assertSessionHasNoErrors();
+        $this->actingAs($this->reviewer)->post($url('approve-amendment'), ['event_id' => $event->id])->assertSessionHasErrors('amendment');
+        $this->post($url('approve-amendment'), ['event_id' => $ip->fresh()->openAmendment()->id])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertEquals(9, $line->fresh()->quantity);
+        $this->assertNull($ip->fresh()->openAmendment());
+        $this->assertEquals($accepted, $ip->fresh()->agreed_at);
+        $this->assertEquals(10, $ip->fresh()->lastAmendment->data['original']['quantity']);
+        $this->assertEquals($output->evidence, $line->outputs()->sole()->evidence);
+        $this->assertEquals(9, $this->engine->summary($line->fresh())['reported']);
+        $this->actingAs($employee)->post($url('amend'), [...$input, 'quantity' => 51])->assertSessionHasNoErrors();
+        $pending = $ip->fresh()->openAmendment();
+        $this->actingAs($this->reviewer)->post($url('approve-amendment'), ['event_id' => $pending->id])->assertSessionHasErrors('assignment');
+        $this->assertEquals(9, $line->fresh()->quantity);
+        $this->actingAs($employee)->post($url('withdraw-amendment'), ['event_id' => $pending->id])->assertSessionHasNoErrors();
+        $this->assertNull($ip->fresh()->openAmendment());
+    }
+
+    public function test_earlier_ipcr_amendment_can_be_agreed_and_approved_without_publishing_a_draft(): void
+    {
+        [$campus, $root, $source] = $this->root();
+        $division = $this->office('division', $campus);
+        [$dp, $dt] = $this->link($root, $source, $division, 'dpcr', 60);
+        $this->approve($dp);
+        $unit = $this->office('unit', $division);
+        [$up, $ut] = $this->link($dp, $dt, $unit, 'upcr', 50);
+        $this->approve($up);
+        $employee = User::factory()->create(['office_id' => $unit->id, 'planning_duties' => 'Process requests'])->assignRole('Employee');
+        [$ip] = $this->link($up, $ut, $unit, 'ipcr', 10, $employee);
+        $this->approve($ip);
+        $ip->update(['approval_method' => 'planning_officer_assignment']);
+        $this->engine->amend($ip->fresh(), $employee, 'Earlier amendment');
+        $this->actingAs($employee)->post(route('planning.transition', [$ip, 'submit']))->assertSessionHasNoErrors();
+        $this->actingAs($this->reviewer)->post(route('planning.transition', [$ip, 'approve']))->assertSessionHasErrors();
+        $this->actingAs($employee)->post(route('planning.transition', [$ip, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->assertSame('submitted', $ip->fresh()->state);
+        $this->actingAs($this->reviewer)->post(route('planning.transition', [$ip, 'approve']))->assertSessionHasNoErrors();
+        $this->assertSame('approved', $ip->fresh()->state);
+        $this->assertEquals(2, $ip->fresh()->approved_revision);
+    }
+
     public function test_full_chain_reserves_shares_and_rolls_outputs_up_once(): void
     {
         [$office,$root,$source] = $this->root();

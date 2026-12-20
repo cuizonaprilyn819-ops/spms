@@ -29,7 +29,7 @@ class TargetConflictReview
         $records = collect([$subject]);
         // Historical notes are separate from operational commitments and comparisons.
         if ($cycle && $this->subjects->kind($subject) !== 'historical') {
-            foreach (CommitmentPlan::with('targets')->where('evaluation_cycle_id', $cycle)->orderBy('id')->get() as $p) {
+            foreach (CommitmentPlan::with(['targets', 'lastAmendment'])->where('evaluation_cycle_id', $cycle)->orderBy('id')->get() as $p) {
                 if ($this->subjects->canView($actor, $p, reload: false)) {
                     $records->push($p);
                 }

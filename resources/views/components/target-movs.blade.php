@@ -29,6 +29,9 @@
     @if($errors->any())<div role="alert" class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
     @if($uploadsLocked)
         <p class="mt-3 text-sm text-gray-700">{{ $uploadIssue }}</p>
+        @if($ownReport && \App\Services\ReportCorrection::wordingOnly($ownReport))
+            <a href="{{ route('ipcrs.show', $ownReport) }}#report-correction" class="spms-button spms-button-secondary mt-2">Correct IPCR wording</a>
+        @endif
         @if($ownReport && in_array($ownReport->status, [\App\Models\Ipcr::STATUS_SUBMITTED, \App\Models\Ipcr::STATUS_RESUBMITTED], true))
             <a href="{{ route('ipcrs.show', $ownReport) }}" class="spms-button spms-button-secondary mt-2">View submitted IPCR</a>
         @endif
