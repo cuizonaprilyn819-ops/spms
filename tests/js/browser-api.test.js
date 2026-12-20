@@ -15,6 +15,14 @@ test('maps navigation, filters and API pagination to canonical page URLs', () =>
     assert.equal(result.page.href, 'https://spms.test/ipcrs?page=2');
 });
 
+test('assigned targets preserve filters and the upload link opens the chosen target', () => {
+    const base = 'https://spms.test';
+    assert.equal(apiTarget('/my-targets?period=2', base).api.href, base + '/api/my-targets?period=2');
+    const upload = apiTarget('/planning/8?upload=45#mov-45', base);
+    assert.equal(upload.api.href, base + '/api/planning/8?upload=45');
+    assert.equal(upload.page.hash, '#mov-45');
+});
+
 test('preserves subdirectory deployment paths', () => {
     const result = apiTarget('https://spms.test/spms/offices', 'https://spms.test/spms');
     assert.equal(result.api.href, 'https://spms.test/spms/api/offices');

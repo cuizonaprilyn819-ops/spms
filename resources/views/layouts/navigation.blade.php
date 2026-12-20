@@ -15,6 +15,9 @@
             <div class="spms-sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3">
                 <p class="spms-nav-heading">Workspace</p>
                 <x-responsive-nav-link :href="route('dashboard')" :active="$routeIs('dashboard')">Dashboard</x-responsive-nav-link>
+                @hasanyrole('Administrator|Planning Officer|HR|HR Head|Campus Director|Supervisor|Division Head|Unit Head|Employee')
+                    <x-responsive-nav-link :href="route('my-targets.index')" :active="$routeIs('my-targets.*')">My Assigned Targets</x-responsive-nav-link>
+                @endhasanyrole
                 <x-responsive-nav-link :href="route('reports.index')" :active="$routeIs('reports.*', 'opcrs.*', 'dpcrs.*', 'upcrs.*', 'ipcrs.*', 'report-workflow.*')">My Reports</x-responsive-nav-link>
                 <x-responsive-nav-link :href="route('notifications.index')" :active="$routeIs('notifications.*')"><span class="flex items-center justify-between gap-2">Notifications @if($unreadCount)<span class="spms-nav-count">{{ $unreadCount > 99 ? '99+' : $unreadCount }}</span>@endif</span></x-responsive-nav-link>
                 <p class="spms-nav-heading">Performance work</p>
@@ -24,7 +27,7 @@
                     @if($navigationUser->hasAnyRole(['Administrator', 'Planning Officer', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head']))
                         <x-responsive-nav-link :href="route('office-targets.index')" :active="$routeIs('office-targets.*')">Office Targets</x-responsive-nav-link>
                     @elseif(!$navigationUser->usesMyReports())
-                        <x-responsive-nav-link :href="route('performance-targets.index')" :active="$routeIs('performance-targets.*', 'office-targets.show')">My Targets</x-responsive-nav-link>
+                        <x-responsive-nav-link :href="route('performance-targets.index')" :active="$routeIs('performance-targets.*', 'office-targets.show')">Performance Targets</x-responsive-nav-link>
                     @endif
                     <x-responsive-nav-link :href="route('accomplishments.index')" :active="$routeIs('accomplishments.*')">Accomplishments</x-responsive-nav-link>
                     <x-responsive-nav-link :href="route('movs.index')" :active="$routeIs('movs.*')">Evidence / MOV</x-responsive-nav-link>

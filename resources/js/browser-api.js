@@ -2,7 +2,7 @@ const resources = new Set([
     'dashboard', 'profile', 'offices', 'employees', 'evaluation-cycles',
     'strategic-goals', 'strategic-objectives', 'office-targets', 'target-movs',
     'opcrs', 'dpcrs', 'upcrs', 'ipcrs', 'evaluations', 'performance-targets',
-    'accomplishments', 'movs', 'notifications', 'reports', 'report-workflow',
+    'my-targets', 'accomplishments', 'movs', 'notifications', 'reports', 'report-workflow',
     'report-attachments',
     'office-target-proposals',
     'planning', 'historical-pcrs',

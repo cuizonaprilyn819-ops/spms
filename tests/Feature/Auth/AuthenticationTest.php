@@ -12,9 +12,18 @@ class AuthenticationTest extends TestCase
 
     public function test_login_screen_can_be_rendered(): void
     {
-        $response = $this->get('/login');
+        $response = $this->withSession(['_old_input' => ['email' => 'previous@example.test']])->get('/login');
 
-        $response->assertStatus(200);
+        $response->assertOk()->assertDontSee('previous@example.test')
+            ->assertSee('data-spms-login', false)->assertDontSee('name="remember"', false)
+            ->assertDontSee('autocomplete="username"', false)->assertDontSee('autocomplete="current-password"', false);
+        $html = $response->getContent();
+        $this->assertMatchesRegularExpression('/<form\b[^>]*autocomplete="off"[^>]*data-spms-login/', $html);
+        foreach (['email', 'password'] as $name) {
+            $this->assertMatchesRegularExpression('/<input\b[^>]*name="'.$name.'"[^>]*autocomplete="off"/', $html);
+            $this->assertDoesNotMatchRegularExpression('/<input\b[^>]*name="'.$name.'"[^>]*\bvalue="/', $html);
+        }
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
     }
 
     public function test_home_redirects_guests_to_login(): void
@@ -36,9 +45,11 @@ class AuthenticationTest extends TestCase
         $response = $this->post('/login', [
             'email' => $user->email,
             'password' => 'password',
+            'remember' => 'on',
         ]);
 
         $this->assertAuthenticated();
+        $response->assertCookieMissing(auth('web')->getRecallerName());
         $response->assertRedirect(route('dashboard', absolute: false));
     }
 

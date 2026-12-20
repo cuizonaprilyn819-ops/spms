@@ -14,7 +14,7 @@ class AccomplishmentController extends Controller
 {
     public function __construct(private AccomplishmentTracking $tracking) {}
 
-    private function data(Request $request): array
+    private function data(Request $request, bool $personal = false): array
     {
         $filters = $request->validate([
             'period' => ['nullable', 'string', 'regex:/^(all|[1-9][0-9]{0,17})$/D'],
@@ -23,19 +23,29 @@ class AccomplishmentController extends Controller
             'page' => ['nullable', 'integer', 'min:1', 'max:1000000'],
         ]);
 
-        return $this->tracking->dashboard($request->user(), $filters);
+        return $this->tracking->dashboard($request->user(), $filters, $personal);
+    }
+
+    public function mine(Request $request): View
+    {
+        return $this->listing($request, true);
     }
 
     public function index(Request $request): View
     {
-        $data = $this->data($request);
+        return $this->listing($request, false);
+    }
+
+    private function listing(Request $request, bool $personal): View
+    {
+        $data = $this->data($request, $personal);
         $rows = $data['rows'];
         $page = min(max(1, (int) ceil($rows->count() / 10)), max(1, $request->integer('page')));
         $data['rows'] = new LengthAwarePaginator($rows->forPage($page, 10)->values(), $rows->count(), 10, $page, [
-            'path' => route('accomplishments.index'), 'query' => $data['params'], 'fragment' => 'assignments',
+            'path' => route($personal ? 'my-targets.index' : 'accomplishments.index'), 'query' => $data['params'], 'fragment' => 'assignments',
         ]);
 
-        return view('accomplishments.index', $data);
+        return view($personal ? 'accomplishments.mine' : 'accomplishments.index', $data);
     }
 
     public function pdf(Request $request)

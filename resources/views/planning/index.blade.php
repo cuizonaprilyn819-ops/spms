@@ -39,7 +39,7 @@
 @if($user->usesMyReports() || $assignedOfficeTargets->total())
 <section id="assigned-targets" class="planning-card">
     <h2>My Targets</h2>
-    <p class="text-sm text-slate-500">Open an assigned target to view its details, submit evidence, or check progress.</p>
+    <p class="text-sm text-slate-500">This list shows office assignments. Open <a class="font-semibold underline" href="{{ route('my-targets.index') }}">My Assigned Targets</a> for your commitments, acceptance and MOV uploads.</p>
     <x-assigned-office-target-list :office-targets="$assignedOfficeTargets" show-period />
 </section>
 @endif

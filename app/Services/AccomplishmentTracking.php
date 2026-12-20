@@ -28,7 +28,7 @@ class AccomplishmentTracking
         return array_unique($ids);
     }
 
-    public function dashboard(User $user, array $filters): array
+    public function dashboard(User $user, array $filters, bool $personal = false): array
     {
         $periods = EvaluationCycle::orderByDesc('year')->orderByDesc('semester')->get();
         $current = $periods->where('status', 'open')->sortByDesc('opened_at')->first();
@@ -36,9 +36,10 @@ class AccomplishmentTracking
         $period = $selected === 'all' ? null : $periods->findOrFail($selected);
         $state = $filters['status'] ?? 'all';
         $search = trim($filters['q'] ?? '');
-        $rows = $this->planned($user, $period)
-            ->concat($this->officeAssignments($user, $period))
-            ->concat($this->manual($user, $period))
+        $rows = $this->planned($user, $period, $personal)
+            ->concat($this->officeAssignments($user, $period, $personal))
+            ->concat($this->manual($user, $period, $personal))
+            ->filter(fn ($row) => !$personal || ($row['owner_id'] === $user->id && $row['office_id'] === $user->office_id))
             ->filter(fn ($row) => $search === '' || mb_stripos(implode(' ', [
                 $row['person'], $row['office'], $row['title'],
             ]), $search) !== false)
@@ -62,11 +63,14 @@ class AccomplishmentTracking
         return compact('rows', 'counts', 'periods', 'period', 'labels', 'params', 'state', 'search');
     }
 
-    private function planned(User $user, ?EvaluationCycle $cycle): Collection
+    private function planned(User $user, ?EvaluationCycle $cycle, bool $personal): Collection
     {
         $plans = $this->organization->visiblePlans($user)->where('state', 'approved')
             ->when($cycle, fn ($q) => $q->where('evaluation_cycle_id', $cycle->id));
-        if (! $user->hasRole('Administrator')) {
+        if ($personal) {
+            $plans->where('office_id', $user->office_id)->where(fn ($q) => $q->where('employee_id', $user->id)
+                ->orWhere(fn ($q) => $q->whereNull('employee_id')->whereHas('office', fn ($o) => $o->where('head_id', $user->id))));
+        } elseif (! $user->hasRole('Administrator')) {
             $ids = $this->offices($user);
             $plans->where(function ($q) use ($user, $ids) {
                 $q->whereIn('office_id', $ids)->orWhere(function ($own) use ($user) {
@@ -78,20 +82,22 @@ class AccomplishmentTracking
                 }
             });
         }
-        // Exclude delegated summaries even when the child is outside this viewer's scope.
+        // Count delegated work once in tracking. On the head's page show the parent as read-only.
         $parents = PerformanceTarget::currentPlanningRevision()->whereNotNull('parent_target_id')
             ->where('contributes_only', false)->whereHas('plan', fn ($q) => $q->where('state', 'approved'));
         $lines = PerformanceTarget::currentPlanningRevision()->whereIn('commitment_plan_id', $plans->select('id'))
-            ->whereNotIn('id', $parents->select('parent_target_id'))->where('contributes_only', false)
+            ->when(!$personal, fn ($q) => $q->whereNotIn('id', $parents->select('parent_target_id')))
+            ->where('contributes_only', false)
             ->where('needs_reconciliation', false)
             ->with(['plan.employee', 'plan.office.head', 'plan.cycle', 'targetable', 'evaluations'])->get();
         if ($lines->isEmpty()) return collect();
+        $delegated = $personal ? $parents->whereIn('parent_target_id', $lines->modelKeys())->pluck('parent_target_id')->flip() : collect();
         $summaries = app(CommitmentPlanning::class)->summaries($lines);
         $outputs = new Models($summaries->flatMap(fn ($s) => $s['outputs'])->unique('id')->all());
         $outputs->loadMissing(['analysis', 'target.plan']);
         $visible = array_flip($this->organization->visiblePlanIds($user));
 
-        return $lines->toBase()->map(function ($line) use ($summaries, $visible, $user) {
+        return $lines->toBase()->map(function ($line) use ($summaries, $visible, $user, $delegated) {
             $plan = $line->plan;
             $summary = $summaries[$line->id];
             $outputs = $summary['outputs']->filter(fn ($o) => isset($visible[$o->target?->commitment_plan_id]))->sortByDesc('id');
@@ -106,27 +112,34 @@ class AccomplishmentTracking
             $owner = $plan->employee ?? $plan->office->head;
             $manual = $line->measurement === 'manual';
             $output = $outputs->first();
-            $responsible = $plan->responsibleUserId() === $user->id;
+            $responsible = $plan->belongsToActiveRecipient($user);
+            $canWork = $responsible && $plan->cycle->isOpen() && in_array($line->targetable->status, ['draft','returned'], true);
+            $wording = $canWork && ReportCorrection::wordingOnly($line->targetable);
+            $accept = $canWork && !$wording && $plan->isPlannerAssigned() && !$plan->agreed_at;
+            $canUpload = $canWork && !$accept && !$wording && !$delegated->has($line->id);
+            $url = route('planning.show', $plan);
             return $this->row($line, $plan->cycle, $plan->office, $owner, $line->targetable, [
                 'key' => 'plan-'.$line->id, 'type' => strtoupper($plan->level), 'files' => $files,
                 'required' => $manual ? null : $line->quantity, 'actual' => $summary['reported'],
                 'validated' => $summary['validated'], 'unit' => $line->measurement === 'rate' ? '%' : $line->unit,
                 'details' => $output?->details, 'ai' => $this->analysis($output?->analysis),
                 'review' => $output ? ($outputs->whereNull('validated_at')->isEmpty() ? 'Validated' : 'Pending validation')
-                    : ($plan->employee_id && $plan->isPlannerAssigned() && ! $plan->agreed_at ? 'Awaiting acceptance' : 'No submission'),
+                    : ($plan->isPlannerAssigned() && ! $plan->agreed_at ? 'Awaiting acceptance' : 'No submission'),
                 'rating' => $this->score($line, $plan->employee_id),
-                'url' => route('planning.show', $plan).'#plan-targets',
-                'action' => $responsible && $plan->cycle->isOpen()
-                    ? ($plan->employee_id && $plan->isPlannerAssigned() && ! $plan->agreed_at ? 'Review and accept' : 'Open target and MOV') : 'View plan',
+                'url' => $url.($accept ? '#accept-targets' : ($wording ? '#report-correction' : '#target-'.$line->id)),
+                'action' => $accept ? 'Review and accept' : ($wording ? 'Correct wording' : 'View plan'),
+                'upload' => $canUpload ? route('planning.show', [$plan, 'upload' => $line->id]).'#mov-'.$line->id : null,
+                'delegated' => $delegated->has($line->id),
             ]);
         });
     }
 
-    private function officeAssignments(User $user, ?EvaluationCycle $cycle): Collection
+    private function officeAssignments(User $user, ?EvaluationCycle $cycle, bool $personal): Collection
     {
-        $admin = $user->hasRole('Administrator');
-        $ids = $this->offices($user);
+        $admin = !$personal && $user->hasRole('Administrator');
+        $ids = $personal ? [] : $this->offices($user);
         $targets = OfficeTarget::whereNull('performance_target_id')
+            ->when($personal, fn ($q) => $q->whereHas('offices', fn ($o) => $o->whereKey($user->office_id ?? 0)))
             ->when($cycle, fn ($q) => $q->where('evaluation_cycle_id', $cycle->id))
             ->when(! $admin, fn ($q) => $q->where(fn ($q) => $q->assignedTo($user)
                 ->orWhereHas('offices', fn ($o) => $o->whereIn('offices.id', $ids))))
@@ -162,6 +175,10 @@ class AccomplishmentTracking
                     $first = $latest->first();
                     $review = $first?->planningReview?->action;
                     $done = $pivot->completed_value ?? ($pivot->completed_at ? $pivot->allocated_target_value : null);
+                    $own = $person->id === $user->id && $office->id === $user->office_id;
+                    $open = $own && (!$target->evaluationCycle || $target->evaluationCycle->isOpen());
+                    $wording = $open && $report && ReportCorrection::wordingOnly($report);
+                    $upload = $open && $pivot->accepted_at && !$wording && (!$report || in_array($report->status, ['draft','returned'], true));
                     $rows->push($this->row($target, $target->evaluationCycle, $office, $person, $report, [
                         'key' => "person-$target->id-$office->id-$person->id", 'type' => 'IPCR',
                         'required' => $pivot->allocated_target_value, 'actual' => $done,
@@ -169,7 +186,9 @@ class AccomplishmentTracking
                         'files' => $this->files($items, true), 'ai' => $this->analysis($first?->analysis),
                         'review' => $review ?? ($first ? 'MOV submitted' : ($pivot->accepted_at ? 'Accepted' : 'Awaiting acceptance')),
                         'rating' => $report?->average_rating ?? ($report?->ratingEvaluation?->employee_id === $person->id ? $report->ratingEvaluation->rating : null),
-                        'url' => $url, 'action' => 'Open target and MOV',
+                        'url' => $wording ? route('ipcrs.show', $report).'#report-correction' : $url.'#target-movs',
+                        'action' => $wording ? 'Correct wording' : ($open && !$pivot->accepted_at ? 'Review and accept' : 'Open target and MOV'),
+                        'upload' => $upload ? route('movs.create', ['office_target_id' => $target->id]) : null,
                     ]));
                 }
             }
@@ -215,9 +234,13 @@ class AccomplishmentTracking
             });
     }
 
-    private function manual(User $user, ?EvaluationCycle $cycle): Collection
+    private function manual(User $user, ?EvaluationCycle $cycle, bool $personal): Collection
     {
         $targets = $this->legacyTargets($user)
+            ->when($personal, fn ($q) => $q->whereHasMorph('targetable', array_values(PcrCompliance::REPORTS),
+                fn ($r, $type) => $type === Opcr::class
+                    ? $r->whereHas('office', fn ($o) => $o->where('head_id', $user->id))
+                    : $r->where('employee_id', $user->id)))
             ->with(['targetable' => fn (MorphTo $morph) => $morph->morphWith([
                 Opcr::class => ['office.head', 'evaluationCycle'],
                 Dpcr::class => ['employee.office', 'reportOffice', 'opcr.evaluationCycle'],
@@ -244,7 +267,8 @@ class AccomplishmentTracking
             $first = $this->batch($items)->first();
             $last = $entries->first();
             $own = $person?->id === $user->id || (! $report instanceof Ipcr && $report->prepared_by === $user->id);
-            $editable = $own && ! $user->hasRole('Administrator') && (! $cycle || $cycle->isOpen())
+            $wording = $own && ReportCorrection::wordingOnly($report);
+            $editable = $own && !$wording && ! $user->hasRole('Administrator') && (! $cycle || $cycle->isOpen())
                 && in_array($report->status, ['draft', 'returned'], true);
             return $this->row($target, $cycle, $office, $person ?? $last?->submittedBy, $report, [
                 'key' => 'report-'.$target->id, 'type' => strtoupper(class_basename($report)),
@@ -253,8 +277,9 @@ class AccomplishmentTracking
                 'ai' => $this->analysis($first?->analysis),
                 'rating' => $this->score($target, $report instanceof Ipcr ? $report->employee_id : null),
                 'review' => $last ? 'Progress reported' : ($first ? 'MOV submitted' : 'No submission'),
-                'url' => $editable && ! $last ? route('accomplishments.create', ['target' => $target->id]) : null,
-                'action' => 'Record progress', 'entries' => $entries, 'editable' => $editable,
+                'url' => $wording ? route(strtolower(class_basename($report)).'s.show', $report).'#report-correction'
+                    : ($editable && ! $last ? route('accomplishments.create', ['target' => $target->id]) : null),
+                'action' => $wording ? 'Correct wording' : 'Record progress', 'entries' => $entries, 'editable' => $editable,
                 'upload' => $editable && ($report instanceof Ipcr || $report->prepared_by === $user->id)
                     ? route('movs.create', ['performance_target_id' => $target->id]) : null,
             ]);
@@ -316,7 +341,7 @@ class AccomplishmentTracking
         $amount = fn ($value) => $value === null ? '—' : $format($value).$unit;
         return $data + [
             'title' => $target instanceof OfficeTarget ? $target->title : $target->target, 'indicator' => $target->success_indicator,
-            'owner_id' => $person?->id, 'person' => $person?->name ?? 'Office assignment', 'office' => $office?->name ?? 'Office not recorded',
+            'owner_id' => $person?->id, 'office_id' => $office?->id, 'person' => $person?->name ?? 'Office assignment', 'office' => $office?->name ?? 'Office not recorded',
             'period' => $cycle?->label ?? 'Period not recorded', 'deadline' => $deadline, 'due' => $target->deadline?->format('M j, Y'),
             'state' => $state, 'overdue' => $overdue, 'percent' => $percent,
             'progress' => $percent === null ? 'Unmeasured' : $format($percent).'%',

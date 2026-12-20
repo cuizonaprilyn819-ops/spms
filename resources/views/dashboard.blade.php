@@ -31,9 +31,9 @@
                     @hasanyrole('Campus Director|Planning Officer|Supervisor|Division Head|Unit Head')
                         <a href="{{ route('office-targets.index') }}">View office targets <span aria-hidden="true">→</span></a>
                     @endhasanyrole
-                    @role('Employee')
-                        <a href="{{ $user->usesMyReports() ? route('planning.index').'#assigned-targets' : route('performance-targets.index') }}">View my targets <span aria-hidden="true">→</span></a>
-                    @endrole
+                    @hasanyrole('Planning Officer|Campus Director|Supervisor|Division Head|Unit Head|Employee|HR|HR Head')
+                        <a href="{{ route('my-targets.index') }}">My targets &amp; MOV <span aria-hidden="true">→</span></a>
+                    @endhasanyrole
                     @hasanyrole('HR|HR Head|HRM Office II')
                         <a href="{{ route('reports.index') }}">Review reports <span aria-hidden="true">→</span></a>
                     @endhasanyrole

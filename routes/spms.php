@@ -225,6 +225,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     // Every personnel role prepares its own IPCR; office assignment scopes the available UPCRs.
     Route::resource('ipcrs', IpcrController::class)->only(['create', 'store']);
     Route::middleware('role:Administrator|Planning Officer|HR|HR Head|Campus Director|Supervisor|Division Head|Unit Head|Employee')->group(function () {
+        Route::get('my-targets', [AccomplishmentController::class, 'mine'])->name('my-targets.index');
         Route::get('accomplishments/pdf', [AccomplishmentController::class, 'pdf'])
             ->middleware('throttle:10,1')->name('accomplishments.pdf');
         Route::resource('accomplishments', AccomplishmentController::class)

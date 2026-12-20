@@ -43,7 +43,10 @@
                             </optgroup>
                         </select>
                         <p class="mt-2 text-xs text-gray-500">Select the target the file proves. Assigned targets appear after you accept the assignment. AI checks the file against the selected target.</p>
-                        @if($officeTargets->isEmpty() && $targets->isEmpty())<p class="mt-2 text-sm text-amber-800">No uploadable targets yet. Accept your assigned target or add a target to your report first.</p>@endif
+                        <p class="mt-2 text-sm">
+                            @if($officeTargets->isEmpty() && $targets->isEmpty())No targets are available in this list.@endif
+                            For commitments from Planning, <a class="font-semibold underline" href="{{ route('my-targets.index') }}">open My Assigned Targets</a> to accept or upload MOV.
+                        </p>
                         <x-input-error :messages="$errors->get('target_ref')" class="mt-2" />
                         <x-input-error :messages="$errors->get('performance_target_id')" class="mt-2" />
                         @unless($questionnaire)

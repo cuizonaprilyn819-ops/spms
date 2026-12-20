@@ -78,6 +78,62 @@ class AccomplishmentMonitorTest extends TestCase
         return $target;
     }
 
+    public function test_my_targets_guides_the_owner_from_agreement_to_the_exact_upload_and_respects_report_locks(): void
+    {
+        $line = $this->planLine();
+        $plan = $line->plan;
+        $plan->update(['approval_method' => 'planning_officer_assignment']);
+        $plan->report->update(['status' => 'draft']);
+        $page = route('my-targets.index');
+        $upload = route('planning.show', [$plan, 'upload' => $line->id]).'#mov-'.$line->id;
+        $this->actingAs($this->employee)->get($page)->assertOk()->assertSee('My Assigned Targets')
+            ->assertSee('Help desk requests')->assertDontSee('Schedule events')
+            ->assertSee(route('planning.show', $plan).'#accept-targets', false)->assertDontSee($upload, false);
+        $this->get(route('planning.show', $plan))->assertOk()->assertSee('id="accept-targets"', false);
+        $this->post(route('planning.transition', [$plan, 'agree']), ['confirmed' => 1])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->get($page)->assertOk()->assertSee($upload, false)->assertDontSee('Review and accept');
+        $this->assertStringContainsString($upload, $this->getJson('/api/my-targets')->assertOk()->json('html'));
+        $this->assertMatchesRegularExpression('/<details id="mov-'.$line->id.'"[^>]*\sopen\s*>/',
+            $this->get($upload)->assertOk()->getContent());
+
+        $plan->report->update(['status' => 'submitted']);
+        $this->get($page)->assertOk()->assertSee('Help desk requests')->assertDontSee($upload, false);
+        $plan->report->forceFill(['status' => 'returned',
+            'target_context' => json_encode(['correction' => ['type' => 'wording']])])->save();
+        $this->get($page)->assertOk()->assertSee('Correct wording')->assertSee('#report-correction')
+            ->assertDontSee($upload, false);
+    }
+
+    public function test_my_targets_keeps_team_monitors_separate_from_their_own_work(): void
+    {
+        $this->planLine();
+        foreach ([$this->admin, $this->planner, $this->unit->head, $this->division->head, $this->campus->head,
+            $this->office('HR', $this->division)->head, $this->office('HR Head', $this->division)->head] as $viewer) {
+            $this->actingAs($viewer)->get('/my-targets')->assertOk()->assertSee('My Assigned Targets')
+                ->assertDontSee('Help desk requests');
+        }
+        $this->actingAs($this->campus->head)->get('/my-targets')->assertSee('Delegated campus line')
+            ->assertSee('Assigned to your team')->assertDontSee('Upload MOV for Delegated campus line');
+        $this->actingAs($this->planner)->get('/evaluations')->assertOk()
+            ->assertSee('Quality')->assertSee('Timeliness')->assertSee('My Assigned Targets');
+    }
+
+    public function test_legacy_office_assignments_link_only_the_active_recipient_to_mov_upload(): void
+    {
+        $this->cycle->update(['planning_enabled' => false]);
+        $target = $this->assignment($this->employee);
+        $this->assignment($this->unit->head, null, 'Head tasks');
+        $link = route('movs.create', ['office_target_id' => $target->id]);
+        $this->actingAs($this->employee)->get('/my-targets')->assertOk()->assertSee('Schedule events')
+            ->assertDontSee('Head tasks')->assertSee($link, false);
+        $this->get($link)->assertOk();
+        $target->assignedEmployees()->updateExistingPivot($this->employee->id, ['accepted_at' => null]);
+        $this->get('/my-targets')->assertOk()->assertSee('Review and accept')->assertDontSee($link, false);
+        $this->actingAs($this->unit->head)->get('/my-targets')->assertOk()->assertDontSee('Schedule events')
+            ->assertSee('Head tasks');
+    }
+
     public function test_commitment_mov_appears_automatically_and_only_once_for_recipient_and_authorized_heads(): void
     {
         $line = $this->planLine();
@@ -187,7 +243,9 @@ class AccomplishmentMonitorTest extends TestCase
             'reference' => 'R', 'details' => 'Four of five', 'quantity' => 1, 'numerator' => 4,
             'denominator' => 5, 'submitted_by' => $this->employee->id, 'evidence' => []]);
         $this->actingAs($this->employee)->get('/accomplishments')->assertOk()->assertDontSee('Help desk requests');
+        $this->get('/my-targets')->assertOk()->assertDontSee('Help desk requests');
         $this->withSession(['use_secondary_office' => [$other->id, $role->id]])->get('/accomplishments')
             ->assertOk()->assertSee('Help desk requests')->assertSee('80% / 80%')->assertSee('100%');
+        $this->get('/my-targets')->assertOk()->assertSee('Help desk requests')->assertSee('80% / 80%');
     }
 }

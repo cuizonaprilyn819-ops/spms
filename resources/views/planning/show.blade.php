@@ -29,12 +29,27 @@
 @if($canManage && $plan->state==='draft' && !($needsAssignmentPublication ?? false))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'submit']) }}">
 @csrf<button>Submit commitments for review</button></form>
 @endif
-@if($plan->isPlannerAssigned() && $plan->state==='approved')<p class="spms-alert mt-3" data-tone="info">{{ $campusReview ? 'Assigned by the Planning Officer.' : 'Approved at assignment by the Planning Officer.' }} Accept your targets, report actual accomplishments and upload MOV. No additional commitment review is needed.</p>@endif
 @php($responsible = $plan->belongsToActiveRecipient(auth()->user()))
+@if($plan->isPlannerAssigned() && $plan->state==='approved')
+    <p class="spms-alert mt-3" data-tone="info">
+        {{ $campusReview ? 'Assigned by the Planning Officer.' : 'Approved at assignment by the Planning Officer.' }}
+        @if($responsible && $plan->cycle->isOpen() && !$plan->report->isFinished())
+            @if(!$plan->agreed_at)
+                Accept your targets before recording accomplishments. No additional commitment review is needed.
+            @elseif(\App\Services\ReportCorrection::wordingOnly($plan->report))
+                <a href="#report-correction" class="font-semibold underline">Correct the wording</a> without replacing your MOV.
+            @elseif(in_array($plan->report->status, ['draft', 'returned'], true))
+                Open <a href="{{ route('my-targets.index', ['period' => $plan->evaluation_cycle_id]) }}" class="font-semibold underline">My Assigned Targets</a> and choose Upload MOV beside your own target.
+            @endif
+        @endif
+    </p>
+@endif
 @if($plan->isPlannerAssigned() && !$responsible && $plan->responsibleUserId() === auth()->id())
     <p class="spms-alert mt-3" data-tone="info">Switch to {{ $plan->office->name }} in your account menu to work on this assignment.</p>
 @endif
-@if(!($needsAssignmentPublication ?? false) && $plan->cycle->isOpen() && ($plan->isPlannerAssigned() ? ($plan->canAcceptAssignment(auth()->user()) && !$plan->agreed_at && !$plan->report->isFinished()) : ($plan->employee_id===auth()->id() && in_array($plan->state,['draft','submitted']))))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'agree']) }}">
+@if(!($needsAssignmentPublication ?? false) && $plan->cycle->isOpen() && ($plan->isPlannerAssigned() ? ($plan->canAcceptAssignment(auth()->user()) && !$plan->agreed_at && !$plan->report->isFinished()) : ($plan->employee_id===auth()->id() && in_array($plan->state,['draft','submitted']))))<form id="accept-targets" class="planning-form scroll-mt-32" method="post" action="{{ route('planning.transition',[$plan,'agree']) }}">
+@if($plan->isPlannerAssigned())<p>Review all targets in this {{ strtoupper($plan->level) }} before accepting. Your agreement covers the whole plan.</p>
+<ul class="list-disc pl-5">@foreach($lines as $assignment)<li>{{ $assignment['target']->target }} · {{ $assignment['target']->quantity }} {{ $assignment['target']->unit }}</li>@endforeach</ul>@endif
 @csrf<label><input type="checkbox" name="confirmed" value="1" required> I reviewed and agree with my assigned targets.</label><button>{{ $plan->isPlannerAssigned() ? 'Accept assigned targets' : 'Record my agreement' }}</button></form>
 @endif
 @if($plan->state==='endorsed')
@@ -97,7 +112,7 @@
 <div id="plan-targets" class="pt-1"><h2 class="text-lg font-semibold">Targets and supporting work</h2><p class="mt-1 text-sm text-slate-500">Review each commitment, its allocation, and the evidence recorded against it.</p></div>
 @forelse($lines as $lineRow)
 @php($t=$lineRow['target'])
-@php($s=$lineRow['summary'])<section class="planning-card"><h2>#{{ $t->id }} · {{ $t->target }}</h2>
+@php($s=$lineRow['summary'])<section id="target-{{ $t->id }}" class="planning-card scroll-mt-32"><h2>#{{ $t->id }} · {{ $t->target }}</h2>
 <x-target-deadline-badge source="performance" :target-id="$t->id" />
 <p>{{ $t->success_indicator }}</p><p class="mt-2 text-sm text-gray-600">Root OPCR target #{{ $t->root_target_id }}
 @if($t->parent_target_id) · Parent target #{{ $t->parent_target_id }} · Source revision {{ $t->source_revision }}
@@ -140,7 +155,7 @@
 @elseif($plan->state==='approved' && $plan->cycle->isOpen() && !$plan->report->isFinished() && !$t->contributes_only && !in_array($t->id, $delegatedIds, true)
     && !\App\Services\ReportCorrection::wordingOnly($plan->report)
     && ($plan->isPlannerAssigned() ? ($responsible && $plan->agreed_at && in_array($plan->report->status, ['draft','returned'])) : $plan->responsibleUserId()===auth()->id()))
-<details class="mt-4"><summary>{{ $plan->isPlannerAssigned() ? 'Record accomplishment and upload MOV' : 'Record supporting output' }}</summary><p class="text-sm text-gray-600">Enter the actual quantity you accomplished, even if it exceeds the allocation. AI checks whether the MOV supports both the target and your full claim. Use distinct references and keep the same incremental or cumulative reporting method.</p><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output',$t) }}">
+<details id="mov-{{ $t->id }}" class="mt-4 scroll-mt-32" @if(request()->integer('upload') === $t->id) open @endif><summary>{{ $plan->isPlannerAssigned() ? 'Record accomplishment and upload MOV' : 'Record supporting output' }}</summary><p class="mt-2 font-semibold">{{ $t->target }} · {{ $t->quantity }} {{ $t->unit }}</p><p class="text-sm text-gray-600">Enter the actual quantity you accomplished, even if it exceeds the allocation. AI checks whether the MOV supports both the target and your full claim. Use distinct references and keep the same incremental or cumulative reporting method.</p><form class="planning-form" method="post" enctype="multipart/form-data" action="{{ route('planning.output',$t) }}">
 @csrf
 @if($plan->isPlannerAssigned())
 <input type="hidden" name="submission_mode" value="cumulative"><p>Report your total accomplishment so far, including any extra outputs. Attach evidence covering that total.</p><label>Accomplishment details (optional)<textarea name="details"></textarea></label>

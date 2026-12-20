@@ -3,7 +3,7 @@
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ __('Employee Evaluations') }}</h2>
-                <p class="mt-1 text-sm text-gray-500">Rate employees using Q/E/T/A, add remarks, and review automatically computed weighted ratings.</p>
+                <p class="mt-1 text-sm text-gray-500">Review employee ratings, reviewer remarks and weighted scores for each evaluated target.</p>
             </div>
             <a href="{{ route('evaluations.create') }}" class="inline-flex items-center justify-center rounded-lg bg-spms-navy px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-spms-navy-hover focus:outline-none focus:ring-2 focus:ring-spms-sky focus:ring-offset-2">
                 Rate Employee
@@ -19,6 +19,11 @@
                 </div>
             @endif
 
+            <div class="mb-5 rounded-lg border border-gray-200 bg-white p-5 text-sm">
+                <p><strong>Q</strong> = Quality · <strong>E</strong> = Efficiency · <strong>T</strong> = Timeliness · <strong>A</strong> = Average of Q, E and T.</p>
+                <p class="mt-1">Weighted score = average × target weight. For example, a 4.00 average at 20% contributes 0.80.</p>
+                <p class="mt-2">To submit your own evidence, open <a class="font-semibold underline" href="{{ route('my-targets.index') }}">My Assigned Targets</a>. For targets assigned through <a class="font-semibold underline" href="{{ route('planning.index') }}">Commitment Planning</a>, the designated reviewer records ratings on the plan.</p>
+            </div>
             <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
                 <div class="overflow-x-auto">
                     <table data-workspace-table class="min-w-full divide-y divide-gray-200">
@@ -61,7 +66,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="7" class="px-6 py-12 text-center text-sm text-gray-500">No employee evaluations submitted yet.</td>
+                                    <td colspan="8" class="px-6 py-12 text-center text-sm text-gray-500">No ratings are visible here yet. Assigned targets appear here once a reviewer records an evaluation.</td>
                                 </tr>
                             @endforelse
                         </tbody>
