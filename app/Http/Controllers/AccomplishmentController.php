@@ -2,91 +2,120 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Accomplishment;
-use App\Models\Ipcr;
-use App\Models\PerformanceTarget;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use App\Models\{Accomplishment, PerformanceTarget, ReportGeneration};
+use App\Services\{AccomplishmentTracking, PcrCompliance};
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\{RedirectResponse, Request};
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class AccomplishmentController extends Controller
 {
-    public function index(): View
+    public function __construct(private AccomplishmentTracking $tracking) {}
+
+    private function data(Request $request): array
     {
-        $accomplishments = Accomplishment::with(['performanceTarget.targetable', 'submittedBy'])
-            ->latest()
-            ->paginate(10);
+        $filters = $request->validate([
+            'period' => ['nullable', 'string', 'regex:/^(all|[1-9][0-9]{0,17})$/D'],
+            'status' => ['nullable', Rule::in(['all', 'overdue', 'rated', ...array_keys(AccomplishmentTracking::STATES)])],
+            'q' => ['nullable', 'string', 'max:120'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:1000000'],
+        ]);
 
-        $ratedTargets = Ipcr::with('officeTarget.evaluationCycle')
-            ->where('employee_id', request()->user()->id)->where('status', Ipcr::STATUS_APPROVED)
-            ->whereNotNull('average_rating')->whereHas('officeTarget')
-            ->orderByDesc('approved_at')->orderByDesc('id')->paginate(10, ['*'], 'rated_page')->withQueryString();
-
-        return view('accomplishments.index', compact('accomplishments', 'ratedTargets'));
+        return $this->tracking->dashboard($request->user(), $filters);
     }
 
-    public function create(): View
+    public function index(Request $request): View
     {
+        $data = $this->data($request);
+        $rows = $data['rows'];
+        $page = min(max(1, (int) ceil($rows->count() / 10)), max(1, $request->integer('page')));
+        $data['rows'] = new LengthAwarePaginator($rows->forPage($page, 10)->values(), $rows->count(), 10, $page, [
+            'path' => route('accomplishments.index'), 'query' => $data['params'], 'fragment' => 'assignments',
+        ]);
+
+        return view('accomplishments.index', $data);
+    }
+
+    public function pdf(Request $request)
+    {
+        $data = $this->data($request);
+        $pdf = Pdf::loadView('accomplishments.pdf', $data)->setPaper('a4', 'landscape')
+            ->download('accomplishments-'.now('Asia/Manila')->toDateString().'.pdf');
+        ReportGeneration::create(['generated_by' => $request->user()->id, 'report_type' => 'progress',
+            'format' => 'pdf', 'record_ids' => $data['rows']->pluck('key')->all(),
+            'snapshot' => ['filters' => $data['params'], 'counts' => $data['counts']], 'ip_address' => $request->ip()]);
+
+        return $pdf;
+    }
+
+    public function create(Request $request): View
+    {
+        abort_if($request->user()->hasRole('Administrator'), 403);
         return view('accomplishments.create', [
-            'targets' => PerformanceTarget::with('targetable')
-                ->whereNull('commitment_plan_id')
-                ->latest()
-                ->get(),
+            'targets' => $this->tracking->legacyTargets($request->user(), true)->with('targetable')->latest()->get(),
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validatedData($request);
+        $accomplishment = Accomplishment::create([...$data, 'submitted_by' => $request->user()->id]);
 
-        $accomplishment = Accomplishment::create([
-            ...$data,
-            'submitted_by' => $request->user()->id,
-        ]);
-
-        return redirect()
-            ->route('accomplishments.show', $accomplishment)
+        return redirect()->route('accomplishments.show', $accomplishment)
             ->with('status', 'Accomplishment submitted successfully.');
     }
 
-    public function show(Accomplishment $accomplishment): View
+    public function show(Request $request, Accomplishment $accomplishment): View
     {
+        $target = $this->tracking->legacyTargets($request->user())->findOrFail($accomplishment->performance_target_id);
+        $accomplishment->setRelation('performanceTarget', $target);
         return view('accomplishments.show', [
-            'accomplishment' => $accomplishment->load(['performanceTarget.targetable', 'submittedBy']),
+            'accomplishment' => $accomplishment->load('submittedBy'),
+            'canEdit' => $request->user()->id === $accomplishment->submitted_by
+                && ! $request->user()->hasRole('Administrator')
+                && $this->tracking->legacyTargets($request->user(), true)->whereKey($target->id)->exists()
+                && (app(PcrCompliance::class)->cycle($target->targetable)?->isOpen() ?? true),
         ]);
     }
 
-    public function edit(Accomplishment $accomplishment): View
+    public function edit(Request $request, Accomplishment $accomplishment): View
     {
-        return view('accomplishments.edit', [
-            'accomplishment' => $accomplishment->load(['performanceTarget.targetable']),
-            'targets' => PerformanceTarget::with('targetable')
-                ->latest()
-                ->get(),
-        ]);
+        abort_unless($request->user()->id === $accomplishment->submitted_by, 403);
+        $target = $this->editable($request, $accomplishment->performance_target_id);
+        return view('accomplishments.edit', ['accomplishment' => $accomplishment, 'targets' => collect([$target])]);
     }
 
     public function update(Request $request, Accomplishment $accomplishment): RedirectResponse
     {
-        $accomplishment->update($this->validatedData($request));
+        abort_unless($request->user()->id === $accomplishment->submitted_by, 403);
+        $data = $this->validatedData($request);
+        abort_unless((int) $data['performance_target_id'] === $accomplishment->performance_target_id, 403);
+        $accomplishment->update($data);
 
-        return redirect()
-            ->route('accomplishments.show', $accomplishment)
+        return redirect()->route('accomplishments.show', $accomplishment)
             ->with('status', 'Accomplishment updated successfully.');
     }
 
-    /**
-     * @return array{performance_target_id: int, details: string, completion_percentage: float|int|string}
-     */
+    private function editable(Request $request, int $id): PerformanceTarget
+    {
+        abort_if($request->user()->hasRole('Administrator'), 403);
+        $target = $this->tracking->legacyTargets($request->user(), true)->findOrFail($id);
+        abort_if(app(PcrCompliance::class)->cycle($target->targetable)?->isOpen() === false, 422, 'This period is closed.');
+
+        return $target;
+    }
+
     private function validatedData(Request $request): array
     {
-        abort_if(PerformanceTarget::find($request->input('performance_target_id'))?->commitment_plan_id, 422, 'Record commitment outputs with evidence in Commitment Planning.');
-
-        return $request->validate([
+        $data = $request->validate([
             'performance_target_id' => ['required', 'integer', Rule::exists('performance_targets', 'id')],
             'details' => ['required', 'string', 'max:5000'],
             'completion_percentage' => ['required', 'numeric', 'min:0', 'max:100'],
         ]);
+        $this->editable($request, $data['performance_target_id']);
+
+        return $data;
     }
 }

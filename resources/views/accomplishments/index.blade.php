@@ -1,90 +1,154 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-4">
             <div>
-                <h2 class="text-xl font-bold leading-tight text-spms-ink">{{ __('Accomplishment Tracking') }}</h2>
-                <p class="mt-1 text-sm text-gray-500">Submit accomplishments, update progress, and monitor completion percentage.</p>
+                <h2 class="text-2xl font-bold">Accomplishment Tracking</h2>
+                <p class="mt-1">Follow reported progress, supporting evidence and final reviews.</p>
             </div>
-            <a href="{{ route('accomplishments.create') }}" class="inline-flex items-center justify-center rounded-lg bg-spms-navy px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-spms-navy-hover focus:outline-none focus:ring-2 focus:ring-spms-sky focus:ring-offset-2">
-                Submit Accomplishment
+            <a href="{{ route('accomplishments.pdf', $params) }}" data-no-spa class="spms-button bg-white text-spms-navy">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+                Generate Accomplishment Report
             </a>
         </div>
     </x-slot>
+    <div class="tracking-page" data-action-plain>
+        <form action="{{ route('accomplishments.index') }}" method="get" class="tracking-filters" data-no-spa>
+            <label>Evaluation period
+                <select name="period">
+                    <option value="all" @selected(!$period)>All periods</option>
+                    @foreach($periods as $option)
+                        <option value="{{ $option->id }}" @selected($period?->is($option))>{{ $option->label }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <label>Search
+                <input name="q" type="search" maxlength="120" placeholder="Name, office or target" value="{{ $search }}">
+            </label>
+            <input type="hidden" name="status" value="{{ $state }}">
+            <button type="submit" class="spms-button spms-button-primary">Apply filters</button>
+            <a href="{{ route('accomplishments.index') }}" class="tracking-link">Reset</a>
+        </form>
 
-    <div class="py-8">
-        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            @if (session('status'))
-                <div class="mb-5 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-700">
-                    {{ session('status') }}
-                </div>
-            @endif
-
-            @if($ratedTargets->isNotEmpty())
-                <section class="mb-6 rounded-lg border border-gray-200 bg-white p-5" aria-labelledby="rated-accomplishments">
-                    <h3 id="rated-accomplishments" class="text-lg font-semibold text-spms-ink">My rated targets</h3>
-                    <ul class="mt-3 divide-y divide-gray-200">
-                        @foreach($ratedTargets as $report)
-                            @php($context = json_decode($report->getRawOriginal('target_context') ?? 'null', true) ?? [])
-                            <li class="flex flex-wrap items-start justify-between gap-3 py-3">
-                                <div>
-                                    <a class="font-semibold text-spms-navy underline" href="{{ route('ipcrs.show', $report) }}">{{ $report->officeTarget->title }}</a>
-                                    <p class="text-sm text-gray-600">{{ $report->officeTarget->evaluationCycle?->label }}</p>
-                                    @if(filled($context['submitted_accomplishment'] ?? null))<p class="mt-1 whitespace-pre-line text-sm">{{ $context['submitted_accomplishment'] }}</p>@endif
-                                </div>
-                                <span class="text-sm font-semibold">Rating {{ number_format((float) $report->average_rating, 2) }}</span>
-                            </li>
+        <section aria-label="Progress overview" class="tracking-overview">
+            @php($total = $counts['all'])
+            <div class="tracking-chart">
+                <div class="tracking-ring">
+                    <svg viewBox="0 0 120 120" aria-hidden="true">
+                        <circle cx="60" cy="60" r="50" fill="none" stroke="#e6edf6" stroke-width="15"/>
+                        @php($offset = 0)
+                        @foreach(\App\Services\AccomplishmentTracking::STATES as $key => $label)
+                            @if($counts[$key])
+                                @php($portion = $counts[$key] * 100 / $total)
+                                <circle cx="60" cy="60" r="50" pathLength="100" fill="none" class="tracking-{{ $key }}"
+                                    stroke="currentColor" stroke-width="15" stroke-dasharray="{{ $portion }} {{ 100 - $portion }}"
+                                    stroke-dashoffset="{{ -$offset }}" transform="rotate(-90 60 60)"/>
+                                @php($offset += $portion)
+                            @endif
                         @endforeach
-                    </ul>
-                    {{ $ratedTargets->links() }}
-                </section>
-            @endif
-            <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-                <div class="overflow-x-auto">
-                    <table data-workspace-table class="min-w-full divide-y divide-gray-200">
-                        <thead class="bg-spms-surface">
-                            <tr>
-                                <th class="px-6 py-3 text-left text-xs font-bold uppercase text-gray-500">Target</th>
-                                <th class="px-6 py-3 text-left text-xs font-bold uppercase text-gray-500">Accomplishment</th>
-                                <th class="px-6 py-3 text-left text-xs font-bold uppercase text-gray-500">Completion</th>
-                                <th class="px-6 py-3 text-left text-xs font-bold uppercase text-gray-500">Submitted By</th>
-                                <th class="px-6 py-3 text-right text-xs font-bold uppercase text-gray-500">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-200 bg-white">
-                            @forelse ($accomplishments as $accomplishment)
-                                <tr>
-                                    <td class="px-6 py-4">
-                                        <p class="font-semibold text-spms-ink">{{ $accomplishment->performanceTarget->target }}</p>
-                                        <p class="mt-1 text-xs text-gray-500">{{ $accomplishment->performanceTarget->targetable?->title ?? 'Performance form' }}</p>
-                                    </td>
-                                    <td class="px-6 py-4 text-sm leading-6 text-gray-600">{{ $accomplishment->details }}</td>
-                                    <td class="px-6 py-4">
-                                        <div class="flex min-w-40 items-center gap-3">
-                                            <div class="spms-progress flex-1" data-tone="info" role="progressbar" aria-label="Reported completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ min(100, (float) $accomplishment->completion_percentage) }}"><span class="spms-progress-fill" style="width: {{ min(100, (float) $accomplishment->completion_percentage) }}%"></span></div>
-                                            <span class="text-sm font-semibold text-spms-ink">{{ number_format((float) $accomplishment->completion_percentage, 2) }}%</span>
-                                        </div>
-                                    </td>
-                                    <td class="px-6 py-4 text-sm text-gray-600">{{ $accomplishment->submittedBy?->name }}</td>
-                                    <td class="px-6 py-4">
-                                        <div class="flex justify-end gap-2">
-                                            <a href="{{ route('accomplishments.show', $accomplishment) }}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">View</a>
-                                            <a href="{{ route('accomplishments.edit', $accomplishment) }}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Edit</a>
-                                        </div>
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="5" class="px-6 py-12 text-center text-sm text-gray-500">No accomplishments submitted yet.</td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
+                    </svg>
+                    <div><strong>{{ $total ? round(100 * ($counts['completed'] + $counts['exceeded']) / $total) .'%' : '—' }}</strong>Met target</div>
+                </div>
+                <div>
+                    <h3>Reported progress</h3>
+                    <p>{{ $counts['completed'] + $counts['exceeded'] }} of {{ $total }} assignments met or exceeded their target.</p>
+                    <span data-dashboard-refresh data-tracking-refresh>Updates every 15 seconds<br>Last checked {{ now('Asia/Manila')->format('g:i:s A') }}</span>
                 </div>
             </div>
+            <nav aria-label="Filter by progress" class="tracking-counts">
+                @foreach(\Illuminate\Support\Arr::except($labels, 'rated') as $key => $label)
+                    <a href="{{ route('accomplishments.index', [...$params, 'status' => $key]) }}#assignments"
+                       @if($state === $key) aria-current="true" @endif class="tracking-stat tracking-{{ $key }}">
+                        <span><i></i>{{ $label }}</span><strong>{{ $counts[$key] }}</strong>
+                    </a>
+                @endforeach
+            </nav>
+        </section>
 
-            <div class="mt-5">
-                {{ $accomplishments->links() }}
+        <section id="assignments" class="tracking-list">
+            <div class="tracking-top">
+                <div>
+                    <h3>{{ $state === 'all' ? 'Assigned targets' : $labels[$state] }} <span>{{ $rows->total() }}</span></h3>
+                    <p>Each assignment counts once. Overdue includes unfinished work past its deadline.</p>
+                </div>
+                @if($counts['rated'] && $state !== 'rated')
+                    <a class="tracking-link" href="{{ route('accomplishments.index', [...$params, 'status' => 'rated']) }}#assignments">My rated targets ({{ $counts['rated'] }})</a>
+                @endif
+                @if($state !== 'all')
+                    <a class="tracking-link" href="{{ route('accomplishments.index', [...$params, 'status' => 'all']) }}">Show all statuses</a>
+                @endif
             </div>
-        </div>
+            @if($errors->any())<p role="alert" class="spms-alert" data-tone="danger">{{ $errors->first() }}</p>@endif
+            <div class="tracking-columns tracking-head" aria-hidden="true">
+                <span>Personnel &amp; office</span><span>Target &amp; deadline</span><span>Reported / allocated</span><span>Evidence &amp; review</span><span>Details</span>
+            </div>
+            @forelse($rows as $row)
+                <article class="tracking-entry">
+                    <div class="tracking-columns">
+                        <div><strong>{{ $row['person'] }}</strong><p>{{ $row['office'] }}</p>
+                            <small>{{ $row['type'] }} @if(!$period) · {{ $row['period'] }} @endif</small>
+                        </div>
+                        <div><strong>{{ $row['title'] }}</strong>
+                            <p @class(['tracking-late' => $row['overdue']])>{{ $row['overdue'] ? 'Overdue · ' : '' }}{{ $row['due'] ? 'Due '.$row['due'] : 'No deadline' }}</p>
+                            @if($row['details'])<p class="line-clamp-2">{{ $row['details'] }}</p>@endif
+                        </div>
+                        <div class="tracking-{{ $row['state'] }}">
+                            <div class="tracking-volume"><strong>{{ $row['reported'] }} / {{ $row['allocated'] }}</strong></div>
+                            @if($row['percent'] !== null)
+                                <div class="tracking-meter"><span style="width: {{ min(100,max(0,$row['percent'])) }}%"></span></div>
+                            @endif
+                            <b>{{ $row['progress'] }} · {{ $labels[$row['state']] }}</b>
+                        </div>
+                        <div>
+                            <strong>{{ count($row['files']) }} MOV {{ count($row['files']) === 1 ? 'file' : 'files' }}</strong>
+                            @if($row['files'])<p>AI · {{ $row['ai']['label'] }}</p>@endif
+                            <p>{{ $row['review'] }}</p>
+                            <p>PCR · {{ $row['approval'] }} @if($row['score'] !== null) · Rating {{ $row['score'] }} @endif</p>
+                        </div>
+                        <details class="tracking-detail">
+                            <summary aria-label="View details for {{ $row['title'] }} assigned to {{ $row['person'] }}">View details</summary>
+                            <div class="tracking-body">
+                                <div>
+                                    <h4>Assignment · {{ $row['type'] }}</h4>
+                                    <p>{{ $row['period'] }}</p>
+                                    <p>{{ $row['indicator'] }}</p>
+                                    @if($row['validated'] !== null)<p><strong>Validated</strong> {{ $row['confirmed'] }}</p>@endif
+                                    @if($row['details'])<p class="whitespace-pre-line">{{ $row['details'] }}</p>@endif
+                                    <div class="tracking-links">
+                                        @if($row['url'])<a href="{{ $row['url'] }}">{{ $row['action'] }}</a>@endif
+                                        @if($row['upload'])<a href="{{ $row['upload'] }}">Upload MOV</a>@endif
+                                        @foreach($row['entries'] as $entry)
+                                            <a href="{{ route('accomplishments.show', $entry) }}">View {{ $entry->completion_percentage }}% · {{ $entry->submittedBy?->name }}</a>
+                                            @if($row['editable'] && $entry->submitted_by === auth()->id())
+                                                <a href="{{ route('accomplishments.edit', $entry) }}">Edit progress</a>
+                                            @endif
+                                        @endforeach
+                                    </div>
+                                </div>
+                                <div>
+                                    <h4>Supporting evidence</h4>
+                                    @forelse($row['files'] as $file)
+                                        <p><a data-no-spa href="{{ $file['url'] }}">{{ $file['name'] }}</a> · {{ $file['date']?->format('M j, Y') }}</p>
+                                    @empty
+                                        <p>No MOV attached yet.</p>
+                                    @endforelse
+                                    @if($row['files'])
+                                        <h4 class="mt-3">Latest AI review · {{ $row['ai']['label'] }}</h4>
+                                        <p class="whitespace-pre-line">{{ $row['ai']['summary'] }}</p>
+                                        <small>AI findings are advisory. The reviewer confirms the evidence and rating.</small>
+                                    @endif
+                                </div>
+                            </div>
+                        </details>
+                    </div>
+                </article>
+            @empty
+                <div class="tracking-empty">
+                    <h3>{{ $search || $state !== 'all' ? 'No matching assignments' : 'No assignments for this period yet' }}</h3>
+                    <p>Approved commitments, office assignments and earlier PCR targets appear here automatically.</p>
+                    <a class="tracking-link" href="{{ route('accomplishments.index', ['period' => 'all']) }}">View all periods</a>
+                </div>
+            @endforelse
+            @if($rows->hasPages())<div class="p-4">{{ $rows->links() }}</div>@endif
+        </section>
     </div>
 </x-app-layout>

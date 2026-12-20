@@ -6,7 +6,7 @@
                 <p class="mt-1 text-sm text-gray-500">{{ $accomplishment->performanceTarget->target }}</p>
             </div>
             <div class="flex gap-2">
-                <a href="{{ route('accomplishments.edit', $accomplishment) }}" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Edit</a>
+                @if($canEdit)<a href="{{ route('accomplishments.edit', $accomplishment) }}" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Edit</a>@endif
                 <a href="{{ route('accomplishments.index') }}" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-spms-ink transition hover:bg-gray-50">Back</a>
             </div>
         </div>

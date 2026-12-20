@@ -9,7 +9,7 @@
         <select id="performance_target_id" name="performance_target_id" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-spms-sky focus:ring-spms-sky" required>
             <option value="">Select target</option>
             @foreach ($targets as $target)
-                <option value="{{ $target->id }}" @selected((string) old('performance_target_id', $accomplishment?->performance_target_id) === (string) $target->id)>
+                <option value="{{ $target->id }}" @selected((string) old('performance_target_id', $accomplishment?->performance_target_id ?? request()->integer('target')) === (string) $target->id)>
                     {{ $target->target }} - {{ $target->targetable?->title ?? 'Performance form' }}
                 </option>
             @endforeach

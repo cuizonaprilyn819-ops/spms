@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Accomplishment;
+use App\Models\Ipcr;
+use App\Models\Office;
 use App\Models\PerformanceTarget;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
@@ -19,7 +21,7 @@ class AccomplishmentTrackingTest extends TestCase
 
         $user = User::factory()->create();
         $user->assignRole('Employee');
-        $target = PerformanceTarget::factoryLike()->create();
+        $target = PerformanceTarget::factoryLike()->create(['targetable' => Ipcr::factoryLike()->create(['employee' => $user])]);
 
         $response = $this
             ->actingAs($user)
@@ -46,7 +48,7 @@ class AccomplishmentTrackingTest extends TestCase
 
         $user = User::factory()->create();
         $user->assignRole('Employee');
-        $target = PerformanceTarget::factoryLike()->create();
+        $target = PerformanceTarget::factoryLike()->create(['targetable' => Ipcr::factoryLike()->create(['employee' => $user])]);
         $accomplishment = Accomplishment::factoryLike()->create([
             'performance_target' => $target,
             'submitted_by_user' => $user,
@@ -92,9 +94,13 @@ class AccomplishmentTrackingTest extends TestCase
     {
         $this->seed(RoleSeeder::class);
 
-        $user = User::factory()->create();
+        $office = Office::factory()->create();
+        $user = User::factory()->create(['office_id' => $office->id]);
         $user->assignRole('Supervisor');
-        $accomplishment = Accomplishment::factoryLike()->create();
+        $staff = User::factory()->create(['office_id' => $office->id]);
+        $report = Ipcr::factoryLike()->create(['employee' => $staff]);
+        $accomplishment = Accomplishment::factoryLike()->create(['submitted_by_user' => $staff,
+            'performance_target' => PerformanceTarget::factoryLike()->create(['targetable' => $report])]);
 
         $response = $this
             ->actingAs($user)

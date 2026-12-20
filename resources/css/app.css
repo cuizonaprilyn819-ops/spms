@@ -1,5 +1,6 @@
 @import './admin-dashboard.css';
 @import './workspace-design.css';
+@import './accomplishments.css';
 
 @tailwind base;
 @tailwind components;

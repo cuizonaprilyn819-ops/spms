@@ -57,6 +57,10 @@ class TargetMovReview
         if ((int) $file->user_id === $user->id) return true;
 
         $target = $file->target;
+        if (! $target) return false;
+        if ($user->hasRole('Administrator')) {
+            return ! $target->performance_target_id && $target->offices()->whereKey($file->office_id)->exists();
+        }
         if ($user->hasAnyRole(['Campus Director', 'Planning Officer']) && (int) $target->created_by === $user->id) return true;
 
         $office = $target->offices()->find($file->office_id);

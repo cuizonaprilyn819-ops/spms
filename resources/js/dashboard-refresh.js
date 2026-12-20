@@ -4,7 +4,14 @@ export function installDashboardRefresh(Alpine) {
         const marker = document.querySelector('[data-dashboard-refresh]');
         const main = marker?.closest('main');
         // Route navigation focuses the main region; only a focused control pauses updates.
-        const interacting = () => document.activeElement !== main && main.contains(document.activeElement);
+        const interacting = () => {
+            if (document.activeElement !== main && main.contains(document.activeElement)) return true;
+            if (marker.dataset?.trackingRefresh === undefined) return false;
+            const form = main.querySelector('.tracking-filters');
+            return !!main.querySelector('.tracking-detail[open]') ||
+                (form && (form.elements.q.value !== form.elements.q.defaultValue ||
+                    !form.elements.period.selectedOptions[0]?.defaultSelected));
+        };
         if (!main || busy || document.hidden || interacting()) return;
         const url = location.href;
         const controller = new AbortController();

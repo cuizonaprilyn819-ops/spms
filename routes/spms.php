@@ -146,7 +146,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::patch('target-movs/{targetMov}/review', [TargetMovController::class, 'review'])->middleware('role:Planning Officer')->name('target-movs.review');
     Route::get('target-movs/{targetMov}/download', [TargetMovController::class, 'download'])->name('target-movs.download');
     Route::get('target-movs/{targetMov}/preview', [TargetMovController::class, 'preview'])->name('target-movs.preview');
-    Route::middleware('role:Administrator|Planning Officer|Campus Director|Supervisor|Division Head|Unit Head|HR Head|Employee')->group(function () {
+    Route::middleware('role:Administrator|Planning Officer|Campus Director|Supervisor|Division Head|Unit Head|HR Head|HR|Employee')->group(function () {
         Route::resource('office-targets', OfficeTargetController::class)->only(['index', 'show']);
         Route::get('office-targets/{officeTarget}/download', [OfficeTargetController::class, 'download'])->name('office-targets.download');
     });
@@ -221,6 +221,8 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     // Every personnel role prepares its own IPCR; office assignment scopes the available UPCRs.
     Route::resource('ipcrs', IpcrController::class)->only(['create', 'store']);
     Route::middleware('role:Administrator|Planning Officer|HR|HR Head|Campus Director|Supervisor|Division Head|Unit Head|Employee')->group(function () {
+        Route::get('accomplishments/pdf', [AccomplishmentController::class, 'pdf'])
+            ->middleware('throttle:10,1')->name('accomplishments.pdf');
         Route::resource('accomplishments', AccomplishmentController::class)
             ->only(['index', 'create', 'store', 'show', 'edit', 'update']);
         Route::resource('movs', MovController::class)

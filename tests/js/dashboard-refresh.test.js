@@ -21,6 +21,25 @@ function harness(t) {
     return { tick: () => tick(), marker, main, calls: () => calls, replacements: () => replacements };
 }
 
+test('tracking pauses when details are open or filters have unsaved input', async t => {
+    const screen = harness(t);
+    screen.marker.dataset = { trackingRefresh: '' };
+    const form = { elements: { q: { value: 'unsaved', defaultValue: '' }, period: { selectedOptions: [{ defaultSelected: true }] } } };
+    let open = false;
+    screen.main.querySelector = selector => selector === '.tracking-filters' ? form : open;
+    await screen.tick();
+    form.elements.q.value = '';
+    open = true;
+    await screen.tick();
+    open = false;
+    form.elements.period.selectedOptions[0].defaultSelected = false;
+    await screen.tick();
+    assert.equal(screen.calls(), 0);
+    form.elements.period.selectedOptions[0].defaultSelected = true;
+    await screen.tick();
+    assert.equal(screen.replacements(), 1);
+});
+
 test('refreshes dashboard content without replacing the page', async t => {
     const h = harness(t);
     await h.tick();
