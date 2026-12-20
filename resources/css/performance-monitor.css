@@ -1,0 +1,88 @@
+.pcr-monitor {
+    margin: 0 0 20px;
+    padding: 20px;
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #dce5f0;
+    border-radius: 16px;
+    box-shadow: 0 3px 10px #1e2a4a06;
+    color: #1e2a4a;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.pcr-monitor a { color: #34508e; font-weight: 650; }
+.pcr-monitor a:hover { color: #283e72; text-decoration: underline; }
+.pcr-heading, .pcr-filters, .pcr-levels h3, .pcr-assignment, .pcr-assignment-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+}
+.pcr-heading h2 { font-size: 19px; font-weight: 700; }
+.pcr-monitor h3 { font-size: 16px; font-weight: 700; }
+.pcr-monitor :is(p, small, time), .pcr-levels h3 span {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #52647f;
+}
+.pcr-assignment { background: #eaf1fb; border-radius: 12px; margin: 14px 0 0; padding: 14px 16px; }
+.pcr-assignment-bar { flex: 1 1 140px; max-width: 320px; flex-wrap: nowrap; }
+.pcr-assignment-bar .pcr-track { flex: 1; background: #cfddf4; }
+.pcr-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 226px), 1fr)); gap: 12px; margin: 16px 0 10px; }
+.pcr-levels a {
+    padding: 15px 16px;
+    color: inherit;
+    border-radius: 12px;
+    border: 1px solid #dce5f0;
+    background: linear-gradient(120deg, #f7faff, white);
+}
+.pcr-levels a:is(:hover, [aria-current]) { border-color: #6182c7; text-decoration: none; background: #f3f7ff; }
+.pcr-levels h3 { color: #253f75; }
+.pcr-meters { display: grid; gap: 6px; margin: 7px 0; width: 100%; min-width: 168px; }
+.pcr-meter {
+    display: grid;
+    grid-template-columns: 62px 1fr auto;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 550;
+    color: #075985;
+}
+.pcr-meter strong { min-width: 50px; text-align: right; font-size: 14px; }
+.pcr-validated { color: #166534; }
+.pcr-track { height: 7px; border-radius: 20px; background: #e3ebf5; overflow: hidden; }
+.pcr-track i { display: block; height: 100%; border-radius: inherit; background: #3575b6; }
+.pcr-validated .pcr-track i { background: #168265; }
+.pcr-details, .pcr-recent { border-top: 1px solid #e4eaf3; margin-top: 16px; padding-top: 14px; scroll-margin-top: 110px; }
+.pcr-filters { justify-content: flex-start; gap: 7px; margin: 10px 0; font-size: 13px; }
+.pcr-filters a { padding: 6px 12px; border: 1px solid #dce5f0; border-radius: 9px; }
+.pcr-filters a[aria-current] { background: #253f75; color: white; border-color: #253f75; }
+.pcr-list { overflow-x: auto; }
+.pcr-list table { width: 100%; font-size: 13px; text-align: left; }
+.pcr-list tr { border-bottom: 1px solid #e4eaf3; }
+.spms-workspace main .pcr-list :is(th, td) { padding: 10px; text-align: left; }
+.spms-workspace main .pcr-list tbody th { font-size: 14px; letter-spacing: normal; text-transform: none; }
+.pcr-list thead th { background: #f3f7fc; color: #52647f; font-size: 12px; font-weight: 650; }
+.pcr-list tbody th { width: 37%; min-width: 180px; }
+.pcr-list td:last-child { width: 28%; }
+.pcr-list td { font-variant-numeric: tabular-nums; }
+.pcr-state { font-weight: 650; font-size: 12px; }
+.pcr-recent li { display: grid; grid-template-columns: 145px 1fr auto; align-items: center; gap: 10px; padding: 11px 0; font-size: 13px; }
+.pcr-recent li + li { border-top: 1px solid #edf1f7; }
+.pcr-recent time { white-space: nowrap; }
+@media (max-width: 820px) {
+    .pcr-monitor { padding: 14px; }
+    .pcr-list table, .pcr-list tbody { display: block; }
+    .pcr-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .pcr-list tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px 0; }
+    .spms-workspace main .pcr-list :is(th, td) { padding: 5px; }
+    .pcr-list tbody th, .pcr-list td:last-child { grid-column: 1 / -1; width: 100%; }
+    .pcr-list td::before { display: block; font-size: 11px; color: #52647f; }
+    .pcr-list td:nth-child(2)::before { content: "Committed"; }
+    .pcr-list td:nth-child(3)::before { content: "Reported"; }
+    .pcr-list td:nth-child(4)::before { content: "Validated"; }
+    .pcr-recent li { grid-template-columns: 1fr auto; gap: 3px 10px; }
+    .pcr-recent time { grid-column: 1 / -1; }
+}

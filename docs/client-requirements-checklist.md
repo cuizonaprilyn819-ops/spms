@@ -28,13 +28,20 @@ Do not describe the whole system as compliant until every required main flow and
 
 - Cumulative reported completed quantity is stored against a person's allocation when evidence is uploaded.
 - Re-uploading evidence does not add the same quantity twice.
-- Completed quantities cannot exceed the person's allocation.
-- Dashboard office progress uses the office's allocated quantity, not the number of uploaded files.
-- Unassigned quantities still count in the denominator; one completed share does not complete the entire office target.
+- Reported output can exceed an allocation. For example, 12 of 10 displays as 120% and contributes 100% to the level average.
+- Office progress uses the office's allocation, including any unassigned balance.
 - Legacy missing allocations are shown as unavailable rather than fabricated.
 - Reported completion is explicitly distinguished from approved accomplishment.
 - Dashboard data refreshes in the background every 15 seconds while visible, plus request time. It skips refresh while interacting with dashboard content, avoids overlapping requests, and retains last-loaded data with a warning if refresh fails.
-- Monitoring rows are scoped to the signed-in employee, office head, assigning director or administrator.
+- Monitoring follows the active role, office and planning permissions. HR can see the submission status and progress of accessible IPCRs alongside final scores. A dash means that measure is unavailable.
+
+### Commitment monitoring
+
+1. Open **Dashboard → Commitment progress** during an open evaluation period. The Campus Director and Planning Officer can check how many extracted targets in their shared OPCR files have been assigned. This percentage measures assignment only.
+2. Choose a PCR level, then a reported status. Follow a target link to its plan. The table lists each level separately because the same output can contribute to a unit, a division and a campus.
+3. Compare **Reported** with **Validated**. A cumulative submission replaces the previous reported quantity. The last validated quantity stays visible until the reviewer validates the new submission. Rate targets use the underlying case counts against the agreed rate.
+4. Interpret each level as an equal average of measurable target completion percentages. Targets with no reported work contribute zero. Manual, contribution-only and reconciliation rows are excluded. Performance scores and rating weights remain separate.
+5. Use **Recent activity** to see the ten latest recorded actions in the visible plans, including acceptance, MOV validation, corrections and PCR decisions. Follow **History** to open a plan's records.
 
 ## Required client acceptance demonstration
 

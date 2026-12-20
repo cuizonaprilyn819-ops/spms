@@ -165,6 +165,14 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertFalse($opcr->isAssignedReviewer($director));
         $this->assertTrue($opcr->isAssignedReviewer($planner));
         $this->assertSame($this->department->head_id, CommitmentPlan::where('level', 'dpcr')->sole()->report->prepared_by);
+        foreach ([$director, $planner, $this->admin] as $viewer) {
+            $page = $this->actingAs($viewer)->get('/dashboard')->assertOk()->assertSee('1 of 2 assigned · 1 remaining')
+                ->assertSee('Shared OPCR assignments')->assertSee('50%');
+            $this->assertSame(['Campus OPCR', 'DPCR', 'UPCR', 'IPCR'], $page->viewData('monitor')['levels']->keys()->all());
+        }
+        foreach ([$this->employee, $this->otherCampus->head] as $viewer) {
+            $this->actingAs($viewer)->get('/dashboard')->assertOk()->assertDontSee('Shared OPCR assignments');
+        }
         $this->actingAs($planner)->get(route('target-documents.index'))->assertOk()->assertSee('1 of 2 assigned');
         $this->get(route('target-documents.show', $doc))->assertOk()->assertSee('OPCR target reviewed and assigned');
         $this->post(route('target-drafts.assign-inline', $first), $payload)->assertSessionHas('status', fn ($v) => str_contains($v, 'already assigned'));

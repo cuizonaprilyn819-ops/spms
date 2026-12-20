@@ -36,7 +36,7 @@
         <div class="ao-heading">
             <h2 id="system-totals">System totals <small>All periods</small></h2>
             <div class="ao-refresh">
-                <span @if(PHP_SAPI !== 'cli-server') data-dashboard-refresh @endif role="status">
+                <span data-dashboard-refresh role="status">
                     Updated <time datetime="{{ $now->toIso8601String() }}">{{ $now->format('g:i:s A') }} PHT</time>
                 </span>
                 <a href="{{ route('dashboard', request()->query(), absolute: false) }}" aria-label="Refresh dashboard">
@@ -70,6 +70,7 @@
         </div>
     </section>
 
+    @include('planning.dashboard')
     <section aria-labelledby="system-charts" class="ao-grid">
         <h2 id="system-charts" class="sr-only">System distributions</h2>
         <article class="ao-panel" id="performance-records">
@@ -111,6 +112,7 @@
             <article class="ao-panel" id="{{ $id }}">
                 <h3>{{ $title }} <strong>{{ number_format($total) }}</strong></h3>
                 @if($id === 'office-status')<p>Across all campuses</p>@endif
+                @if($id === 'progress')<p>Standalone accomplishment entries across all periods</p>@endif
                 @if($total)
                     <div class="ao-stack" aria-hidden="true">
                         @foreach($values as $label => $value)
@@ -139,4 +141,3 @@
     <x-employee-ratings />
 @endhasanyrole
 <x-workspace-shortcuts />
-@include('planning.dashboard')

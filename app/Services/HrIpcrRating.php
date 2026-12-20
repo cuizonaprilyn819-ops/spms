@@ -13,7 +13,7 @@ class HrIpcrRating
 {
     public const PERSONNEL = ['Employee', 'Supervisor', 'Division Head', 'Unit Head'];
 
-    public function overview(?string $role = null): array
+    public function overview(?string $role = null, bool $withProgress = false): array
     {
         abort_unless(auth()->user()?->hasAnyRole(['HR', 'HR Head']), 403);
         $periods = EvaluationCycle::orderByDesc('year')->orderByDesc('semester')->get();
@@ -52,7 +52,32 @@ class HrIpcrRating
             }
         }
 
-        return compact('periods', 'period', 'people', 'scores');
+        $progress = $withProgress && $period && $people->isNotEmpty()
+            ? $this->submissionProgress($period, $people->pluck('id')) : collect();
+
+        return compact('periods', 'period', 'people', 'scores', 'progress');
+    }
+
+    /** HR can monitor submission and completion without opening employees' evidence. */
+    private function submissionProgress(EvaluationCycle $period, Collection $personnel): Collection
+    {
+        // Keep normal campus restrictions for ongoing work, including on the university ratings page.
+        $reports = Ipcr::query()->legacyVisibleTo(auth()->user())->whereIn('employee_id', $personnel)
+            ->whereHas('commitmentPlan', fn ($q) => $q->where('evaluation_cycle_id', $period->id)->where('state', 'approved'))
+            ->with(['commitmentPlan:id,report_type,report_id,state,revision', 'commitmentPlan.targets' => fn ($q) =>
+                $q->select(['id', 'commitment_plan_id', 'parent_target_id', 'root_target_id', 'supersedes_id',
+                    'measurement', 'quantity', 'needs_reconciliation', 'contributes_only'])])
+            ->get(['id', 'employee_id', 'status']);
+        $lines = $reports->toBase()->flatMap(fn ($report) => $report->commitmentPlan->targets
+            ->each(fn ($line) => $line->setRelation('plan', $report->commitmentPlan)));
+        $summaries = app(CommitmentPlanning::class)->summaries($lines, totalsOnly: true);
+
+        return $reports->toBase()->groupBy('employee_id')->map(function ($group) use ($summaries) {
+            $rows = $group->flatMap(fn ($report) => $report->commitmentPlan->targets)
+                ->map(fn ($target) => PerformanceMonitor::progress(['target' => $target, 'progress' => $summaries[$target->id]]));
+
+            return PerformanceMonitor::totals($rows) + ['statuses' => $group->countBy('status')];
+        });
     }
 
     public const RELATIONS = [

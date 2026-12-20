@@ -44,7 +44,7 @@
             <div class="ao-heading">
                 <h2>My progress</h2>
                 <div class="ao-refresh">
-                    <span @if(PHP_SAPI !== 'cli-server') data-dashboard-refresh @endif role="status">
+                    <span data-dashboard-refresh role="status">
                         Updated <time datetime="{{ $now->toIso8601String() }}">{{ $now->format('g:i:s A') }} PHT</time>
                     </span>
                     <a data-action-plain href="{{ route('dashboard', request()->query(), absolute: false) }}" aria-label="Refresh dashboard">
@@ -53,10 +53,11 @@
                     </a>
                 </div>
             </div>
+            @include('planning.dashboard')
             <div class="spms-progress-layout">
                 <section class="ao-panel" aria-labelledby="target-status">
                     <h2 id="target-status" class="text-lg">Target Accomplishment Status</h2>
-                    <p>How your assigned targets are progressing.</p>
+                    <p>Reported status of your current assignments and earlier standalone targets. Completed includes exceeded targets.</p>
                     <x-distribution-ring :values="$personalDashboard['progress']" caption="Targets" :colors="[1, 0, 4]" />
                 </section>
                 <div class="spms-summary-list">
@@ -77,7 +78,6 @@
             @hasanyrole('HR|HR Head')
                 <x-employee-ratings />
             @endhasanyrole
-            @include('planning.dashboard')
             @if($personalDashboard['employeeProgress']->isNotEmpty() || Auth::user()->hasAnyRole(['Campus Director', 'Supervisor', 'Division Head', 'Unit Head', 'HR Head']))
                 <section class="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="employee-progress-heading">
                     <div class="border-b border-slate-100 px-6 py-5">
@@ -111,15 +111,19 @@
                                                 <div class="mt-2 h-2.5 overflow-hidden rounded-full bg-gray-200"><div class="h-full bg-spms-sky" style="width: {{ 100 * $employeeProgress['submitted'] / $employeeProgress['officeTargets'] }}%"></div></div>
                                                 <p class="mt-1 text-xs text-gray-500">{{ $employeeProgress['submitted'] ? 'Evidence submitted for supervisor review.' : 'Awaiting employee submission.' }}</p>
                                             @endif
+                                            @if($employeeProgress['ipcr']['count'])
+                                                <p class="mt-2 text-xs text-gray-500">Current IPCR</p>
+                                                @include('planning.progress-bars', ['values' => $employeeProgress['ipcr']])
+                                            @endif
                                             @if($employeeProgress['reportTargets'])
-                                            <p class="mt-2 text-xs text-gray-500">Report target completion</p>
+                                            <p class="mt-2 text-xs text-gray-500">Standalone report targets</p>
                                             <div class="flex items-center gap-3">
                                                 <div class="h-2.5 flex-1 overflow-hidden rounded-full bg-gray-200">
                                                     <div class="h-full rounded-full bg-spms-green" style="width: {{ min(100, $employeeProgress['average']) }}%"></div>
                                                 </div>
                                                 <span class="w-14 text-right text-sm font-bold text-spms-ink">{{ number_format($employeeProgress['average'], 1) }}%</span>
                                             </div>
-                                            @elseif(! $employeeProgress['officeTargets'])
+                                            @elseif(! $employeeProgress['officeTargets'] && !$employeeProgress['ipcr']['count'])
                                                 <span class="text-sm text-gray-500">No targets assigned</span>
                                             @endif
                                         </td>

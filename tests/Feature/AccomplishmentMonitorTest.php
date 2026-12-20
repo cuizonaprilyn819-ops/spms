@@ -134,6 +134,92 @@ class AccomplishmentMonitorTest extends TestCase
             ->assertSee('Head tasks');
     }
 
+    public function test_dashboard_reports_and_validates_cumulative_work_once_per_level_and_scopes_history(): void
+    {
+        $line = $this->planLine();
+        $plan = $line->plan;
+        $engine = app(\App\Services\CommitmentPlanning::class);
+        $engine->event($plan, $this->planner, 'Assignment approved by Planning Officer', ['target_ids' => [$line->id]]);
+        $engine->event($plan, $this->employee, 'Employee agreed');
+        foreach ([3, 12] as $n) {
+            $output = PlanningOutput::create(['performance_target_id' => $line->id, 'root_target_id' => $line->root_target_id,
+                'reference' => "Output $n", 'details' => 'Private statement', 'quantity' => $n, 'submission_mode' => 'cumulative',
+                'submitted_by' => $this->employee->id, 'validated_at' => $n === 3 ? now() : null,
+                'evidence' => ['name' => 'private.png', 'path' => 'private/only']]);
+            $engine->event($plan, $this->employee, 'Output reported', ['output_id' => $output->id]);
+            if ($n === 3) $engine->event($plan, $this->admin, 'Output validated', ['output_id' => $output->id]);
+        }
+        $plan->report->statusHistories()->create(['acted_by' => $this->employee->id, 'from_status' => 'draft',
+            'to_status' => 'submitted', 'remarks' => 'Private remarks']);
+        $plan->report->statusHistories()->create(['acted_by' => $this->admin->id, 'from_status' => 'submitted',
+            'to_status' => 'returned', 'remarks' => \App\Services\ReportCorrection::REASONS['mov'].' — Private remarks']);
+        $plan->report->statusHistories()->create(['acted_by' => $this->employee->id, 'from_status' => 'returned', 'to_status' => 'resubmitted']);
+        $engine->event($plan, $this->admin, \App\Services\PcrDecisions::APPROVED, ['target_id' => $line->id]);
+        $plan->report->statusHistories()->create(['acted_by' => $this->admin->id, 'from_status' => 'submitted', 'to_status' => 'approved']);
+        foreach ([$this->employee, $this->unit->head, $this->division->head, $this->campus->head, $this->planner, $this->admin] as $viewer) {
+            $page = $this->actingAs($viewer)->get('/dashboard')->assertOk()
+                ->assertSee('Help desk requests')->assertSee('120%')->assertSee('30%')->assertSee('Exceeded')
+                ->assertSee('Targets assigned')->assertSee('Targets accepted')->assertSee('Accomplishment submitted with MOV')
+                ->assertSee('MOV validated')->assertSee('PCR submitted')->assertSee('Target approved and rated')->assertSee('PCR approved')
+                ->assertSee('PCR returned for MOV revision')->assertSee('PCR resubmitted')
+                ->assertDontSee('Private statement')->assertDontSee('private.png')->assertDontSee('Private remarks');
+            $levels = $page->viewData('monitor')['levels'];
+            $this->assertSame(1, $levels['IPCR']['count']);
+            $this->assertEquals(100, $levels['IPCR']['reported']);
+            $this->assertEquals(30, $levels['IPCR']['validated']);
+            if ($viewer->is($this->employee)) {
+                $this->assertCount(1, $levels);
+                $this->assertSame(1, $page->viewData('personalDashboard')['accomplishedTargets']);
+                $this->assertSame(1, $page->viewData('personalDashboard')['assignedTargets']);
+            }
+            if ($viewer->is($this->campus->head)) $this->assertEquals(30, $levels['OPCR']['validated']);
+        }
+        $output->update(['validated_at' => now(), 'validated_by' => $this->admin->id]);
+        $this->actingAs($this->employee)->getJson('/api/dashboard')->assertOk()->assertSee('120%')->assertDontSee('30%');
+        $outsider = User::factory()->create(['office_id' => $this->unit->id])->assignRole('Employee');
+        $this->actingAs($outsider)->get('/dashboard?level=IPCR')->assertOk()
+            ->assertDontSee('Help desk requests')->assertDontSee('Target approved and rated');
+        $this->cycle->update(['status' => 'closed']);
+        $this->actingAs($this->admin)->get('/dashboard')->assertOk()->assertDontSee('Help desk requests')->assertDontSee('MOV validated');
+    }
+
+    public function test_hr_dashboard_shows_submission_and_completion_without_exposing_mov_or_working_scores(): void
+    {
+        $line = $this->planLine();
+        $line->plan->report->update(['status' => 'submitted']);
+        $hr = User::factory()->create(['office_id' => $this->campus->id])->assignRole('HR');
+        PlanningOutput::create(['performance_target_id' => $line->id, 'root_target_id' => $line->root_target_id,
+            'reference' => 'Helpdesk', 'details' => 'Private evidence statement', 'quantity' => 7,
+            'submitted_by' => $this->employee->id, 'evidence' => ['name' => 'sensitive.png', 'path' => 'hidden-path']]);
+        $this->actingAs($hr)->get('/dashboard')->assertOk()->assertSee('IPCR submission')
+            ->assertSee('Submitted')->assertSee('70%')->assertSee('Pending')->assertDontSee('sensitive.png')
+            ->assertDontSee('Help desk requests')->assertDontSee('Private evidence statement');
+        $this->cycle->update(['multi_campus_enabled' => true]);
+        $this->get('/dashboard')->assertOk()->assertDontSee('70%');
+    }
+
+    public function test_dashboard_uses_rate_denominators_and_excess_cannot_offset_unfinished_work(): void
+    {
+        $line = $this->planLine();
+        $rate = $line->replicate();
+        $rate->fill(['measurement' => 'rate', 'quantity' => 80, 'unit' => '%', 'target' => 'On time rate'])->save();
+        $pending = $line->replicate();
+        $pending->fill(['target' => 'Outstanding work'])->save();
+        $manual = $line->replicate();
+        $manual->fill(['measurement' => 'manual', 'target' => 'Describe results'])->save();
+        foreach ([[$line, 17, null, null], [$rate, 1, 1, 2], [$rate, 1, 2, 8]] as [$target, $quantity, $n, $d]) {
+            PlanningOutput::create(['performance_target_id' => $target->id, 'root_target_id' => $line->root_target_id,
+                'reference' => 'Activity '.$n, 'details' => 'Service', 'quantity' => $quantity, 'numerator' => $n, 'denominator' => $d,
+                'submitted_by' => $this->employee->id, 'validated_at' => now(), 'evidence' => []]);
+        }
+        $page = $this->actingAs($this->employee)->get('/dashboard')->assertOk()
+            ->assertSee('37.5%')->assertSee('170%')->assertSee('Manual review')->assertSee('Outstanding work');
+        $summary = $page->viewData('monitor')['levels']['IPCR'];
+        $this->assertSame(3, $summary['measured']);
+        $this->assertEqualsWithDelta(137.5 / 3, $summary['reported'], 0.001);
+        $this->get('/dashboard?level=IPCR&stage=Exceeded')->assertOk()->assertSee('Help desk requests')->assertDontSee('Outstanding work');
+    }
+
     public function test_commitment_mov_appears_automatically_and_only_once_for_recipient_and_authorized_heads(): void
     {
         $line = $this->planLine();
@@ -243,9 +329,11 @@ class AccomplishmentMonitorTest extends TestCase
             'reference' => 'R', 'details' => 'Four of five', 'quantity' => 1, 'numerator' => 4,
             'denominator' => 5, 'submitted_by' => $this->employee->id, 'evidence' => []]);
         $this->actingAs($this->employee)->get('/accomplishments')->assertOk()->assertDontSee('Help desk requests');
+        $this->get('/dashboard')->assertOk()->assertDontSee('Help desk requests');
         $this->get('/my-targets')->assertOk()->assertDontSee('Help desk requests');
         $this->withSession(['use_secondary_office' => [$other->id, $role->id]])->get('/accomplishments')
             ->assertOk()->assertSee('Help desk requests')->assertSee('80% / 80%')->assertSee('100%');
         $this->get('/my-targets')->assertOk()->assertSee('Help desk requests')->assertSee('80% / 80%');
+        $this->get('/dashboard')->assertOk()->assertSee('Help desk requests')->assertSee('100%');
     }
 }

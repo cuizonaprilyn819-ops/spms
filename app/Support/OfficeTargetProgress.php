@@ -45,12 +45,19 @@ class OfficeTargetProgress
         $known = $required !== null && (float) $required > 0;
         $done = $people->sum(fn ($person) => $person->pivot->allocated_target_value === null ? 0
             : (float) ($person->pivot->completed_value ?? ($person->pivot->completed_at ? $person->pivot->allocated_target_value : 0)));
-        $percent = $known ? min(100, round(100 * $done / (float) $required, 1)) : null;
+        $attainment = $known ? round(100 * $done / (float) $required, 1) : null;
+        $percent = $known ? min(100, $attainment) : null;
 
         return ['id' => $target->id, 'title' => $target->title, 'unit' => $target->unit_of_measure,
-            'required' => $required, 'completed' => $done, 'percent' => $percent,
+            'required' => $required, 'completed' => $done, 'percent' => $percent, 'attainment' => $attainment,
             'deadline' => $target->deadline?->format('M d, Y'),
             'overdue' => $target->deadline?->endOfDay()->isPast() && ($percent === null || $percent < 100),
-            'status' => ! $known ? 'Allocation needed' : ($percent >= 100 ? 'Reported complete' : ($done > 0 ? 'In progress' : 'Not started'))];
+            'status' => match (true) {
+                !$known => 'Allocation needed',
+                $attainment > 100 => 'Exceeded',
+                $percent >= 100 => 'Reported complete',
+                $done > 0 => 'In progress',
+                default => 'Not started',
+            }];
     }
 }

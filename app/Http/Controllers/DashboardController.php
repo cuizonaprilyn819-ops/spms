@@ -17,6 +17,7 @@ use App\Models\PositionTitle;
 use App\Models\TargetMov;
 use App\Models\Upcr;
 use App\Models\User;
+use App\Services\PerformanceMonitor;
 use App\Support\OfficeTargetProgress;
 use App\Support\TargetActivityLog;
 use Illuminate\Support\Collection;
@@ -27,11 +28,13 @@ class DashboardController extends Controller
 {
     public function __invoke(): View
     {
+        $monitor = app(PerformanceMonitor::class)->forUser(request()->user());
         $officeProgress = app(OfficeTargetProgress::class)->forUser(request()->user());
         $targetActivity = app(TargetActivityLog::class)->forUser(request()->user());
         if (! request()->user()->hasRole('Administrator')) {
             return view('dashboard', [
-                'personalDashboard' => $this->personalDashboard(request()->user(), $officeProgress),
+                'monitor' => $monitor,
+                'personalDashboard' => $this->personalDashboard(request()->user(), $officeProgress, $monitor),
                 'officeProgress' => $officeProgress,
                 'targetActivity' => $targetActivity,
             ]);
@@ -103,7 +106,7 @@ class DashboardController extends Controller
             $this->chart('MOV files by source', $fileSources),
         ];
 
-        return view('dashboard', compact('counts', 'charts', 'officeProgress', 'targetActivity'));
+        return view('dashboard', compact('counts', 'charts', 'officeProgress', 'targetActivity', 'monitor'));
     }
 
     private function planningFileCount(): \Illuminate\Database\Eloquent\Builder
@@ -163,9 +166,10 @@ class DashboardController extends Controller
         return ['title' => $title, 'values' => array_map('intval', $values)];
     }
 
-    private function personalDashboard(User $user, Collection $officeProgress): array
+    private function personalDashboard(User $user, Collection $officeProgress, array $monitor): array
     {
-        $targetQuery = PerformanceTarget::query()->currentPlanningRevision()->where(function ($query) use ($user): void {
+        // Cascaded targets use planning outputs. Only legacy targets use the accomplishment table.
+        $targetQuery = PerformanceTarget::whereNull('commitment_plan_id')->where(function ($query) use ($user): void {
             $query->where(function ($formQuery) use ($user): void {
                 $formQuery->where('targetable_type', Dpcr::class)
                     ->whereIn('targetable_id', Dpcr::where('employee_id', $user->id)->select('id'));
@@ -225,22 +229,34 @@ class DashboardController extends Controller
         $inProgress += $officeProgress->filter(fn ($row) => $row['percent'] !== null && $row['percent'] > 0 && $row['percent'] < 100)->count();
         $notStarted += $officeProgress->filter(fn ($row) => $row['percent'] === null || $row['percent'] <= 0)->count();
 
+        $own = $monitor['personal'];
+        // Keep the personal chart at one level even when the same work rolls up to the user's office.
+        $individual = $own->where('plan.level', 'ipcr');
+        $personal = $individual->isNotEmpty() ? $individual : $own;
+        $states = $personal->countBy('state');
+        $completed += $states->get('Completed', 0) + $states->get('Exceeded', 0);
+        $inProgress += $states->get('In progress', 0);
+        $notStarted += $states->get('Not started', 0);
+        $other = $personal->whereNotIn('state', ['Completed', 'Exceeded', 'In progress', 'Not started'])->count();
+        $submissions = $personal->flatMap(fn ($row) => $row['progress']['outputs'])->unique('id')->count();
+
         return [
-            'assignedTargets' => (int) $totals->assigned + (int) $totals->office_targets,
-            'submittedAccomplishments' => (int) $totals->accomplishments + (int) $totals->mov_submissions,
+            'assignedTargets' => (int) $totals->assigned + (int) $totals->office_targets + $personal->count(),
+            'submittedAccomplishments' => (int) $totals->accomplishments + (int) $totals->mov_submissions + $submissions,
             'accomplishedTargets' => $completed,
             'progress' => [
                 'Completed' => $completed,
                 'In progress' => $inProgress,
                 'Not started' => $notStarted,
+                ...($other ? ['Other review' => $other] : []),
             ],
             'employeeProgress' => $user->hasAnyRole(['Campus Director', 'Supervisor', 'Division Head', 'Unit Head', 'HR Head'])
-                ? $this->employeeProgress($user)
+                ? $this->employeeProgress($user, $monitor['rows']->where('plan.level', 'ipcr')->groupBy('plan.employee_id'))
                 : collect(),
         ];
     }
 
-    private function employeeProgress(User $viewer): Collection
+    private function employeeProgress(User $viewer, Collection $individual): Collection
     {
         $employees = User::query()
             ->select('users.id', 'users.office_id', 'users.name')
@@ -251,9 +267,10 @@ class DashboardController extends Controller
 
         $campus = $viewer->office?->campus;
         if ($viewer->hasRole('Campus Director')) {
-            $employees->where(function ($query) use ($viewer, $campus) {
+            $employees->where(function ($query) use ($viewer, $campus, $individual) {
+                $query->whereIn('users.id', $individual->keys());
                 if ($campus !== null) {
-                    $query->whereHas('office', fn ($office) => $office->where('campus', $campus));
+                    $query->orWhereHas('office', fn ($office) => $office->where('campus', $campus));
                 }
                 $query->orWhereIn('users.id', DB::table('office_target_employee')
                     ->join('office_targets', 'office_targets.id', '=', 'office_target_employee.office_target_id')
@@ -285,7 +302,7 @@ class DashboardController extends Controller
         foreach ([Dpcr::class, Upcr::class, Ipcr::class] as $model) {
             $forms = $model::whereIn('employee_id', $reportEmployeeIds)->select('id', 'employee_id');
             $query = PerformanceTarget::query()
-                ->currentPlanningRevision()
+                ->whereNull('performance_targets.commitment_plan_id')
                 ->joinSub($forms, 'forms', 'forms.id', '=', 'performance_targets.targetable_id')
                 ->where('targetable_type', $model)
                 ->select('performance_targets.id', 'forms.employee_id')
@@ -295,7 +312,7 @@ class DashboardController extends Controller
         }
         $reportTargets = $reportTargets->get()->groupBy('employee_id');
 
-        return $employees->map(function (User $employee) use ($viewer, $campus, $assignments, $reportTargets): array {
+        return $employees->map(function (User $employee) use ($viewer, $campus, $assignments, $reportTargets, $individual): array {
             $employeeAssignments = $assignments->get($employee->id, collect());
             if ($viewer->hasRole('Campus Director') && ($campus === null || $employee->office_campus !== $campus)) {
                 $employeeAssignments = $employeeAssignments->where('created_by', $viewer->id);
@@ -311,15 +328,17 @@ class DashboardController extends Controller
                 ? 0
                 : round($targetIds->sum(fn ($id) => (float) ($progress[$id] ?? 0)) / $targetIds->count(), 1);
 
+            $ipcr = PerformanceMonitor::totals($individual->get($employee->id, collect())->where('plan.office_id', $employee->office_id));
             return [
                 'name' => $employee->name,
                 'office' => $employee->office_name ?? 'Unassigned Office',
                 'position' => $employee->job_title ?? 'Unassigned Position',
-                'targets' => $targetIds->count() + $officeTargetIds->count(),
+                'ipcr' => $ipcr,
+                'targets' => $targetIds->count() + $officeTargetIds->count() + $ipcr['count'],
                 'officeTargets' => $officeTargetIds->count(),
                 'reportTargets' => $targetIds->count(),
                 'submitted' => $submitted,
-                'completed' => $completed + $officeCompleted,
+                'completed' => $completed + $officeCompleted + $ipcr['states']->get('Completed', 0) + $ipcr['states']->get('Exceeded', 0),
                 'average' => $average,
             ];
         });

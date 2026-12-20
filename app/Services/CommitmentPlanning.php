@@ -491,26 +491,32 @@ class CommitmentPlanning
         });
     }
 
-    /** Only approved, visible plans and their own current lines belong in the dashboard. */
-    public function dashboard(User $actor): Collection
+    /** Keep the last published revision visible during an amendment. */
+    public function dashboard(User $actor, EvaluationCycle $period): Collection
     {
-        $plans = $this->organization->visiblePlans($actor)->where('state', 'approved')
+        $plans = $this->organization->visiblePlans($actor)->where('evaluation_cycle_id', $period->id)
+            ->where(fn ($q) => $q->where('state', 'approved')->orWhereNotNull('approved_revision'))
+            ->when($actor->usesMyReports(), fn ($q) => $q->where('employee_id', $actor->id)->where('office_id', $actor->office_id))
+            ->when(!$actor->hasRole('Administrator') && $actor->secondaryOfficeAppointment, fn ($q) =>
+                $q->where(fn ($q) => $q->whereNull('employee_id')->orWhere('employee_id', '!=', $actor->id)
+                    ->orWhere('office_id', $actor->office_id)))
             ->select('commitment_plans.*')
             ->addSelect(['responsibility' => Office::select('name')->whereColumn('offices.id', 'commitment_plans.office_id'),
+                'head_id' => Office::select('head_id')->whereColumn('offices.id', 'commitment_plans.office_id'),
                 'person' => User::select('name')->whereColumn('users.id', 'commitment_plans.employee_id'),
-                'multi_campus' => EvaluationCycle::select('multi_campus_enabled')->whereColumn('evaluation_cycles.id', 'commitment_plans.evaluation_cycle_id'),
                 'office_scope' => Office::select('organization_scope')->whereColumn('offices.id', 'commitment_plans.office_id')])
-            ->with(['targets' => fn ($q) => $q->select(['id', 'commitment_plan_id', 'parent_target_id', 'root_target_id',
-                'supersedes_id', 'measurement', 'target', 'quantity', 'unit', 'needs_reconciliation', 'contributes_only'])])
-            ->get();
-        $targets = $plans->toBase()->flatMap(function ($plan) {
-            return $plan->targets->each(fn ($target) => $target->setRelation('plan', $plan));
-        });
+            ->get()->keyBy('id');
+        if ($plans->isEmpty()) return collect();
+        $targets = PerformanceTarget::whereIn('commitment_plan_id', $plans->keys())
+            ->whereHas('plan', fn ($p) => $p->whereRaw('performance_targets.plan_revision = COALESCE(commitment_plans.approved_revision, commitment_plans.revision)'))
+            ->orderBy('root_target_id')->orderBy('id')->get(['id', 'commitment_plan_id', 'parent_target_id', 'root_target_id',
+                'supersedes_id', 'measurement', 'target', 'quantity', 'unit', 'needs_reconciliation', 'contributes_only'])
+            ->each(fn ($target) => $target->setRelation('plan', $plans[$target->commitment_plan_id]));
         $summaries = $this->summaries($targets, totalsOnly: true);
 
-        return $targets->map(fn ($t) => [
+        return $targets->toBase()->map(fn ($t) => [
             'plan' => $t->plan, 'target' => $t, 'progress' => $summaries[$t->id],
-            'label' => $t->plan->level === 'opcr' && $t->plan->multi_campus
+            'label' => $t->plan->level === 'opcr' && $period->multi_campus_enabled
                 ? ($t->plan->office_scope === 'campus' ? 'Campus OPCR' : 'University OPCR')
                 : strtoupper($t->plan->level),
         ]);

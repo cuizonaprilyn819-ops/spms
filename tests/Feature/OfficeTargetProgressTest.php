@@ -42,7 +42,7 @@ class OfficeTargetProgressTest extends TestCase
         $this->post($url, ['accomplishment' => 'Invalid', 'completed_value' => 3,
             'files' => [UploadedFile::fake()->create('invalid.png', 10, 'image/png')]])->assertSessionHasNoErrors();
         $this->assertSame(3, \App\Models\TargetMov::count());
-        $this->actingAs($head)->get(route('dashboard'))->assertOk()->assertSee('100%')
+        $this->actingAs($head)->get(route('dashboard'))->assertOk()->assertSee('100%')->assertSee('150%')->assertSee('Exceeded')
             ->assertViewHas('personalDashboard', fn ($data) => $data['progress']['In progress'] === 0 && $data['progress']['Completed'] === 1);
         $this->actingAs($employee)->patch(route('target-movs.complete', $target))->assertRedirect();
         $this->assertEquals(3, $target->assignedEmployees()->whereKey($employee->id)->first()->pivot->completed_value);

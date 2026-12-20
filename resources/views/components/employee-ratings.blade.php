@@ -1,5 +1,8 @@
 @props(['role' => null])
-@php($overview = app(\App\Services\HrIpcrRating::class)->overview($role))
+@php
+    $onDashboard = request()->routeIs('dashboard', 'api.dashboard');
+    $overview = app(\App\Services\HrIpcrRating::class)->overview($role, $onDashboard);
+@endphp
 <section id="employee-ratings" class="mb-6 scroll-mt-28 rounded-xl border border-spms-line bg-white p-5" aria-labelledby="employee-rating-heading">
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 id="employee-rating-heading" class="text-lg font-bold text-spms-ink">Employee overall ratings</h2>
@@ -21,18 +24,37 @@
         <p class="my-3 text-sm text-slate-600">Pending means no complete approved IPCR score is available for this period. Approved target weights must total at least 100%. Above 100%, the system divides the weighted sum by the total weight.</p>
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
-                <thead class="bg-spms-surface"><tr><th class="p-3">Personnel</th><th class="p-3">Office</th><th class="p-3">Overall IPCR</th><th class="p-3">Adjectival rating</th></tr></thead>
+                <thead class="bg-spms-surface"><tr><th class="p-3">Personnel</th><th class="p-3">Office</th>
+                    @if($onDashboard)<th>IPCR submission</th><th>Target completion</th>@endif
+                    <th class="p-3">Overall IPCR</th><th class="p-3">Adjectival rating</th></tr></thead>
                 <tbody>
                 @forelse($overview['people'] as $person)
                     @php($score = $overview['scores'][$person->id] ?? null)
                     <tr class="border-t border-slate-100">
                         <th scope="row" class="p-3 font-semibold">{{ $person->name }}</th>
                         <td class="p-3">{{ $person->office_name ?? 'Unassigned' }}</td>
+                        @if($onDashboard)
+                            @php($progress = $overview['progress']->get($person->id))
+                            <td>
+                                @forelse($progress['statuses'] ?? [] as $status => $count)
+                                    <p>{{ ucfirst($status) }} @if($count > 1) ({{ $count }}) @endif</p>
+                                @empty
+                                    <span>—</span>
+                                @endforelse
+                            </td>
+                            <td>
+                                @if($progress)
+                                    @include('planning.progress-bars', ['values' => $progress])
+                                @else
+                                    <span>—</span>
+                                @endif
+                            </td>
+                        @endif
                         <td class="p-3 font-bold text-spms-navy">{{ $score === null ? 'Pending' : number_format($score, 2) }}</td>
                         <td class="p-3">{{ $score === null ? '—' : \App\Models\Evaluation::finalAdjectivalRating($score) }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="4" class="p-3">No personnel found.</td></tr>
+                    <tr><td colspan="{{ $onDashboard ? 6 : 4 }}" class="p-3">No personnel found.</td></tr>
                 @endforelse
                 </tbody>
             </table>
