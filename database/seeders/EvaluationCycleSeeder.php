@@ -32,16 +32,8 @@ class EvaluationCycleSeeder extends Seeder
                 ->where('semester', EvaluationCycle::SECOND_SEMESTER)
                 ->firstOrFail();
 
-            EvaluationCycle::whereKeyNot($current->id)
-                ->where('status', EvaluationCycle::STATUS_OPEN)
-                ->update(['status' => EvaluationCycle::STATUS_CLOSED, 'closed_at' => now()]);
-
-            if (! $current->isOpen()) {
-                $current->update([
-                    'status' => EvaluationCycle::STATUS_OPEN,
-                    'opened_at' => now(),
-                    'closed_at' => null,
-                ]);
+            if (! $current->isOpen() || EvaluationCycle::whereKeyNot($current->id)->where('status', 'open')->exists()) {
+                app(\App\Services\PeriodClose::class)->open($current);
             }
         });
     }

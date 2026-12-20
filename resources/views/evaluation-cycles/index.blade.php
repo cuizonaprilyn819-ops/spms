@@ -19,6 +19,7 @@
                 </div>
             @endif
             @if($errors->any())<div role="alert" class="spms-alert mb-4 rounded-lg bg-red-50 p-4 text-sm text-red-700" data-tone="danger">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
+            <p class="spms-alert mb-4" data-tone="info">Closing a period or opening another saves approved and rated PCRs in <a class="font-semibold underline" href="{{ route('historical-pcrs.index') }}">Historical PCRs</a>. Unfinished assignments appear in Commitment Planning when the next period opens.</p>
             @unless(app(\App\Services\PcrReminders::class)->emailAvailable())<p class="spms-alert mb-4 rounded-lg bg-amber-50 p-4 text-sm" data-tone="warning">Outgoing reminder email is not enabled. Contact the administrator to configure email delivery. In-app reminders are available when the scheduler runs.</p>@endunless
 
             <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">

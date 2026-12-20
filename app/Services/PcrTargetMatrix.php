@@ -13,9 +13,13 @@ use Illuminate\Support\Collection;
 
 class PcrTargetMatrix
 {
-    public function data(string $type, object $report, Collection $targets, array $rows, Collection $summaries, bool $combineAssignedTargets = false, bool $ratedOnly = false): array
+    public function data(string $type, object $report, Collection $targets, array $rows, Collection $summaries, bool $combineAssignedTargets = false, bool $ratedOnly = false, bool $archive = false): array
     {
         $legacy = $this->legacyTargets($report, $combineAssignedTargets, $ratedOnly);
+        // A single-target approval must not freeze other assignments from the same period.
+        if ($archive && $report instanceof Ipcr && $report->office_target_id) {
+            $legacy = $legacy->where('id', $report->office_target_id)->values();
+        }
         $sources = TargetDocumentDraft::whereIn('performance_target_id', $targets->map(fn ($target) => $target->root_target_id ?? $target->id))
             ->orWhereIn('office_target_id', $legacy->modelKeys())
             ->orderByDesc('id')->get();

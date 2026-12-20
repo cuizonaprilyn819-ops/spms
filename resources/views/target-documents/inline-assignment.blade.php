@@ -4,6 +4,16 @@
 @endphp
 <div x-data="{ active: {{ $activeTarget }}, ids: @js($pending->pluck('id')->values()) }" x-init="const id = Number(window.location.hash.replace('#assign-target-', '')); if (ids.includes(id)) active = id">
 <section id="assignment-complete" class="rounded-xl border bg-white p-6">
+    @if($document->isManual())
+        <h2 class="text-lg font-bold">Review remaining work</h2>
+        <p>Check the proposed quantity, weight, recipients and deadline. Update the success indicator and MOV requirements for the new period.</p>
+        @if($previewOnly)
+            <p class="spms-alert mt-3" data-tone="warning">{{ $setupIssue ?: 'An editable campus OPCR and planning access are required before assignment.' }}</p>
+        @endif
+        @if(in_array($pending->first()?->proposal['previous_measurement'] ?? null, ['manual', 'shared'], true))
+            <p class="spms-alert mt-3" data-tone="warning">For a narrative or shared target, use Commitment Planning to review responsibility. Only assign here if the new commitment is a count or a percentage.</p>
+        @endif
+    @else
     <h2 class="text-lg font-bold">Review AI suggestions</h2>
     <p class="mt-2 text-sm">Upload → AI fills → Review / edit → Assign → Next target</p>
     <p class="mt-2 text-sm">Review the suggested details and recipients. Change only what needs correcting.</p>
@@ -13,6 +23,7 @@
             <p class="text-sm">This sends unmatched target details, responsible personnel and the accessible office catalogue (names, descriptions and mandates) to OpenAI. Run before editing. This reloads the page and clears unsaved edits.</p>
             <button type="submit" :disabled="busy" x-text="busy ? 'Matching offices…' : 'Suggest offices with AI'">Suggest offices with AI</button>
         </form>
+    @endif
     @endif
     <p class="mt-2 text-sm">Assign also approves the commitments. Employees only accept, report actual accomplishments and upload MOV; final performance approval remains separate.</p>
     @if(($pendingAssignmentApproval ?? false) && $document->evaluationCycle->isOpen())
@@ -42,8 +53,9 @@
         @include('target-documents.assignment-fields')
         @include('target-documents.recipient-fields')
         <label><input type="checkbox" name="confirmed" value="1" required @disabled($previewOnly)> I reviewed these details and recipient quantities.</label>
+        @php($assignLabel = $document->isManual() ? 'Assign remaining work' : 'Assign and next target')
         <button type="submit" @disabled($previewOnly) :disabled="sending || @js($previewOnly)" :aria-busy="sending"
-            x-text="sending ? 'Assigning…' : 'Assign and next target'">Assign and next target</button>
+            x-text="sending ? 'Assigning…' : @js($assignLabel)">{{ $assignLabel }}</button>
     </form>
 </section>
 @endforeach

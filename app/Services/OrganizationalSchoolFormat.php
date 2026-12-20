@@ -51,7 +51,7 @@ class OrganizationalSchoolFormat
             ])->values()->all(),
             'overall' => $average === null ? '' : number_format($average, 2),
             'average' => $average === null ? '' : number_format($average, 2),
-            'adjectival' => $average === null ? '' : Evaluation::adjectivalRating($average),
+            'adjectival' => $average === null ? '' : Evaluation::finalAdjectivalRating($average),
             'evidence' => $matrix['appendix'],
         ];
     }

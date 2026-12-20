@@ -430,6 +430,37 @@ class CampusPlanningFlowTest extends TestCase
         return [$document, $planner, $personal, $personal->targets()->sole()];
     }
 
+    public function test_planner_can_assign_only_the_balance_to_the_next_ipcr_without_reusing_evidence(): void
+    {
+        [, $planner, $personal, $line] = $this->assignedEmployeeScenario();
+        PlanningOutput::create(['performance_target_id' => $line->id, 'root_target_id' => $line->root_target_id,
+            'reference' => 'First deployment', 'details' => 'One exchange student', 'quantity' => 1,
+            'submitted_by' => $this->employee->id, 'evidence' => [], 'validated_at' => now()]);
+        $next = EvaluationCycle::create(['year' => 2027, 'semester' => EvaluationCycle::SECOND_SEMESTER,
+            'status' => 'closed', 'planning_enabled' => true, 'multi_campus_enabled' => true, 'planning_root_level' => 'campus']);
+        $this->actingAs($this->admin)->patch(route('evaluation-cycles.open', $next))->assertRedirect();
+        $this->engine->createPlan($this->campus->head, $next->refresh(), $this->campus, 'opcr', null);
+        $row = \App\Models\PeriodTargetBalance::sole();
+        $this->assertEquals(1, $row->details['remaining']);
+        $this->actingAs($planner)->post(route('planning.carry-forward', $row))->assertRedirect();
+        $draft = $row->refresh()->draft;
+        $this->assertEquals(5, $draft->proposal['weight']);
+        $this->assertEquals($this->employee->id, $draft->proposal['suggested_people'][0]['user_id']);
+        $this->get(route('target-drafts.review', $draft))->assertOk()->assertSee('Review remaining work')
+            ->assertSee('Assign remaining work');
+        $this->post(route('target-drafts.assign-inline', $draft), [...$this->data(),
+            'target' => 'Remaining exchange deployment', 'success_indicator' => 'Deploy one student by December',
+            'quantity' => 1, 'deadline' => '2027-12-31', 'weight' => 5,
+            'person_shares' => [$this->employee->id => 1], 'confirmed' => 1])->assertSessionHasNoErrors();
+
+        $new = CommitmentPlan::where('employee_id', $this->employee->id)->where('evaluation_cycle_id', $next->id)->sole();
+        $this->assertSame('approved', $new->state);
+        $this->assertEquals(1, $new->targets()->sole()->quantity);
+        $this->assertEquals(2, $personal->targets()->sole()->quantity);
+        $this->assertEquals($line->id, PlanningOutput::sole()->performance_target_id);
+        $this->assertSame(0, \App\Models\PeriodTargetBalance::pending()->count());
+    }
+
     public function test_accepted_personal_and_office_plans_generate_drafts_before_evidence(): void
     {
         [, $planner, $personal] = $this->assignedEmployeeScenario();

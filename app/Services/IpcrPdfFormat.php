@@ -51,7 +51,7 @@ class IpcrPdfFormat
             'sections' => $sections,
             'weights' => $weights,
             'average' => $average === null ? '' : number_format((float) $average, 2),
-            'adjectival' => $average === null ? '' : \App\Models\Evaluation::adjectivalRating((float) $average),
+            'adjectival' => $average === null ? '' : \App\Models\Evaluation::finalAdjectivalRating((float) $average),
             'comments' => $report->rating_remarks ?? '',
             'evidence' => $matrix['appendix'],
         ];

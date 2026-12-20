@@ -3,6 +3,7 @@
 <div class="planning-page mx-auto max-w-7xl space-y-6 p-6">
 @include('planning.messages')
 <x-target-deadlines />
+<x-remaining-targets />
 @php
     $user = auth()->user();
     $managesPlanning = $user->hasAnyRole(['Administrator', 'Planning Officer']);

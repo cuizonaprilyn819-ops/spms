@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\EvaluationCycle;
+use App\Services\PeriodClose;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -46,17 +47,7 @@ class EvaluationCycleController extends Controller
         foreach (['pcr_creation_closes_at', 'pcr_submission_due_at'] as $field) {
             if (! empty($data[$field])) $data[$field] = \Illuminate\Support\Carbon::parse($data[$field])->endOfDay();
         }
-        DB::transaction(function () use ($data): void {
-            EvaluationCycle::query()
-                ->where('status', EvaluationCycle::STATUS_OPEN)
-                ->update(['status' => EvaluationCycle::STATUS_CLOSED, 'closed_at' => now()]);
-
-            EvaluationCycle::create([
-                ...$data,
-                'status' => EvaluationCycle::STATUS_OPEN,
-                'opened_at' => now(),
-            ]);
-        });
+        app(PeriodClose::class)->open($data);
 
         return redirect()
             ->route('evaluation-cycles.index')
@@ -65,21 +56,7 @@ class EvaluationCycleController extends Controller
 
     public function open(EvaluationCycle $evaluationCycle): RedirectResponse
     {
-        DB::transaction(function () use ($evaluationCycle): void {
-            EvaluationCycle::query()
-                ->where('id', '!=', $evaluationCycle->id)
-                ->where('status', EvaluationCycle::STATUS_OPEN)
-                ->update([
-                    'status' => EvaluationCycle::STATUS_CLOSED,
-                    'closed_at' => now(),
-                ]);
-
-            $evaluationCycle->update([
-                'status' => EvaluationCycle::STATUS_OPEN,
-                'opened_at' => now(),
-                'closed_at' => null,
-            ]);
-        });
+        app(PeriodClose::class)->open($evaluationCycle);
 
         return redirect()
             ->route('evaluation-cycles.index')
@@ -121,13 +98,10 @@ class EvaluationCycleController extends Controller
 
     public function close(EvaluationCycle $evaluationCycle): RedirectResponse
     {
-        $evaluationCycle->update([
-            'status' => EvaluationCycle::STATUS_CLOSED,
-            'closed_at' => now(),
-        ]);
+        $count = app(PeriodClose::class)->close($evaluationCycle);
 
         return redirect()
             ->route('evaluation-cycles.index')
-            ->with('status', "{$evaluationCycle->label} is now closed.");
+            ->with('status', "{$evaluationCycle->label} is now closed. New approved and rated PCRs archived — {$count}.");
     }
 }

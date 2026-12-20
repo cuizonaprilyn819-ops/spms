@@ -19,8 +19,8 @@
     <label>Measure<select name="measurement">
         @foreach(['count'=>'Count', 'rate'=>'Percentage', 'shared'=>'Shared output', 'manual'=>'Narrative review'] as $key=>$label)<option value="{{ $key }}" @selected($value('measurement', in_array(strtolower(trim($p['unit_of_measure'] ?? '')), ['%', 'percent', 'percentage']) ? 'rate' : 'count') === $key)>{{ $label }}</option>@endforeach
     </select></label>
-    <label>Count precision<select name="whole_numbers"><option value="1" @selected((int)$value('whole_numbers',1)===1)>Whole outputs</option><option value="0" @selected((int)$value('whole_numbers',1)===0)>Two decimal places</option></select></label>
-    <label>Standards and required MOV<textarea name="standards" required maxlength="5000">{{ $value('standards', trim(($p['success_indicator'] ?? '').(filled($p['required_mov'] ?? null) ? "\nRequired MOV: ".$p['required_mov'] : ''))) }}</textarea></label>
+    <label>Count precision<select name="whole_numbers"><option value="1" @selected((int)$value('whole_numbers', $p['whole_numbers'] ?? 1)===1)>Whole outputs</option><option value="0" @selected((int)$value('whole_numbers', $p['whole_numbers'] ?? 1)===0)>Two decimal places</option></select></label>
+    <label>Standards and required MOV<textarea name="standards" required maxlength="5000">{{ $value('standards', $p['standards'] ?? trim(($p['success_indicator'] ?? '').(filled($p['required_mov'] ?? null) ? "\nRequired MOV: ".$p['required_mov'] : ''))) }}</textarea></label>
     <label>Source passage<textarea name="source_evidence" required maxlength="10000">{{ $value('source_evidence', $p['source_excerpt'] ?? '') }}</textarea></label>
     <p class="text-sm">Source responsibility: {{ $p['source_responsibility'] ?? 'Not stated in source.' }}</p>
 </details>

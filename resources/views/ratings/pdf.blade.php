@@ -53,7 +53,9 @@
                     @foreach ($details['dimensions'] as $dimension)
                         <td>{{ $dimension === null ? '—' : number_format((float) $dimension, 2) }}</td>
                     @endforeach
-                    <td>{{ number_format($facts['score'], 2) }}<br>{{ match ($facts['kind']) {
+                    <td>{{ number_format($facts['score'], 2) }}
+                        @if($facts['kind'] !== 'target')<br>{{ \App\Models\Evaluation::finalAdjectivalRating($facts['score']) }}@endif
+                        <br>{{ match ($facts['kind']) {
                         'weighted' => 'Weighted overall', 'target' => 'Target score', default => 'Recorded overall',
                     } }}</td>
                     <td>{{ $details['reviewer'] ?? 'Unknown' }}</td>

@@ -20,7 +20,13 @@
 </head>
 <body>
     <h1>{{ $title }}</h1>
-    <p>Generated {{ $generatedAt->format('F d, Y h:i A') }}</p>
+    @isset($periodCopy)
+        <p>Read-only copy #{{ $periodCopy->id }} · Archived {{ $generatedAt->timezone('Asia/Manila')->format('M j, Y g:i A') }}</p>
+        @if($periodCopy->snapshot['targets'])<p>{{ $periodCopy->snapshot['targets'] }}</p>@endif
+        @if($periodCopy->snapshot['remarks'])<p>{{ $periodCopy->snapshot['remarks'] }}</p>@endif
+    @else
+        <p>Generated {{ $generatedAt->format('F d, Y h:i A') }}</p>
+    @endisset
 
     <table>
         <thead>

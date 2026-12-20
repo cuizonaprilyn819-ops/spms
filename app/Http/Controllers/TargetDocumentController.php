@@ -128,6 +128,11 @@ class TargetDocumentController extends Controller
         $this->authorizeDocument($request, $document);
         abort_if($document->isManual(), 404);
 
+        return $this->reviewDocument($request, $document);
+    }
+
+    private function reviewDocument(Request $request, TargetDocument $document)
+    {
         $document->setRelation('drafts', $document->drafts()->orderBy('id')->get());
         app(\App\Services\TargetWeightDistribution::class)->suggestFromGoals($document->drafts);
 
@@ -149,7 +154,7 @@ class TargetDocumentController extends Controller
                 };
             }
         }
-        return view('target-documents.show', ['document' => $document,
+        return view($document->isManual() ? 'target-documents.carry-forward' : 'target-documents.show', ['document' => $document,
             'officeMatches' => $request->session()->get("office_matches.{$request->user()->id}.{$document->id}", []),
             'pendingAssignmentApproval' => app(\App\Services\AssignmentApproval::class)->plansForDocument($document)->where('state', 'draft')->exists(),
             ...$options]);
@@ -295,6 +300,9 @@ class TargetDocumentController extends Controller
 
             return true;
         });
+        if (isset($draft->proposal['carry_forward'])) {
+            return redirect()->route('planning.index')->with('status', $assigned ? 'Remaining work assigned. The previous period is unchanged.' : 'This work was already assigned.');
+        }
         $next = $draft->document->drafts()->whereNull('performance_target_id')->whereNull('office_target_id')->orderBy('id')->value('id');
 
         $redirect = redirect(route('target-documents.show', $draft->document).($next ? '#assign-target-'.$next : '#assignment-complete'));
@@ -513,6 +521,9 @@ class TargetDocumentController extends Controller
             $draft->setRelation('document', $document->setRelation('drafts', $drafts));
         }
         $cycle = $draft->document->evaluationCycle;
+        if ($cycle->planning_enabled && $draft->document->isManual() && isset($draft->proposal['carry_forward'])) {
+            return $this->reviewDocument($request, $draft->document);
+        }
         if ($cycle->planning_enabled) {
             $plans = CommitmentPlan::where('evaluation_cycle_id', $cycle->id)->where('level', 'opcr')
                 ->whereNull('parent_id')->where('state', 'draft')->with('office')->get()

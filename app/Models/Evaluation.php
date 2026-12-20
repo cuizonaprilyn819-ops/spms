@@ -77,6 +77,20 @@ class Evaluation extends Model
         return round(($quality + $efficiency + $timeliness) / 3, 2);
     }
 
+    /** BOR-approved SPMS, printed page 17. Only the final average uses these bands. */
+    public static function finalAdjectivalRating(float $score): string
+    {
+        $score = round($score, 2);
+
+        return match (true) {
+            $score >= 4.51 => 'Outstanding',
+            $score >= 3.50 => 'Very Satisfactory',
+            $score >= 2.51 => 'Satisfactory',
+            $score >= 1.50 => 'Unsatisfactory',
+            default => 'Poor',
+        };
+    }
+
     public static function adjectivalRating(float $rating): string
     {
         return match (true) {

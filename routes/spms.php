@@ -56,6 +56,8 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::get('planning-scope-drafts/{scopeDraft}', [GuidedTargetController::class, 'show'])->name('planning.scope-show');
     Route::post('planning-scope-drafts/{scopeDraft}/confirm', [GuidedTargetController::class, 'confirm'])->name('planning.scope-confirm');
     Route::post('planning-scope-drafts/{scopeDraft}/suggest', [GuidedTargetController::class, 'suggest'])->middleware('throttle:10,1')->name('planning.scope-suggest');
+    Route::get('archived-reports/{archive}/{format?}', \App\Http\Controllers\ArchivedReportController::class)
+        ->whereNumber('archive')->where('format', 'pdf')->name('archived-reports.show');
     Route::get('historical-pcrs', [HistoricalPcrController::class, 'index'])->name('historical-pcrs.index');
     Route::get('historical-pcrs/create', [HistoricalPcrController::class, 'create'])->name('historical-pcrs.create');
     Route::post('historical-pcrs', [HistoricalPcrController::class, 'store'])->middleware('throttle:5,1')->name('historical-pcrs.store');
@@ -114,6 +116,8 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
         Route::post('target-documents/{document}/hierarchy', [TargetDocumentController::class, 'repairHierarchy'])->middleware('throttle:5,1')->name('target-documents.hierarchy');
         Route::patch('target-documents/{document}/goal', [TargetDocumentController::class, 'updateGoal'])->name('target-documents.goal');
         Route::post('target-documents/{document}/weights', [TargetDocumentController::class, 'divideWeights'])->middleware('throttle:5,1')->name('target-documents.weights');
+        Route::post('planning/carry-forward/{balance}/review', \App\Http\Controllers\CarryForwardController::class)
+            ->whereNumber('balance')->name('planning.carry-forward');
         Route::post('target-drafts/manual', [TargetDocumentController::class, 'manual'])->middleware('throttle:10,1')->name('target-drafts.manual');
         Route::get('target-drafts/{draft}', [TargetDocumentController::class, 'review'])->name('target-drafts.review');
         Route::post('target-drafts/{draft}/assign', [TargetDocumentController::class, 'assign'])->middleware('throttle:10,1')->name('target-drafts.assign');

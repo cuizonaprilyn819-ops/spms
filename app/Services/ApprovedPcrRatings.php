@@ -95,7 +95,7 @@ class ApprovedPcrRatings
             }
             $rating = $ratings->sortByDesc('created_at')->first();
 
-            return $rating ? ['rating' => (float) $rating->rating, 'weight' => (float) $target->weight,
+            return $rating?->rating !== null ? ['rating' => (float) $rating->rating, 'weight' => (float) $target->weight,
                 'weighted' => (float) $rating->computed_rating] : null;
         });
         if ($lines->contains(null)) {
@@ -108,7 +108,7 @@ class ApprovedPcrRatings
 
     private function score(float $score, string $label): array
     {
-        return ['label' => $label, 'value' => number_format($score, 2), 'description' => Evaluation::adjectivalRating($score)];
+        return ['label' => $label, 'value' => number_format($score, 2), 'description' => $label === 'Overall rating' ? Evaluation::finalAdjectivalRating($score) : Evaluation::adjectivalRating($score)];
     }
 
     private function targetScores(Collection $scores): array

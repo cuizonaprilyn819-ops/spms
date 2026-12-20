@@ -30,6 +30,7 @@
         </nav>
     </header>
     <x-target-deadlines />
+    <x-remaining-targets compact />
 
     <section aria-labelledby="system-totals">
         <div class="ao-heading">

@@ -56,10 +56,10 @@
 @endphp
 <fieldset x-data="{ mode: @js($mode), rows: @js($rows), issues: @js($recipientIssues) }">
     <legend class="font-semibold">Recipients and allocation</legend>
-    <p>Responsible in document: <strong>{{ $source ?: 'Not specified' }}</strong></p>
+    <p>{{ isset($p['carry_forward']) ? 'Previous recipient' : 'Responsible in document' }}: <strong>{{ $source ?: 'Not specified' }}</strong></p>
     @foreach($p['suggested_offices'] ?? [] as $suggestion)
         @if($choices['office']->has($suggestion['office_id']))
-            <p class="text-sm"><strong>AI suggested office · {{ $choices['office'][$suggestion['office_id']] }}</strong> — {{ $suggestion['reason'] ?? '' }}</p>
+            <p class="text-sm"><strong>{{ isset($p['carry_forward']) ? 'Previous office' : 'AI suggested office' }} · {{ $choices['office'][$suggestion['office_id']] }}</strong> — {{ $suggestion['reason'] ?? '' }}</p>
         @endif
     @endforeach
     @if($unmatched)<p class="text-sm">No unique recipient matched. Choose an office or individual and review the proposed allocation.</p>@endif

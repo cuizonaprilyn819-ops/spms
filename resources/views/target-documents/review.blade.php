@@ -1,5 +1,6 @@
 <x-target-review-layout :period="$draft->document->evaluationCycle">
     @php($proposal = $draft->proposal)
+    @php($previousPersonId = isset($proposal['carry_forward']) && is_int($proposal['suggested_people'][0]['user_id'] ?? null) ? $proposal['suggested_people'][0]['user_id'] : null)
     @php($suggestions = collect($proposal['suggested_offices'])->whereIn('office_id', $offices->modelKeys())->keyBy('office_id'))
     @php($selected = array_map('intval', old('office_ids', $suggestions->keys()->all())))
     <div class="mx-auto max-w-5xl space-y-5 px-4 py-8">
@@ -24,7 +25,7 @@
             <p>This evaluation period is closed.</p>
         @else
             <form method="POST" action="{{ route('target-drafts.assign', $draft) }}" novalidate class="space-y-5 rounded-xl border border-gray-200 bg-white p-6" x-data="{
-                assignmentType: '{{ old('assignment_type', 'office') }}', busy: false, search: '', feedback: '', targetValue: {{ (float) old('target_value', $proposal['target_value'] ?? 0) }},
+                assignmentType: '{{ old('assignment_type', $previousPersonId ? 'individual' : 'office') }}', busy: false, search: '', feedback: '', targetValue: {{ (float) old('target_value', $proposal['target_value'] ?? 0) }},
                 submitAssignment(event) {
                     if (this.busy) { event.preventDefault(); return; }
                     const form = event.target;
@@ -68,11 +69,11 @@
                         @foreach($offices->sortByDesc(fn ($office) => $suggestions->has($office->id)) as $office)
                             <div x-data="{ selected: {{ in_array($office->id, $selected) ? 'true' : 'false' }} }" data-office="{{ $office->assignment_label }}" x-show="selected || $el.dataset.office.toLowerCase().includes(search.toLowerCase())" class="rounded-lg border border-gray-200 p-4">
                                 <label class="flex gap-2 text-sm font-semibold"><input type="checkbox" name="office_ids[]" value="{{ $office->id }}" x-model="selected" class="rounded border-gray-300"/>{{ $office->assignment_label }}</label>
-                                @if($suggestions->has($office->id))<p class="mt-2 text-xs text-blue-800">AI suggestion: {{ $suggestions[$office->id]['reason'] }}</p>@endif
+                                @if($suggestions->has($office->id))<p class="mt-2 text-xs text-blue-800">{{ isset($proposal['carry_forward']) ? 'Previous office' : 'AI suggestion' }}: {{ $suggestions[$office->id]['reason'] }}</p>@endif
                                 <p class="mt-2 text-xs text-gray-500">{{ $office->targetHeads->isEmpty() ? 'No supervisor configured: assignment will be available when an office head is added.' : 'Will notify: '.$office->targetHeads->pluck('name')->join(', ') }}</p>
                                 <fieldset x-show="selected && assignmentType === 'individual'" class="mt-3 space-y-2"><legend class="font-semibold">Registered individuals and quantity</legend>
                                 @foreach($office->employees as $person)
-                                    <label class="flex items-center justify-between gap-3 text-sm">{{ $person->name }}<input aria-label="Quantity for {{ $person->name }}" name="employee_allocations[{{ $person->id }}]" type="number" min="0.01" max="9999999999.99" step="0.01" :disabled="!selected || assignmentType !== 'individual'" value="{{ old('employee_allocations.'.$person->id) }}" placeholder="Unassigned" class="w-32 rounded-lg border-gray-300"></label>
+                                    <label class="flex items-center justify-between gap-3 text-sm">{{ $person->name }}<input aria-label="Quantity for {{ $person->name }}" name="employee_allocations[{{ $person->id }}]" type="number" min="0.01" max="9999999999.99" step="0.01" :disabled="!selected || assignmentType !== 'individual'" value="{{ old('employee_allocations.'.$person->id, $previousPersonId === $person->id ? $proposal['target_value'] : null) }}" placeholder="Unassigned" class="w-32 rounded-lg border-gray-300"></label>
                                 @endforeach
                                 </fieldset>
                                 @php($suggestedQuantity = $suggestions[$office->id]['allocated_target_value'] ?? (isset($suggestions[$office->id]['allocation_percentage']) && $proposal['target_value'] !== null ? round($proposal['target_value'] * $suggestions[$office->id]['allocation_percentage'] / 100, 2) : (count($selected) === 1 && in_array($office->id, $selected) ? $proposal['target_value'] : null)))

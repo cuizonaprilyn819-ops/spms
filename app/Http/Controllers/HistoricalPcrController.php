@@ -19,7 +19,10 @@ class HistoricalPcrController extends Controller
     {
         $records = HistoricalPcr::visibleTo($request->user())->with(['cycle', 'revision', 'owner'])->latest()->get();
 
-        return view('historical-pcrs.index', compact('records'));
+        $periodCopies = \App\Services\PeriodClose::ready()
+            ? \App\Models\PeriodPcrArchive::listing($request->user())->paginate(12, ['*'], 'archive_page') : collect();
+
+        return view('historical-pcrs.index', compact('records', 'periodCopies'));
     }
 
     public function create()

@@ -16,7 +16,8 @@
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <nav class="spms-page-tabs" data-workspace-tabs data-workspace-default="{{ $selectedType ? '#finished-report-forms' : '#current-report-forms' }}" aria-label="Report sections"><a href="#current-report-forms">Current PCRs</a><a href="#historical-report-forms">Historical &amp; related PCRs</a><a href="#finished-report-forms">Finished reports</a><a href="#report-generation-history">Generation history</a></nav>
             <section id="historical-report-forms" class="mb-10" aria-labelledby="historical-pcr-heading">
-                <div class="flex flex-wrap items-end justify-between gap-3"><div><h3 id="historical-pcr-heading" class="text-lg font-bold text-spms-ink">Historical PCRs</h3><p class="mt-1 text-sm text-slate-500">Your original forms and the PCRs on which you are a named reviewer.</p></div><a class="inline-flex rounded-lg border bg-white px-4 py-2 text-sm font-semibold text-spms-navy" href="{{ route('historical-pcrs.index') }}">View historical PCRs</a></div>
+                @include('historical-pcrs.period-copies')
+                <div class="flex flex-wrap items-end justify-between gap-3"><div><h3 id="historical-pcr-heading" class="text-lg font-bold text-spms-ink">Historical PCRs · Uploaded PDFs</h3><p class="mt-1 text-sm text-slate-500">Original documents and reviewed transcriptions from previous periods.</p></div><a class="inline-flex rounded-lg border bg-white px-4 py-2 text-sm font-semibold text-spms-navy" href="{{ route('historical-pcrs.index') }}">View historical PCRs</a></div>
                 @include('historical-pcrs.cards', ['items' => $historicalPcrs->take(4)])
             </section>
             <div id="current-report-forms">

@@ -108,6 +108,7 @@
                                     <td class="px-6 py-4 font-bold text-spms-navy">
                                         @if ($facts)
                                             {{ number_format($facts['score'], 2) }}
+                                            @if($facts['kind'] !== 'target')<span class="block text-xs">{{ \App\Models\Evaluation::finalAdjectivalRating($facts['score']) }}</span>@endif
                                             <span class="block text-xs font-medium text-gray-500">{{ match ($facts['kind']) {
                                                 'weighted' => 'Weighted overall', 'target' => 'Target score · Overall pending', default => 'Recorded overall',
                                             } }}</span>

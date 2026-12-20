@@ -29,7 +29,7 @@
                         <th scope="row" class="p-3 font-semibold">{{ $person->name }}</th>
                         <td class="p-3">{{ $person->office_name ?? 'Unassigned' }}</td>
                         <td class="p-3 font-bold text-spms-navy">{{ $score === null ? 'Pending' : number_format($score, 2) }}</td>
-                        <td class="p-3">{{ $score === null ? '—' : \App\Models\Evaluation::adjectivalRating($score) }}</td>
+                        <td class="p-3">{{ $score === null ? '—' : \App\Models\Evaluation::finalAdjectivalRating($score) }}</td>
                     </tr>
                 @empty
                     <tr><td colspan="4" class="p-3">No personnel found.</td></tr>

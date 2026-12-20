@@ -40,6 +40,7 @@
                 </nav>
             </header>
             <x-target-deadlines />
+            <x-remaining-targets compact />
             <div class="ao-heading">
                 <h2>My progress</h2>
                 <div class="ao-refresh">
