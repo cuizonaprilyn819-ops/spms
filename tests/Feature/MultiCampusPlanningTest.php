@@ -199,7 +199,8 @@ class MultiCampusPlanningTest extends TestCase
         $planner->assignRole('Planning Officer');
         $this->actingAs($planner)->get(route('planning.show', $a))->assertForbidden();
         PlanningGrant::create(['user_id' => $planner->id, 'campus_id' => $this->campuses[0]->id, 'scope' => 'campus', 'reason' => 'Assigned campus planner', 'granted_by' => $this->admin->id]);
-        $this->get(route('planning.index'))->assertOk()->assertSee($this->university->name)->assertDontSee($this->roots[1]->name);
+        $this->get(route('planning.index'))->assertOk()->assertSee('Advanced Settings')->assertDontSee($this->roots[1]->name);
+        $this->get(route('planning.advanced-settings'))->assertOk()->assertSee($this->university->name)->assertDontSee($this->roots[1]->name);
         $this->get(route('planning.show', $a))->assertOk();
         $this->get('/api/planning/'.$b->id)->assertForbidden();
         $this->get(route('planning.export', [$b, 'pdf']))->assertForbidden();

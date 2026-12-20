@@ -15,7 +15,9 @@
         'strategic-objectives' => ['Organisation', 'Strategic objectives'], 'notifications' => ['Workspace', 'Notifications'],
         'profile' => ['Account', 'My profile'], 'admin' => ['Account', 'Password administration'],
     ];
-    [$group, $page] = $pages[$section] ?? ['Workspace', 'Performance management'];
+    [$group, $page] = request()->routeIs('planning.advanced-settings', 'api.planning.advanced-settings')
+        ? ['Commitment Planning', 'Advanced Settings']
+        : ($pages[$section] ?? ['Workspace', 'Performance management']);
 @endphp
 <nav class="spms-breadcrumb" aria-label="Breadcrumb">
     <a href="{{ route('dashboard') }}">Workspace</a>

@@ -57,7 +57,10 @@ class PlanningParentSelectionTest extends TestCase
         $otherDpcr = $engine->createPlan($division->head, $otherCycle, $division, 'dpcr', $otherRoot);
         $otherUpcr = $engine->createPlan($planner, $otherCycle, $planning, 'upcr', $otherDpcr);
         $otherCycle->update(['status' => 'closed']);
-        $page = $this->actingAs($planner)->get(route('planning.index'))->assertOk()->assertSee('planningParentSelection');
+        $this->actingAs($planner)->get(route('planning.index'))->assertOk()
+            ->assertSee('Advanced Settings')->assertDontSee('planningParentSelection');
+        $page = $this->get(route('planning.advanced-settings'))->assertOk()
+            ->assertSee('planningParentSelection')->assertSee('value="upcr" selected', false);
         $parents = $page->viewData('parentPlans');
         $this->assertFalse($parents->contains('id', $personal->id));
         $this->assertFalse($parents->contains('id', $otherUpcr->id));

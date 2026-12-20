@@ -70,41 +70,75 @@ class CommitmentPlanningController extends Controller
         return ['target' => ['required', 'string', 'max:255'], 'success_indicator' => ['required', 'string', 'max:5000'], 'measurement' => ['required', Rule::in(['count', 'rate', 'shared', 'manual'])], 'quantity' => ['required', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'], 'unit' => ['required', 'string', 'max:100'], 'whole_numbers' => ['required', 'boolean'], 'standards' => ['required', 'string', 'max:5000'], 'deadline' => ['required', 'date'], 'source_evidence' => ['required', 'string', 'max:10000'], 'weight' => ['required', 'numeric', 'min:0', 'max:100']];
     }
 
-    public function index(Request $request)
+    /** Use the same eligibility rules for the settings link and direct requests. */
+    private function planningContext(User $user): array
     {
-        $user = $request->user();
         $organization = $this->planning->organization;
         $managesPlanning = $user->hasAnyRole(['Administrator', 'Planning Officer']);
-        $plans = $organization->visiblePlans($user)->with('employee:id,name')->latest()->get();
         $offices = Office::forCampus()->orderBy('name')->get();
         $ownedIds = $organization->ownedOfficeIds($user);
         $ownedOffices = $offices->whereIn('id', $ownedIds);
         $planOffices = $offices->filter(fn ($office) => $office->is_active && $office->hierarchy_verified_at
             && ($ownedOffices->contains($office) || ($office->id === $user->office_id && trim($user->planning_duties ?? '') !== '')));
         $cycles = EvaluationCycle::orderByDesc('year')->get();
+        $openPlanningCycles = $cycles->filter(fn ($cycle) => $cycle->planning_enabled && $cycle->isOpen());
+        $creationCycles = $openPlanningCycles->reject(fn ($cycle) => $cycle->pcr_creation_closes_at?->isPast());
+        $canCreate = $creationCycles->isNotEmpty() && $planOffices->isNotEmpty();
+
+        return compact('managesPlanning', 'offices', 'ownedIds', 'ownedOffices', 'planOffices',
+            'cycles', 'openPlanningCycles', 'creationCycles', 'canCreate');
+    }
+
+    public function advancedSettings(Request $request)
+    {
+        $user = $request->user();
+        $context = $this->planningContext($user);
+        abort_unless($context['canCreate'], 403);
+        $planOffices = $context['planOffices'];
+        $ownedIds = $context['ownedIds'];
+        $creationCycles = $context['creationCycles'];
+
+        // A manual plan can only use its own office or its immediate parent.
+        $parentOfficeIds = $planOffices->flatMap(fn ($office) => in_array($office->id, $ownedIds, true)
+            ? [$office->id, $office->parent_office_id] : [$office->id])
+            ->filter()->unique()->values();
+        $parentPlans = CommitmentPlan::with('office:id,name,organization_scope')
+            ->whereIn('office_id', $parentOfficeIds)->whereIn('evaluation_cycle_id', $creationCycles->modelKeys())
+            ->whereNull('employee_id')->whereIn('level', ['opcr', 'dpcr', 'upcr'])->latest()->get();
+        $people = User::with('office:id,name')->select('id', 'name', 'office_id', 'planning_duties')
+            ->whereIn('office_id', $planOffices->modelKeys())->orderBy('name')
+            ->when(!$user->hasRole('Administrator'), fn ($query) => $query
+                ->where(fn ($person) => $person->whereKey($user->id)->orWhereIn('office_id', $ownedIds)))->get();
+
+        return view('planning.advanced-settings', [
+            'user' => $user, 'managesPlanning' => $context['managesPlanning'],
+            'planOffices' => $planOffices, 'creationCycles' => $creationCycles,
+            'parentPlans' => $parentPlans, 'people' => $people,
+        ]);
+    }
+
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        $context = $this->planningContext($user);
+        $managesPlanning = $context['managesPlanning'];
+        $offices = $context['offices'];
+        $ownedIds = $context['ownedIds'];
+        $cycles = $context['cycles'];
+        $plans = $this->planning->organization->visiblePlans($user)->with('employee:id,name')->latest()->get();
         $officeMap = $offices->keyBy('id');
         $cycleMap = $cycles->keyBy('id');
         if ($officeMap->has($user->office_id)) $user->setRelation('office', $officeMap[$user->office_id]);
         foreach ($plans as $plan) {
             if ($cycleMap->has($plan->evaluation_cycle_id)) $plan->setRelation('cycle', $cycleMap[$plan->evaluation_cycle_id]);
         }
-        $openPlanningCycles = $cycles->filter(fn ($cycle) => $cycle->planning_enabled && $cycle->isOpen());
-        $parents = $plans->whereNull('employee_id')->whereIn('level', ['opcr', 'dpcr', 'upcr'])
-            ->whereIn('evaluation_cycle_id', $openPlanningCycles->modelKeys());
-        if ($openPlanningCycles->isNotEmpty() && $planOffices->isNotEmpty()) {
-            $parentOfficeIds = $offices->filter(fn ($office) => $ownedOffices->contains($office) || $office->id === $user->office_id)
-                ->flatMap(fn ($office) => [$office->id, $office->parent_office_id])->filter()->unique()->all();
-            $parents = $parents->merge(CommitmentPlan::whereIn('office_id', $parentOfficeIds)
-                ->whereNull('employee_id')->whereIn('level', ['opcr', 'dpcr', 'upcr'])
-                ->whereIn('evaluation_cycle_id', $openPlanningCycles->modelKeys())
-                ->whereKeyNot($plans->modelKeys())->get());
-        }
-        $people = User::select('id', 'name', 'office_id', 'planning_duties')->orderBy('name')
+        $setupOffices = $managesPlanning ? $context['ownedOffices'] : collect();
+        $people = $setupOffices->isEmpty() ? collect() : User::select('id', 'name', 'office_id')->orderBy('name')
             ->when(! $user->hasRole('Administrator'), fn ($query) => $query
                 ->where(fn ($person) => $person->whereKey($user->id)->orWhereIn('office_id', $ownedIds)))->get();
 
         // Include archived offices in labels only, never in the selectable office list.
-        $models = $plans->toBase()->concat($parents)->concat($people);
+        $models = $plans->toBase()->concat($people);
         $missing = $models->pluck('office_id')->filter()->unique()->diff($officeMap->keys());
         if ($missing->isNotEmpty()) {
             $officeMap = $officeMap->merge(Office::whereKey($missing->all())->get())->keyBy('id');
@@ -120,17 +154,16 @@ class CommitmentPlanningController extends Controller
             'assignedOfficeTargets' => OfficeTarget::with(['createdBy', 'evaluationCycle'])
                 ->whereNull('performance_target_id')->assignedTo($user)
                 ->latest()->orderByDesc('id')->paginate(10, pageName: 'assigned_page')->withQueryString()->fragment('assigned-targets'),
-            'parentPlans' => $parents,
+            'managesPlanning' => $managesPlanning,
+            'canCreate' => $context['canCreate'],
             'cycles' => $cycles,
             'manualEntries' => $managesPlanning ? TargetDocument::where('path', '')
                 ->when(! $user->hasRole('Administrator'), fn ($query) => $query->where('created_by', $user->id))
                 ->with(['drafts', 'evaluationCycle'])->latest()->paginate(10, pageName: 'manual_page') : null,
-            'openPlanningCycles' => $openPlanningCycles,
+            'openPlanningCycles' => $context['openPlanningCycles'],
             'offices' => $offices,
-            'planOffices' => $planOffices,
-            'setupOffices' => $managesPlanning ? $ownedOffices : collect(),
+            'setupOffices' => $setupOffices,
             'people' => $people,
-            'hasOwnedPersonnel' => $people->contains(fn ($person) => in_array($person->office_id, $ownedIds, true)),
             'myProposals' => $proposals->where('submitted_by', $user->id),
             'reviewProposals' => $proposals->where('submitted_by', '!=', $user->id),
         ]);

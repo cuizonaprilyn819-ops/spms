@@ -75,6 +75,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::post('evidence/{type}/{id}/answers', [EvidenceAnalysisController::class, 'answers'])->middleware('throttle:10,1')->name('evidence.answers');
 
     Route::get('planning', [CommitmentPlanningController::class, 'index'])->name('planning.index');
+    Route::get('planning/advanced-settings', [CommitmentPlanningController::class, 'advancedSettings'])->name('planning.advanced-settings');
     Route::post('movs/questions', [MovController::class, 'questions'])->middleware('throttle:10,1')->name('movs.questions');
     Route::get('office-target-proposals', [\App\Http\Controllers\OfficeTargetProposalController::class, 'index'])->name('office-target-proposals.index');
     Route::get('office-target-proposals/create', [\App\Http\Controllers\OfficeTargetProposalController::class, 'create'])->name('office-target-proposals.create');

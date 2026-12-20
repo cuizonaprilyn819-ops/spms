@@ -73,13 +73,16 @@ test('selection changes clear an invalid parent and select the only valid choice
     component.$nextTick = callback => callback();
     component.init();
     assert.equal(component.parentId, '5');
+    assert.equal(component.headIpcr, true);
     form.elements.office_id.value = '3';
     component.changed({ target: { name: 'office_id' } });
     assert.equal(form.elements.employee_id.value, '');
+    assert.equal(component.headIpcr, false);
     assert.equal(component.parentId, '');
     form.elements.employee_id.value = '6';
     component.changed({ target: { name: 'employee_id' } });
     assert.equal(component.parentId, '3');
+    assert.equal(component.headIpcr, false);
     form.elements.evaluation_cycle_id.value = '3';
     component.changed({ target: { name: 'evaluation_cycle_id' } });
     assert.equal(component.parentId, '');

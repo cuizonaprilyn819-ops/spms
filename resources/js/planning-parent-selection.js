@@ -31,6 +31,7 @@ export function planningParentSelection(data) {
         rootAllowed: false,
         level: '',
         needsEmployee: false,
+        headIpcr: false,
         init() { this.refresh(); },
         changed(event) {
             if (['evaluation_cycle_id', 'office_id', 'level', 'employee_id'].includes(event.target.name)) this.refresh(event);
@@ -51,6 +52,7 @@ export function planningParentSelection(data) {
                 if (self) { employeeField.value = String(self.id); employee = self; }
             }
             this.needsEmployee = this.level === 'ipcr' && !employee;
+            this.headIpcr = this.level === 'ipcr' && !!employee && sameId(office?.head_id, employee.id);
             this.rootAllowed = this.level === 'opcr' && office?.planning_level === 'office' && Boolean(period)
                 && (period.uses_university_opcr
                     ? office.organization_scope === 'university' && sameId(office.id, period.university_office_id)

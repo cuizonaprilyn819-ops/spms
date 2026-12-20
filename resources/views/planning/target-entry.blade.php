@@ -7,6 +7,10 @@
     @if($openCycles->isEmpty())
         <p class="text-sm text-slate-600">Open an evaluation period to prepare targets.</p>
     @else
+        <details id="import-targets" class="planning-card" @if($errors->has('file')) open @endif>
+            <summary>Import targets from a document</summary>
+            @include('target-documents.upload-form', ['cycles' => $openCycles, 'defaultCycleId' => $defaultCycleId])
+        </details>
         <details id="manual-entry" class="planning-card" @if(old('title')) open @endif>
             <summary>Add a target manually</summary>
             <form method="post" action="{{ route('target-drafts.manual') }}" class="planning-form">
@@ -28,10 +32,6 @@
                 <label>Source or supporting note (optional)<textarea name="source_excerpt" maxlength="5000">{{ old('source_excerpt') }}</textarea></label>
                 <button>Review target</button>
             </form>
-        </details>
-        <details id="import-targets" class="planning-card" @if($errors->has('file')) open @endif>
-            <summary>Import targets from a document</summary>
-            @include('target-documents.upload-form', ['cycles' => $openCycles, 'defaultCycleId' => $defaultCycleId])
         </details>
     @endif
     <a class="spms-button spms-button-secondary inline-flex" href="{{ route('target-documents.index') }}">

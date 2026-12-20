@@ -24,7 +24,7 @@
         <p class="spms-alert" data-tone="info">The existing Campus OPCR is already approved. New uploaded targets need a reviewed amendment, or a separate testing period with a draft OPCR. Existing targets and approvals are preserved.</p>
         @foreach($approvedPlans as $existing)<p><a class="font-semibold text-blue-800 underline" href="{{ route('planning.show', $existing) }}">Open {{ $existing->office->name }} OPCR to propose an amendment</a></p>@endforeach
         @else
-        <p>Create an OPCR draft you can edit for this period in <a class="font-semibold text-blue-800 underline" href="{{ route('planning.index') }}#new-plan">Commitment Planning</a> first.</p>
+        <p>This period has no editable OPCR. If you need to create one manually, open <a class="font-semibold text-blue-800 underline" href="{{ route('planning.advanced-settings') }}">Advanced Settings</a> and select OPCR.</p>
         @endif
     @else
         @if($plans->count() > 1)

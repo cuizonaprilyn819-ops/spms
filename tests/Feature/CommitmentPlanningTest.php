@@ -419,20 +419,52 @@ class CommitmentPlanningTest extends TestCase
             ->assertSee('My commitments')
             ->assertSee('Propose a target')
             ->assertDontSee('Import targets from a document')
+            ->assertDontSee('Advanced Settings')
+            ->assertDontSee('planningParentSelection')
             ->assertDontSee('Duties &amp; office setup', false)
             ->assertDontSee('Targets to review');
         $this->get(route('target-documents.index'))->assertForbidden();
+        $this->get(route('planning.advanced-settings'))->assertForbidden();
+        $this->getJson(route('api.planning.advanced-settings'))->assertForbidden();
 
         foreach ([$this->reviewer, $planner] as $manager) {
             $this->actingAs($manager)->get(route('planning.index'))
                 ->assertOk()
-                ->assertSee('Create OPCR or other plan')
-                ->assertSee('Import targets from a document')
+                ->assertSee('Advanced Settings')
+                ->assertSee(route('planning.advanced-settings'))
+                ->assertDontSee('Create OPCR or other plan')
+                ->assertDontSee('planningParentSelection')
+                ->assertDontSee('No valid parent plan')
+                ->assertSeeInOrder(['Import targets from a document', 'Add a target manually'])
                 ->assertDontSee('>Planning Documents<', false);
+            $this->get(route('planning.advanced-settings'))->assertOk()
+                ->assertSee('Create a commitment plan manually')->assertSee('planningParentSelection')
+                ->assertSee('action="'.route('planning.store').'"', false)
+                ->assertSee('Back to Commitment Planning');
+            $this->getJson(route('api.planning.advanced-settings'))->assertOk()
+                ->assertJsonStructure(['html'])->assertSee('planningParentSelection');
             $this->get(route('target-documents.index'))->assertOk()
                 ->assertSee('Import targets from a document')
                 ->assertSee('spms-nav-link is-active');
         }
+    }
+
+    public function test_manual_settings_follow_the_creation_window_and_keep_the_employee_scope(): void
+    {
+        $root = $this->office('office');
+        $division = $this->office('division', $root);
+        $unit = $this->office('unit', $division);
+        $employee = User::factory()->create(['office_id' => $unit->id, 'planning_duties' => 'Report service work.'])->assignRole('Employee');
+        $this->actingAs($employee)->get(route('planning.index'))->assertOk()
+            ->assertSee('Advanced Settings')->assertDontSee('planningParentSelection');
+        $settings = $this->get(route('planning.advanced-settings'))->assertOk()
+            ->assertSee('value="ipcr" selected', false)->assertDontSee('value="opcr"', false);
+        $this->assertSame([$employee->id], $settings->viewData('people')->modelKeys());
+        $this->assertSame($unit->id, $settings->viewData('planOffices')->sole()->id);
+        $this->cycle->update(['pcr_creation_closes_at' => now()->subMinute()]);
+        $this->get(route('planning.index'))->assertOk()->assertDontSee('Advanced Settings');
+        $this->get(route('planning.advanced-settings'))->assertForbidden();
+        $this->assertDatabaseCount('commitment_plans', 0);
     }
 
     public function test_new_period_activation_is_explicit_and_old_periods_stay_legacy(): void
@@ -443,7 +475,10 @@ class CommitmentPlanningTest extends TestCase
         $this->assertTrue($period->fresh()->planning_enabled);
         $old = EvaluationCycle::create(['year' => 2025, 'semester' => '1st Semester', 'status' => 'closed']);
         $this->assertFalse($old->planning_enabled);
-        $this->actingAs($office->head)->get(route('planning.index'))->assertOk()->assertSee('Create a commitment plan');
+        $this->actingAs($office->head)->get(route('planning.index'))->assertOk()
+            ->assertSee('Advanced Settings')->assertDontSee('Create a commitment plan');
+        $this->get(route('planning.advanced-settings'))->assertOk()->assertSee('Create a commitment plan manually')
+            ->assertDontSee('Import targets from a document')->assertDontSee($old->label);
         $this->actingAs($this->reviewer)->getJson('/api/planning')->assertOk()->assertJsonStructure(['html']);
     }
 
