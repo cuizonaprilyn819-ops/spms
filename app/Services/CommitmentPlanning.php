@@ -66,7 +66,7 @@ class CommitmentPlanning
     public function createPlan(User $actor, EvaluationCycle $cycle, Office $office, string $level, ?CommitmentPlan $parent, ?User $employee = null, ?string $reason = null, bool $documentAssignment = false): CommitmentPlan
     {
         if ($level !== 'ipcr' && ! $actor->hasAnyRole(['Administrator', 'Planning Officer'])) {
-            abort_unless($level === $actor->organizationalReportType(), 403, 'Prepare the organizational report assigned to your role and office level.');
+            abort_unless($level === $actor->planningCommitmentType(), 403, 'Prepare the organizational report assigned to your role and office level.');
         }
         $reviewOnAssignment = $documentAssignment && DB::transactionLevel() > 0 && $level === 'opcr' && !$parent
             && $office->organization_scope === 'campus' && $actor->hasRole('Planning Officer');

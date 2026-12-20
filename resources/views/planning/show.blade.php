@@ -5,6 +5,7 @@
 @if($needsAssignmentPublication ?? false)<p class="spms-alert" data-tone="info">The Planning Officer needs to activate approval for these older assignments once, using Approve existing assigned commitments on the uploaded document. You do not need to submit another commitment review. After activation, accept your targets and upload your accomplishment with MOV.</p>@endif
 @php
     $campusReview = $plan->level === 'opcr' && $plan->report->internalReviewOnly();
+    $generationType = $plan->generationTypeFor(auth()->user());
     $canReviewOffice = !auth()->user()->hasRole('Campus Director') || app(\App\Services\TargetHierarchy::class)->isParentOfficeHead(auth()->user(), $plan->office);
     $canRateTargets = ($plan->isPlannerAssigned() ? $plan->isAssignedReviewer(auth()->user()) : auth()->id() === $plan->reviewer_id)
         && $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isFinished()
@@ -20,10 +21,10 @@
 @if($plan->parent)<a href="{{ route('planning.show',$plan->parent) }}" class="text-blue-700 underline">Parent: {{ strtoupper($plan->parent->level) }} #{{ $plan->parent_id }}</a>
 @endif
 @if($plan->head_exception_reason)<p>Head’s reporting path: {{ $plan->head_exception_reason }}</p>
-@endif</div><div class="space-x-3">@if($campusReview)
+@endif</div><div class="space-x-3">@if($campusReview && $generationType === 'opcr')
 <a class="text-blue-700 underline" href="{{ route('reports.pdf',['type'=>'opcr','plan'=>$plan->id,'mode'=>$plan->report->isFinished() ? 'final' : 'draft']) }}">OPCR PDF</a>
 <a class="text-blue-700 underline" href="{{ route('reports.excel',['type'=>'opcr','plan'=>$plan->id,'mode'=>$plan->report->isFinished() ? 'final' : 'draft']) }}">OPCR Excel</a>
-@else
+@elseif(!$campusReview)
 <a class="text-blue-700 underline" href="{{ route('planning.export',[$plan,'pdf']) }}">PDF</a><a class="text-blue-700 underline" href="{{ route('planning.export',[$plan,'excel']) }}">Excel</a>
 @endif</div></div>
 @if($canManage && $plan->state==='draft' && !($needsAssignmentPublication ?? false))<form class="planning-form" method="post" action="{{ route('planning.transition',[$plan,'submit']) }}">
@@ -60,12 +61,12 @@
 @endif
 @if($plan->agreed_at)<p class="mt-3">Targets accepted {{ $plan->agreed_at->format('M d, Y H:i') }}.</p>
 @endif
-@if($plan->state==='approved' && ($responsible || $canManage || $canRateTargets))
+@if($plan->state==='approved' && ($responsible || $canManage || $canRateTargets) && $generationType)
     <div class="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4">
         <div class="flex flex-wrap gap-2">
-            <a class="spms-button spms-button-primary" href="{{ route('reports.show', ['type'=>$plan->level,'plan'=>$plan->id,'mode'=>'draft']) }}">Generate {{ strtoupper($plan->level) }} draft</a>
-            <a class="spms-button spms-button-secondary" href="{{ route('reports.show', ['type'=>$plan->level,'plan'=>$plan->id,'mode'=>'final']) }}">Final {{ strtoupper($plan->level) }}</a>
-            @if($plan->report->isFinished())
+            <a class="spms-button spms-button-primary" href="{{ route('reports.show', ['type'=>$generationType,'plan'=>$plan->id,'mode'=>'draft']) }}">Generate {{ strtoupper($generationType) }} draft</a>
+            <a class="spms-button spms-button-secondary" href="{{ route('reports.show', ['type'=>$generationType,'plan'=>$plan->id,'mode'=>'final']) }}">Final {{ strtoupper($generationType) }}</a>
+            @if($plan->report->isFinished() && $generationType === $plan->level)
                 <a class="spms-button spms-button-secondary" href="{{ route('reports.finished', [$plan->level,$plan->report_id]) }}">Open finished {{ strtoupper($plan->level) }}</a>
             @endif
         </div>

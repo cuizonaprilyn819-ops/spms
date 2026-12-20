@@ -10,14 +10,14 @@ use Illuminate\Support\Collection;
 
 class OrganizationalSchoolFormat
 {
-    public function data(Upcr|Dpcr|Opcr $report, Collection $targets, array $matrix): array
+    public function data(Upcr|Dpcr|Opcr $report, Collection $targets, array $matrix, ?string $formType = null): array
     {
         $campus = $report instanceof Opcr;
-        $division = $campus || $report instanceof Dpcr;
+        $division = $campus || ($report instanceof Dpcr && $formType !== 'upcr');
         $office = $report->commitmentPlan?->office ?? ($campus ? $report->office : $report->responsibleOffice());
         $employee = $campus ? ($office?->head ?? $report->preparedBy) : $report->employee;
         $parent = $office?->parentOffice;
-        $opcr = $campus ? $report : ($division ? $report->opcr : $report->campusOpcr());
+        $opcr = $campus ? $report : ($report instanceof Dpcr ? $report->opcr : $report->campusOpcr());
         $cycle = $report->commitmentPlan?->cycle ?? $opcr?->evaluationCycle;
         $parentHead = $campus ? null : ($report->approvedBy ?? $parent?->head ?? ($division ? $opcr?->office?->head : null));
         $position = $employee?->positionTitle?->title ?? ($campus && $employee?->hasRole('Campus Director') ? 'Campus Director' : '');

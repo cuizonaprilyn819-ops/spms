@@ -26,7 +26,7 @@
                 <h3 id="generate-heading" class="text-lg font-bold">Generate a report</h3>
                 <p class="mt-1 text-sm text-slate-500">Choose Draft for all assigned targets, or Final for rated targets after review and any required approval. Open the report name to check progress.</p>
                 <div class="spms-report-options" data-action-plain>
-                    @foreach($reports as $type => $title)
+                    @foreach($generationTypes as $type => $title)
                         @php
                             [$level, $icon] = match($type) {
                                 'opcr' => ['Office', 'offices'], 'dpcr' => ['Division', 'planning'],
@@ -56,25 +56,36 @@
                 <p class="mt-1 text-sm text-slate-500">Open an existing form{{ Auth::user()->office_id ? ' or prepare a new one for your role' : ' to review its details' }}.</p>
                 <div class="mt-4 grid gap-4 {{ count($myReportTypes) > 1 ? 'lg:grid-cols-2' : '' }}">
                     @foreach ($myReportTypes as $type => $label)
+                        @php($linkedPlans = $type === 'upcr' ? $officePlans : collect())
                         <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                             <div class="flex flex-wrap items-start justify-between gap-3">
                                 <div>
-                                    <h4 class="text-base font-bold text-spms-ink">{{ strtoupper($type) }} <span class="spms-form-count">{{ number_format($myReports[$type]->total()) }} {{ Str::plural('form', $myReports[$type]->total()) }}</span></h4>
+                                    @php($formCount = $myReports[$type]->total() + $linkedPlans->count())
+                                    <h4 class="text-base font-bold text-spms-ink">{{ strtoupper($type) }} <span class="spms-form-count">{{ number_format($formCount) }} {{ Str::plural('form', $formCount) }}</span></h4>
                                     <p class="mt-1 text-sm text-slate-500">{{ $label }}</p>
                                 </div>
-                                @if(Auth::user()->office_id)
+                                @if($linkedPlans->isNotEmpty())
+                                    <a href="{{ route('planning.show', $linkedPlans->first()->commitmentPlan) }}" class="spms-button spms-button-primary">Open office plan</a>
+                                @elseif(Auth::user()->office_id)
                                     <a href="{{ route($type.'s.create') }}" class="rounded-lg bg-spms-navy px-4 py-2 text-sm font-semibold text-white hover:bg-spms-navy-hover">Prepare {{ strtoupper($type) }}</a>
                                 @endif
                             </div>
                             <div class="mt-4 divide-y divide-slate-100 border-t border-slate-100">
-                                @forelse ($myReports[$type] as $report)
+                                @foreach ($linkedPlans as $source)
+                                    <a href="{{ route('planning.show', $source->commitmentPlan) }}" class="flex items-center justify-between gap-3 py-3 text-sm text-spms-navy">
+                                        <span>UPCR · {{ $source->commitmentPlan->cycle->label }}<small class="block">Uses your office’s existing division-level commitments.</small></span>
+                                        <span class="spms-badge">{{ ucfirst($source->status) }}</span>
+                                    </a>
+                                @endforeach
+                                @foreach ($myReports[$type] as $report)
                                     <a href="{{ route($type.'s.show', $report) }}" class="flex items-center justify-between gap-3 py-3 text-sm hover:text-spms-navy">
                                         <span class="min-w-0 truncate font-semibold text-spms-ink">{{ $report->title }}</span>
                                         <span class="spms-badge shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-600" data-tone="{{ match($report->status) { 'approved', 'finalized' => 'success', 'returned' => 'warning', 'submitted', 'resubmitted' => 'info', default => 'neutral' } }}">{{ $report->status }}</span>
                                     </a>
-                                @empty
+                                @endforeach
+                                @if (!$formCount)
                                     <p class="py-4 text-sm text-slate-500">No {{ strtoupper($type) }} forms yet.</p>
-                                @endforelse
+                                @endif
                             </div>
                             @if ($myReports[$type]->hasPages())
                                 <div class="mt-3">{{ $myReports[$type]->links() }}</div>

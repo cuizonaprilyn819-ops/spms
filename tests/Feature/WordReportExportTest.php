@@ -118,7 +118,7 @@ class WordReportExportTest extends TestCase
         $this->assertStringNotContainsString('UNCLASSIFIED TARGETS', $html);
     }
 
-    public function test_supervisor_can_only_export_legacy_ipcrs_from_managed_offices(): void
+    public function test_supervisor_generates_a_personal_ipcr_and_can_download_managed_finished_copies(): void
     {
         $this->seed(RoleSeeder::class);
         $office = Office::factory()->create(['campus' => 6]);
@@ -141,13 +141,17 @@ class WordReportExportTest extends TestCase
         $this->actingAs($supervisor);
         $this->get(route('reports.index', ['type' => 'ipcr']))->assertOk()
             ->assertSee($managedReport->title)->assertDontSee($outsideReport->title);
+        $personal = Ipcr::factoryLike()->create(['upcr' => $managedReport->upcr,
+            'employee' => $supervisor, 'success_indicators' => 'Personal indicator']);
         $bulk = $this->get(route('reports.word', 'ipcr'))->assertOk();
         $xml = $this->documentXml($bulk->getContent());
-        $this->assertStringContainsString('Managed office indicator', $xml);
+        $this->assertStringContainsString('Personal indicator', $xml);
+        $this->assertStringNotContainsString('Managed office indicator', $xml);
         $this->assertStringNotContainsString('Outside office indicator', $xml);
-        $this->assertSame([$managedReport->id], ReportGeneration::latest('id')->first()->record_ids);
+        $this->assertSame([$personal->id], ReportGeneration::latest('id')->first()->record_ids);
 
-        $this->get(route('reports.finished.word', ['ipcr', $managedReport->id]))->assertOk();
+        $copy = $this->get(route('reports.finished.word', ['ipcr', $managedReport->id]))->assertOk();
+        $this->assertStringContainsString('Managed office indicator', $this->documentXml($copy->getContent()));
         $this->get(route('reports.finished.word', ['ipcr', $outsideReport->id]))->assertNotFound();
         $this->get(route('ipcrs.show', $outsideReport))->assertForbidden();
     }

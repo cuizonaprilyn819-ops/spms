@@ -46,8 +46,32 @@ class User extends Authenticatable
     {
         if ($this->hasRole('Campus Director')) return 'opcr';
         if ($this->hasRole('Division Head')) return 'dpcr';
-        if ($this->hasRole('Unit Head')) return 'upcr';
-        if (! $this->hasAnyRole(['Supervisor', 'Unit Head', 'Division Head', 'HR', 'HR Head', 'Planning Officer', 'Campus Director'])) return null;
+        if ($this->hasAnyRole(['Unit Head', 'Supervisor', 'HR', 'HR Head', 'Planning Officer'])) return 'upcr';
+
+        return null;
+    }
+
+    /** The active appointment determines personal PCRs. Reviewing a plan grants no extra types. */
+    public function canGeneratePcr(string $type): bool
+    {
+        return $type === 'ipcr' || $type === $this->organizationalReportType()
+            || ($this->hasRole('Administrator') && in_array($type, ['opcr', 'dpcr', 'upcr'], true));
+    }
+
+    public function canUseOfficePlanForUpcr(): bool
+    {
+        return $this->organizationalReportType() === 'upcr' && ! $this->hasRole('Administrator')
+            && $this->office_id && $this->office?->head_id === $this->id
+            && $this->office->planning_level === 'division';
+    }
+
+    /** Keep the verified office hierarchy for cascading, including older Supervisor accounts. */
+    public function planningCommitmentType(): ?string
+    {
+        if ($this->hasAnyRole(['Campus Director', 'Division Head', 'Unit Head'])
+            || ! $this->hasAnyRole(['Supervisor', 'HR', 'HR Head', 'Planning Officer'])) {
+            return $this->organizationalReportType();
+        }
         if ($this->office?->planning_level === 'unit') return 'upcr';
         if (in_array($this->office?->planning_level, ['office', 'division'], true)) return 'dpcr';
         return $this->office_id && Office::where('parent_office_id', $this->office_id)->exists() ? 'dpcr' : 'upcr';
@@ -55,20 +79,7 @@ class User extends Authenticatable
 
     public function canPrepareOrganizationalReport(string $type): bool
     {
-        if (! $this->office_id) {
-            return false;
-        }
-        if ($type === 'opcr') {
-            return $this->hasRole('Campus Director');
-        }
-        if (! in_array($type, ['dpcr', 'upcr'], true)
-            || ! $this->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR', 'HR Head', 'Planning Officer'])) {
-            return false;
-        }
-
-        return ! $this->hasAnyRole(['Division Head', 'Unit Head'])
-            || $this->hasAnyRole(['Administrator', 'Planning Officer', 'HR', 'HR Head'])
-            || $this->organizationalReportType() === $type;
+        return $this->office_id && $type === $this->organizationalReportType();
     }
 
     public function scopeOfficeHeads(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder

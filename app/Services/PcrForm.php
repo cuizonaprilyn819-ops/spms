@@ -92,7 +92,7 @@ class PcrForm
             $schoolFormat = array_replace($schoolFormat, ['approval_date' => '', 'average' => '', 'adjectival' => '', 'comments' => '']);
         }
         if ($schoolPdf && (in_array($type, ['upcr', 'dpcr'], true) || ($type === 'opcr' && ($draft || $ratedOnly)))) {
-            $schoolFormat = app(\App\Services\OrganizationalSchoolFormat::class)->data($record, $targetLines, $matrix);
+            $schoolFormat = app(\App\Services\OrganizationalSchoolFormat::class)->data($record, $targetLines, $matrix, $type);
         }
 
         if (($draft || $partial) && $schoolFormat) {

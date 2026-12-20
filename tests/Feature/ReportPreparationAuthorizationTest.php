@@ -27,13 +27,13 @@ class ReportPreparationAuthorizationTest extends TestCase
 
         $allowed = [
             'Campus Director' => ['opcrs.create', 'ipcrs.create'],
-            'HR Head' => ['dpcrs.create', 'upcrs.create', 'ipcrs.create'],
-            'Supervisor' => ['dpcrs.create', 'upcrs.create', 'ipcrs.create'],
+            'HR Head' => ['upcrs.create', 'ipcrs.create'],
+            'Supervisor' => ['upcrs.create', 'ipcrs.create'],
             'Employee' => ['ipcrs.create'],
             'Administrator' => [], // An administrator without an office cannot prepare a personal IPCR.
-            'HR' => ['dpcrs.create', 'upcrs.create', 'ipcrs.create'],
+            'HR' => ['upcrs.create', 'ipcrs.create'],
             'HRM Office II' => ['ipcrs.create'],
-            'Planning Officer' => ['dpcrs.create', 'upcrs.create', 'ipcrs.create'],
+            'Planning Officer' => ['upcrs.create', 'ipcrs.create'],
         ];
 
         foreach ($allowed as $role => $routes) {

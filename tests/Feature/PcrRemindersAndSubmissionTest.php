@@ -224,8 +224,9 @@ class PcrRemindersAndSubmissionTest extends TestCase
         $directorOffice = Office::factory()->create(['campus' => 6, 'is_active' => true]);
         $director = User::factory()->create(['office_id' => $directorOffice->id])->assignRole('Campus Director');
         $this->actingAs($director)->post(route('opcrs.store'), ['office_id' => $directorOffice->id, 'evaluation_cycle_id' => $cycle->id, 'title' => 'Late OPCR'])->assertSessionHasErrors('evaluation_cycle_id');
-        $this->actingAs($head)->post(route('dpcrs.store'), ['opcr_id' => $dpcr->opcr_id, 'employee_id' => $staff->id, 'title' => 'Late DPCR'])->assertSessionHasErrors('evaluation_cycle_id');
-        $this->post(route('upcrs.store'), ['dpcr_id' => $dpcr->id, 'employee_id' => $head->id, 'title' => 'Late UPCR'])->assertSessionHasErrors('evaluation_cycle_id');
+        $division = User::factory()->create(['office_id' => $office->id])->assignRole('Division Head');
+        $this->actingAs($division)->post(route('dpcrs.store'), ['opcr_id' => $dpcr->opcr_id, 'employee_id' => $staff->id, 'title' => 'Late DPCR'])->assertSessionHasErrors('evaluation_cycle_id');
+        $this->actingAs($head)->post(route('upcrs.store'), ['dpcr_id' => $dpcr->id, 'employee_id' => $head->id, 'title' => 'Late UPCR'])->assertSessionHasErrors('evaluation_cycle_id');
         $upcr = Upcr::create(['dpcr_id' => $dpcr->id, 'employee_id' => $head->id, 'title' => 'Existing UPCR', 'prepared_by' => $head->id, 'status' => 'approved']);
         $this->actingAs($staff)->post(route('ipcrs.store'), ['upcr_id' => $upcr->id, 'title' => 'Late IPCR'])->assertSessionHasErrors('evaluation_cycle_id');
         $this->assertDatabaseCount('opcrs', 1);

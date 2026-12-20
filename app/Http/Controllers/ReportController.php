@@ -8,6 +8,7 @@ use App\Models\Opcr;
 use App\Models\ReportGeneration;
 use App\Models\Upcr;
 use App\Services\ApprovedPcrRatings;
+use App\Services\PcrCompliance;
 use App\Services\PcrForm;
 use App\Services\CommitmentPlanning;
 use App\Services\PlanningOrganization;
@@ -46,17 +47,19 @@ class ReportController extends Controller
         $isAdmin = $user->hasRole('Administrator');
         // Keep personal preparation available to administrators who also hold an office or staff role.
         $myReportTypes = $isAdmin && ! $user->office_id && $user->roles->count() === 1 ? [] : $this->myReportTypes();
-        $myReports = collect($myReportTypes)->mapWithKeys(function ($label, $type) {
-            $model = self::MODELS[$type];
-            $query = $model::query()->where('prepared_by', request()->user()->id);
-            if ($type === 'ipcr') {
-                $query->orWhere('employee_id', request()->user()->id);
+        $myReports = collect($myReportTypes)->mapWithKeys(function ($label, $type) use ($user) {
+            $query = $this->personalRecords($type);
+            if ($user->hasRole('Administrator')) {
+                $query->where(fn ($own) => $own->where('prepared_by', $user->id)
+                    ->when($type === 'ipcr', fn ($q) => $q->orWhere('employee_id', $user->id)));
             }
 
             return [$type => $query->latest('updated_at')->paginate(10, ['*'], $type.'_page')->withQueryString()];
         });
 
-        $reports = request()->user()->usesMyReports() ? ['ipcr' => 'My IPCR Report'] : $this->titles;
+        // Access to an existing finished copy is independent of generating a new PCR.
+        $reports = $user->usesMyReports() ? ['ipcr' => 'My IPCR Report'] : $this->titles;
+        $generationTypes = array_filter($this->titles, $user->canGeneratePcr(...), ARRAY_FILTER_USE_KEY);
         $selectedType = request()->query('type');
         abort_if($selectedType !== null && (! is_string($selectedType) || ! array_key_exists($selectedType, $reports)), 404);
 
@@ -94,6 +97,10 @@ class ReportController extends Controller
                 ->with('preparedBy')->get()->map(fn ($report) => ['type' => $type, 'report' => $report]))
                 ->sortByDesc('report.approved_at')->values() : collect(),
             'reports' => $reports,
+            'generationTypes' => $generationTypes,
+            'officePlans' => $user->canUseOfficePlanForUpcr()
+                ? app(PcrCompliance::class)->officePlanForUpcr($user)->with('commitmentPlan.cycle')->get()
+                : collect(),
             'myReportTypes' => $myReportTypes,
             'myReports' => $myReports,
             'finishedCounts' => $finishedCounts,
@@ -271,9 +278,15 @@ class ReportController extends Controller
     private function reportData(string $type, bool $export = false, ?int $finishedId = null, bool $schoolPdf = false): array
     {
         abort_unless(array_key_exists($type, $this->titles), 404);
-        abort_if(request()->user()->usesMyReports() && $type !== 'ipcr', 403);
+        $viewer = request()->user();
+        if ($finishedId === null) {
+            abort_unless($viewer->canGeneratePcr($type), 403);
+        } else {
+            abort_if($viewer->usesMyReports() && $type !== 'ipcr', 403);
+        }
 
-        $query = $this->records($type);
+        $query = $finishedId === null ? $this->personalRecords($type) : $this->records($type);
+        $selectedPlan = null;
         if ($finishedId === null && request()->filled('plan')) {
             $selectedPlan = request()->query('plan');
             abort_unless(is_scalar($selectedPlan) && ctype_digit((string) $selectedPlan) && (int) $selectedPlan > 0, 404);
@@ -283,7 +296,14 @@ class ReportController extends Controller
             $model = self::MODELS[$type];
             $query->whereKey($finishedId)->whereIn('status', $model::finishedStatuses());
         }
-        $records = $query->get();
+        $records = $query->with('commitmentPlan')->get()->toBase();
+        if ($finishedId === null && $type === 'upcr' && $viewer->canUseOfficePlanForUpcr()) {
+            // Render the active office commitment with UPCR columns. Keep the original plan and approval history.
+            $direct = app(PcrCompliance::class)->officePlanForUpcr($viewer)->with('commitmentPlan')
+                ->when($selectedPlan, fn ($q) => $q->whereHas('commitmentPlan', fn ($p) => $p->whereKey($selectedPlan)))
+                ->get();
+            $records = $records->concat($direct);
+        }
         $records = $records->filter(fn ($record) => ! $record->commitmentPlan || app(PlanningOrganization::class)->canView(request()->user(), $record->commitmentPlan));
         abort_if(($finishedId !== null || request()->filled('plan')) && $records->isEmpty(), 404);
         $combineAssignedTargets = $type === 'ipcr' && $finishedId === null;
@@ -341,12 +361,36 @@ class ReportController extends Controller
             'generated_by' => request()->user()->id,
             'report_type' => $type,
             'format' => ! $export ? 'preview' : (request()->routeIs('reports.word', 'reports.finished.word') ? 'word' : (request()->routeIs('reports.*.pdf', 'reports.pdf') ? 'pdf' : 'excel')),
-            'record_ids' => ($ratedOnly ? $formRecords : $records)->pluck('id')->values()->all(),
+            'record_ids' => ($ratedOnly ? $formRecords : $records)
+                ->map(fn ($record) => $type === 'upcr' && $record instanceof Dpcr ? 'dpcr:'.$record->id : $record->id)
+                ->values()->all(),
             'snapshot' => $data,
             'ip_address' => request()->ip(),
         ]);
 
         return $data;
+    }
+
+    /** Reviewer visibility and personal generation are separate. Always retain the underlying access scopes. */
+    private function personalRecords(string $type): Builder
+    {
+        $viewer = request()->user();
+        $query = $this->records($type);
+        if ($viewer->hasRole('Administrator')) return $query;
+        if ($type === 'ipcr') {
+            return $query->where('employee_id', $viewer->id)
+                ->when($viewer->secondaryOfficeAppointment, fn ($q) => $q->forReportOffices([$viewer->office_id]));
+        }
+
+        $officeId = $viewer->office_id ?? 0;
+        return $query->where(function ($reports) use ($officeId, $type) {
+            $reports->whereHas('commitmentPlan', fn ($plan) => $plan->where('office_id', $officeId))
+                ->orWhere(function ($legacy) use ($officeId, $type) {
+                    $legacy->whereDoesntHave('commitmentPlan');
+                    if ($type === 'opcr') $legacy->where('office_id', $officeId);
+                    else $legacy->forReportOffices([$officeId]);
+                });
+        });
     }
 
     private function records(string $type): Builder
@@ -467,7 +511,7 @@ class ReportController extends Controller
 
         return [
             strtoupper($type),
-            (string) $record->title,
+            $type === 'upcr' && $record instanceof Dpcr ? 'UPCR · '.$record->commitmentPlan->office->name : (string) $record->title,
             app(PcrForm::class)->cycleLabel($type, $record),
             app(PcrForm::class)->officeLabel($type, $record),
             app(PcrForm::class)->employeeLabel($type, $record),

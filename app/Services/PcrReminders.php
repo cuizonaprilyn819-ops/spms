@@ -34,9 +34,6 @@ class PcrReminders
         foreach ($users as $user) {
             $types = $this->compliance->requiredReports($user);
             $isHead = (int) $user->office->head_id === $user->id || (! $user->office->head_id && $user->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR Head']));
-            if (! $cycle->planning_enabled && ! $user->hasRole('Division Head') && $isHead && $assignedOffices->has($user->office_id) && ! in_array('upcr', $types)) {
-                $types[] = 'upcr';
-            }
             foreach ($types as $type) {
                 $missingCreation = $this->compliance->missing($type, $user, $cycle);
                 $missingOfficeUpcr = $type === 'upcr' && $isHead && $assignedOffices->has($user->office_id) && $missingCreation;

@@ -23,6 +23,20 @@ class CommitmentPlan extends Model
         return $this->responsibleUserId() === $actor->id && $actor->office_id === $this->office_id;
     }
 
+    /** An office can be attached directly to campus at the division tier of the cascade. */
+    public function generationTypeFor(User $actor): ?string
+    {
+        if ($actor->hasRole('Administrator')) return $this->level;
+        if ($this->office_id !== $actor->office_id) return null;
+        if ($this->level === 'ipcr') return $this->employee_id === $actor->id ? 'ipcr' : null;
+        if ($this->level === 'dpcr' && $actor->canUseOfficePlanForUpcr() && $this->belongsToActiveRecipient($actor)) {
+            return $this->cycle->isOpen() && $this->cycle->planning_enabled && $this->report->employee_id === $actor->id
+                && $this->report->office_id === $this->office_id ? 'upcr' : null;
+        }
+
+        return $actor->canGeneratePcr($this->level) ? $this->level : null;
+    }
+
     public function isAssignedReviewer(User $actor): bool
     {
         return $this->isPlannerAssigned() && $this->reviewer_id === $actor->id

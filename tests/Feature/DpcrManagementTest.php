@@ -14,13 +14,13 @@ class DpcrManagementTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_supervisors_can_create_dpcrs_linked_to_opcrs(): void
+    public function test_division_heads_can_create_dpcrs_linked_to_opcrs(): void
     {
         $this->seed(RoleSeeder::class);
 
         $office = Office::factory()->create();
         $user = User::factory()->create(['office_id' => $office->id]);
-        $user->assignRole('Supervisor');
+        $user->assignRole('Division Head');
         $employee = User::factory()->create(['office_id' => $office->id]);
         $opcr = Opcr::factoryLike()->create(['office' => $office, 'status' => Opcr::STATUS_APPROVED]);
 
@@ -121,7 +121,7 @@ class DpcrManagementTest extends TestCase
 
         $office = Office::factory()->create();
         $user = User::factory()->create(['office_id' => $office->id]);
-        $user->assignRole('Supervisor');
+        $user->assignRole('Division Head');
         $employee = User::factory()->create(['office_id' => $office->id]);
         $opcr = Opcr::factoryLike()->create(['office' => $office, 'status' => Opcr::STATUS_APPROVED]);
 
@@ -151,7 +151,7 @@ class DpcrManagementTest extends TestCase
         $office = Office::factory()->create();
         $otherOffice = Office::factory()->create();
         $head = User::factory()->create(['office_id' => $office->id]);
-        $head->assignRole('Supervisor');
+        $head->assignRole('Division Head');
         $employee = User::factory()->create(['office_id' => $office->id]);
         $otherEmployee = User::factory()->create(['office_id' => $otherOffice->id]);
         $approvedOpcr = Opcr::factoryLike()->create(['office' => $office, 'status' => Opcr::STATUS_APPROVED, 'title' => 'Assigned Office Target']);
@@ -170,14 +170,14 @@ class DpcrManagementTest extends TestCase
             ->assertDontSee($otherEmployee->name);
     }
 
-    public function test_office_heads_cannot_assign_another_offices_target_or_employee(): void
+    public function test_division_heads_cannot_assign_another_offices_target_or_employee(): void
     {
         $this->seed(RoleSeeder::class);
 
         $office = Office::factory()->create();
         $otherOffice = Office::factory()->create();
         $head = User::factory()->create(['office_id' => $office->id]);
-        $head->assignRole('Supervisor');
+        $head->assignRole('Division Head');
         $otherEmployee = User::factory()->create(['office_id' => $otherOffice->id]);
         $opcr = Opcr::factoryLike()->create(['office' => $office, 'status' => Opcr::STATUS_APPROVED]);
 

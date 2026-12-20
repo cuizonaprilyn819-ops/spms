@@ -6,7 +6,7 @@
 
     @php
         $levels = $managesPlanning ? collect(['opcr', 'dpcr', 'upcr', 'ipcr'])
-            : collect([$user->organizationalReportType(), 'ipcr'])->filter();
+            : collect([$user->planningCommitmentType(), 'ipcr'])->filter();
         $defaultOffice = $planOffices->firstWhere('id', $user->office_id)
             ?? $planOffices->firstWhere('planning_level', 'office') ?? $planOffices->first();
         $officeLevel = ['office' => 'opcr', 'division' => 'dpcr', 'unit' => 'upcr'][$defaultOffice->planning_level] ?? 'ipcr';

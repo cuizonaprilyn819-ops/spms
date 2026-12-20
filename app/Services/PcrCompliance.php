@@ -41,6 +41,11 @@ class PcrCompliance
 
     public function reports(string $type, User $user, EvaluationCycle $cycle)
     {
+        if ($type === 'upcr' && $cycle->planning_enabled && $user->canUseOfficePlanForUpcr()) {
+            $officeReport = $this->officePlanForUpcr($user)
+                ->whereHas('commitmentPlan', fn ($plan) => $plan->where('evaluation_cycle_id', $cycle->id));
+            if ((clone $officeReport)->exists()) return $officeReport;
+        }
         $class = self::REPORTS[$type];
         $query = $class::query()->where(function ($q) use ($type, $user) {
             if ($type === 'opcr') {
@@ -67,6 +72,16 @@ class PcrCompliance
                 });
             });
         });
+    }
+
+    /** Use only the responsible head's own planning record. Never convert an archived DPCR. */
+    public function officePlanForUpcr(User $user): \Illuminate\Database\Eloquent\Builder
+    {
+        return Dpcr::where('employee_id', $user->id)->where('office_id', $user->office_id)
+            ->whereHas('commitmentPlan', fn ($plan) => $plan->where('level', 'dpcr')
+                ->where('office_id', $user->office_id)->whereNull('employee_id')
+                ->whereHas('cycle', fn ($cycle) => $cycle->where('planning_enabled', true)
+                    ->where('status', EvaluationCycle::STATUS_OPEN)));
     }
 
     public function missing(string $type, User $user, EvaluationCycle $cycle, bool $submission = false): bool
