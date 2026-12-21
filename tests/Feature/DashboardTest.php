@@ -148,6 +148,10 @@ class DashboardTest extends TestCase
             ->assertSee('All SPMS records at a glance')
             ->assertDontSee('My Assigned Targets')
             ->assertDontSee(route('my-targets.index'))
+            ->assertDontSee('My Reports')
+            ->assertDontSee('My reports')
+            ->assertDontSee('href="'.route('reports.index').'"', false)
+            ->assertSee('Monitor targets across offices')
             ->assertSee('Office Targets')
             ->assertSee('System totals')
             ->assertSee('System distributions')
@@ -174,7 +178,8 @@ class DashboardTest extends TestCase
             'evidence' => ['path' => 'training.png', 'attachments' => [['path' => 'attendance.png']]],
         ]);
 
-        $response = $this->actingAs($admin)->get(route('dashboard'))->assertOk();
+        $response = $this->actingAs($admin)->get(route('dashboard'))->assertOk()
+            ->assertDontSee('My Assigned Targets')->assertDontSee('My Reports');
         $charts = collect($response->viewData('charts'))->pluck('values', 'title');
         $this->assertSame(1, $charts['Performance records']['UPCR']);
         $this->assertSame(array_sum($charts['Performance records']), array_sum($charts['Report status']));
@@ -234,14 +239,17 @@ class DashboardTest extends TestCase
         $other = Office::factory()->activeForCampus()->create();
         $user = User::factory()->create(['office_id' => $primary->id])->assignRole('Administrator');
         $user->secondaryOfficeAppointment()->create(['office_id' => $other->id, 'role_id' => $employee->id]);
-        $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertDontSee('My Assigned Targets')
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()
+            ->assertDontSee('My Assigned Targets')->assertDontSee('My Reports')
             ->assertSee('Manage personnel')->assertSee('Switch to secondary office');
         $this->post(route('office-appointment.update'), ['secondary' => 1])->assertRedirect(route('dashboard'));
         $this->get(route('dashboard'))->assertOk()->assertSee('Secondary office · Employee workspace')
-            ->assertSee('My Assigned Targets')->assertDontSee('Manage personnel')->assertDontSee('System totals');
+            ->assertSee('My Assigned Targets')->assertSee('My Reports')
+            ->assertDontSee('Manage personnel')->assertDontSee('System totals');
         $other->update(['is_active' => false]);
         $this->get(route('dashboard'))->assertOk()->assertSessionMissing('use_secondary_office')
-            ->assertDontSee('Switch to secondary office')->assertDontSee('My Assigned Targets')->assertSee('Manage personnel');
+            ->assertDontSee('Switch to secondary office')->assertDontSee('My Assigned Targets')
+            ->assertDontSee('My Reports')->assertSee('Manage personnel');
         $this->post(route('office-appointment.update'), ['secondary' => 1])->assertForbidden();
     }
 
@@ -258,15 +266,19 @@ class DashboardTest extends TestCase
 
     public function test_each_personnel_role_can_open_its_dashboard(): void
     {
-        foreach (['Campus Director', 'Planning Officer', 'Supervisor', 'HR Head', 'HR', 'HRM Office II', 'Employee'] as $roleName) {
+        foreach (['Campus Director', 'Planning Officer', 'Division Head', 'Unit Head', 'Supervisor', 'HR Head', 'HR', 'HRM Office II', 'Employee'] as $roleName) {
             Role::firstOrCreate(['name' => $roleName]);
             $user = User::factory()->create();
             $user->assignRole($roleName);
 
-            $this->actingAs($user)->get(route('dashboard'))
+            $page = $this->actingAs($user)->get(route('dashboard'))
                 ->assertOk()
                 ->assertSee($roleName.' workspace')
+                ->assertSee('My Reports')
                 ->assertSee('Target Accomplishment Status');
+            if ($roleName !== 'HRM Office II') {
+                $page->assertSee('My Assigned Targets');
+            }
         }
     }
 

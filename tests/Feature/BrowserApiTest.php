@@ -43,6 +43,19 @@ class BrowserApiTest extends TestCase
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
     }
 
+    public function test_admin_navigation_has_no_personal_shortcuts_after_in_app_navigation(): void
+    {
+        $this->signIn();
+        foreach (['/api/dashboard', '/api/offices', '/api/historical-pcrs'] as $path) {
+            $html = $this->getJson($path)->assertOk()->json('html');
+            $this->assertStringContainsString('Office Targets', $html);
+            $this->assertStringContainsString('Historical PCRs', $html);
+            $this->assertStringNotContainsStringIgnoringCase('My Assigned Targets', $html);
+            $this->assertStringNotContainsStringIgnoringCase('My Reports', $html);
+        }
+        $this->assertStringContainsString('Back to Dashboard', $html);
+    }
+
     public function test_office_create_update_delete_use_existing_validation_and_persist(): void
     {
         $this->signIn();

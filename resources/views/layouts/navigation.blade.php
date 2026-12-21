@@ -15,10 +15,12 @@
             <div class="spms-sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3">
                 <p class="spms-nav-heading">Workspace</p>
                 <x-responsive-nav-link :href="route('dashboard')" :active="$routeIs('dashboard')">Dashboard</x-responsive-nav-link>
-                @if($navigationUser->showsPersonalTargets())
-                    <x-responsive-nav-link :href="route('my-targets.index')" :active="$routeIs('my-targets.*')">My Assigned Targets</x-responsive-nav-link>
-                @endif
-                <x-responsive-nav-link :href="route('reports.index')" :active="$routeIs('reports.*', 'opcrs.*', 'dpcrs.*', 'upcrs.*', 'ipcrs.*', 'report-workflow.*')">My Reports</x-responsive-nav-link>
+                @unless($navigationUser->hasRole('Administrator'))
+                    @if($navigationUser->showsPersonalTargets())
+                        <x-responsive-nav-link :href="route('my-targets.index')" :active="$routeIs('my-targets.*')">My Assigned Targets</x-responsive-nav-link>
+                    @endif
+                    <x-responsive-nav-link :href="route('reports.index')" :active="$routeIs('reports.*', 'opcrs.*', 'dpcrs.*', 'upcrs.*', 'ipcrs.*', 'report-workflow.*')">My Reports</x-responsive-nav-link>
+                @endunless
                 <x-responsive-nav-link :href="route('notifications.index')" :active="$routeIs('notifications.*')"><span class="flex items-center justify-between gap-2">Notifications @if($unreadCount)<span class="spms-nav-count">{{ $unreadCount > 99 ? '99+' : $unreadCount }}</span>@endif</span></x-responsive-nav-link>
                 <p class="spms-nav-heading">Performance work</p>
                 <x-responsive-nav-link :href="route('planning.index')" :active="$routeIs('planning.*', 'target-documents.*', 'target-drafts.*') || ($navigationUser->usesMyReports() && $routeIs('office-targets.show'))">Commitment Planning</x-responsive-nav-link>
