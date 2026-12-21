@@ -21,7 +21,7 @@
                     @endif
                     <x-responsive-nav-link :href="route('reports.index')" :active="$routeIs('reports.*', 'opcrs.*', 'dpcrs.*', 'upcrs.*', 'ipcrs.*', 'report-workflow.*')">My Reports</x-responsive-nav-link>
                 @endunless
-                <x-responsive-nav-link :href="route('notifications.index')" :active="$routeIs('notifications.*')"><span class="flex items-center justify-between gap-2">Notifications @if($unreadCount)<span class="spms-nav-count">{{ $unreadCount > 99 ? '99+' : $unreadCount }}</span>@endif</span></x-responsive-nav-link>
+                <x-responsive-nav-link :href="route('notifications.index')" :active="$routeIs('notifications.*')"><span class="flex items-center justify-between gap-2">Notifications <span data-unread-badge @if(!$unreadCount) hidden @endif class="spms-nav-count">{{ $unreadCount > 99 ? '99+' : $unreadCount }}</span></span></x-responsive-nav-link>
                 <p class="spms-nav-heading">Performance work</p>
                 <x-responsive-nav-link :href="route('planning.index')" :active="$routeIs('planning.*', 'target-documents.*', 'target-drafts.*') || ($navigationUser->usesMyReports() && $routeIs('office-targets.show'))">Commitment Planning</x-responsive-nav-link>
                 @if($navigationUser->canMonitorTargetConflicts())<x-responsive-nav-link :href="route('target-conflicts.index')" :active="$routeIs('target-conflicts.*')">Target conflicts</x-responsive-nav-link>@endif

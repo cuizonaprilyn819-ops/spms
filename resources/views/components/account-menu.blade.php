@@ -1,31 +1,16 @@
-<div class="relative ml-auto flex items-center gap-2" x-data="{
-    notificationsOpen: false, loadingNotifications: false, notificationsError: false, notificationsHtml: '',
-    async toggleNotifications(url) {
-        this.notificationsOpen = !this.notificationsOpen;
-        if (!this.notificationsOpen || this.loadingNotifications) return;
-        this.loadingNotifications = true;
-        this.notificationsError = false;
-        try {
-            const response = await fetch(url, { headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store' });
-            if (!response.ok || response.redirected) throw new Error();
-            this.notificationsHtml = await response.text();
-        } catch {
-            this.notificationsError = true;
-        } finally {
-            this.loadingNotifications = false;
-        }
-    }
-}" @click.outside="notificationsOpen = false"
+<div class="relative ml-auto flex items-center gap-2" x-data="notificationMenu" @click.outside="notificationsOpen = false"
+    @visibilitychange.document="loadNotifications()" @online.window="loadNotifications()"
     @keydown.escape="if (notificationsOpen) { $event.stopPropagation(); notificationsOpen = false; $refs.notificationsButton.focus(); }">
-    <button x-ref="notificationsButton" type="button" data-url="{{ route('notifications.recent') }}"
-        @click="toggleNotifications($el.dataset.url)" :aria-expanded="notificationsOpen" aria-controls="recent-notifications" class="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-spms-ink hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-spms-sky" aria-label="Notifications{{ $unreadCount ? ', '.$unreadCount.' unread' : ', no unread notifications' }}" title="Notifications">
+    <button x-ref="notificationsButton" type="button" data-url="{{ route('notifications.recent') }}" data-unread-count="{{ $unreadCount }}"
+        @click="toggleNotifications()" :aria-expanded="notificationsOpen" aria-controls="recent-notifications" class="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-spms-ink hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-spms-sky" aria-label="Notifications{{ $unreadCount ? ', '.$unreadCount.' unread' : ', no unread notifications' }}" title="Notifications">
         <svg class="h-6 w-6" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
         </svg>
-        @if ($unreadCount)
-            <span class="absolute right-0 top-0 rounded-full bg-spms-red px-1.5 text-xs font-bold text-white" aria-hidden="true">{{ $unreadCount > 99 ? '99+' : $unreadCount }}</span>
-        @endif
+        <span data-unread-badge @if(!$unreadCount) hidden @endif class="absolute right-0 top-0 rounded-full bg-spms-red px-1.5 text-xs font-bold text-white" aria-hidden="true">{{ $unreadCount > 99 ? '99+' : $unreadCount }}</span>
     </button>
+    <div role="status" class="absolute right-0 top-full z-40 mt-2">
+        <a x-ref="newNotice" data-new-notice hidden href="{{ route('notifications.index') }}" class="whitespace-nowrap rounded-lg bg-spms-navy px-4 py-3 text-sm font-semibold text-white shadow-lg hover:underline">New notification · View inbox →</a>
+    </div>
     <section id="recent-notifications" x-cloak x-show="notificationsOpen" x-transition
         class="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg"
         aria-labelledby="recent-notifications-heading">

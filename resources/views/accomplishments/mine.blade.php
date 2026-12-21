@@ -26,7 +26,10 @@
         </form>
         <section id="assignments" class="tracking-list" aria-labelledby="my-assignments">
             <div class="tracking-top">
-                <h3 id="my-assignments">{{ auth()->user()->office?->name ?? 'My assignments' }} <span>{{ $rows->total() }}</span></h3>
+                <div>
+                    <h3 id="my-assignments">{{ auth()->user()->office?->name ?? 'My assignments' }} <span>{{ $rows->total() }}</span></h3>
+                    <small data-dashboard-refresh data-tracking-refresh>Updates every 15 seconds · Last checked {{ now('Asia/Manila')->format('g:i:s A') }} PHT</small>
+                </div>
                 <a class="tracking-link" href="{{ route('accomplishments.index', ['period' => $params['period']]) }}">Accomplishment tracking</a>
             </div>
             @forelse($rows as $row)

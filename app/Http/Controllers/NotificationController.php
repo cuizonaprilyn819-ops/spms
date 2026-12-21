@@ -12,7 +12,7 @@ class NotificationController extends Controller
 {
     public function index(Request $request): View
     {
-        $notifications = $request->user()->notifications()->latest()->paginate(15);
+        $notifications = $request->user()->notifications()->latest()->orderByDesc('id')->paginate(15);
         $movIds = $notifications->getCollection()->where('type', \App\Notifications\TargetMovSubmittedNotification::class)
             ->map(fn ($notification) => $notification->data['mov_id'] ?? null)->filter()->all();
         $movs = $movIds ? \App\Models\TargetMov::with(['employee', 'target'])->whereIn('id', $movIds)->get()->keyBy('id') : collect();
@@ -35,10 +35,19 @@ class NotificationController extends Controller
             return redirect()->route('notifications.index')->header('Cache-Control', 'private, no-store');
         }
 
-        $notifications = $request->user()->notifications()->latest()->orderByDesc('id')->limit(6)->get();
+        $user = $request->user();
+        $headers = [
+            'Cache-Control' => 'private, no-store',
+            'X-SPMS-Workspace' => $user->workspaceKey(),
+            'X-SPMS-Unread' => (string) $user->unreadNotifications()->count(),
+        ];
+        if ($request->header('X-SPMS-Count-Only') === '1') {
+            return response('', 204, $headers);
+        }
 
-        return response()->view('notifications.recent', compact('notifications'))
-            ->header('Cache-Control', 'private, no-store');
+        $notifications = $user->notifications()->latest()->orderByDesc('id')->limit(6)->get();
+
+        return response()->view('notifications.recent', compact('notifications'), 200, $headers);
     }
 
     public function markRead(Request $request, DatabaseNotification $notification): RedirectResponse

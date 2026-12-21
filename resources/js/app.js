@@ -7,6 +7,7 @@ import { installTargetAssistance } from './target-assistance';
 import Alpine from 'alpinejs';
 import { installBrowserApi } from './browser-api';
 import { installDashboardRefresh } from './dashboard-refresh';
+import { notificationMenu } from './notification-menu';
 import { aiChat } from './ai-chat';
 import { planningParentSelection } from './planning-parent-selection';
 import { assignmentReview, assignmentStatus } from './assignment-review';
@@ -18,6 +19,7 @@ installWorkspaceUi();
 
 window.Alpine = Alpine;
 Alpine.data('aiChat', aiChat);
+Alpine.data('notificationMenu', notificationMenu);
 Alpine.data('planningParentSelection', planningParentSelection);
 Alpine.data('assignmentReview', assignmentReview);
 Alpine.data('assignmentStatus', assignmentStatus);

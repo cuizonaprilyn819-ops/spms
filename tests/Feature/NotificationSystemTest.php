@@ -153,6 +153,7 @@ class NotificationSystemTest extends TestCase
         $this->actingAs($viewer)->get(route('notifications.recent'))->assertRedirect(route('notifications.index'));
         $response = $this->get(route('notifications.recent'), ['X-Requested-With' => 'XMLHttpRequest']);
         $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        $response->assertHeader('X-SPMS-Unread', '8')->assertHeader('X-SPMS-Workspace', $viewer->workspaceKey());
         $response->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff')
             ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
             ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
@@ -160,6 +161,13 @@ class NotificationSystemTest extends TestCase
             ->assertDontSee('Preview item 2')
             ->assertDontSee('Preview item 1')
             ->assertDontSee('Another user notification');
+
+        $headers = ['X-Requested-With' => 'XMLHttpRequest', 'X-SPMS-Count-Only' => '1'];
+        $this->get(route('notifications.recent'), $headers)->assertNoContent()->assertHeader('X-SPMS-Unread', '8');
+        $viewer->unreadNotifications()->first()->markAsRead();
+        $this->get(route('notifications.recent'), $headers)->assertNoContent()->assertHeader('X-SPMS-Unread', '7');
+        $this->actingAs($other)->get(route('notifications.recent'), $headers)
+            ->assertNoContent()->assertHeader('X-SPMS-Unread', '1')->assertHeader('X-SPMS-Workspace', $other->workspaceKey());
     }
 
     public function test_users_can_view_and_mark_notifications_read(): void

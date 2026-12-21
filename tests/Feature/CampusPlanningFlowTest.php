@@ -612,16 +612,19 @@ class CampusPlanningFlowTest extends TestCase
         $plan = CommitmentPlan::where('level', 'ipcr')->sole();
         $this->assertSame($staff->id, $plan->employee_id);
         $this->assertSame('opcr', $plan->parent->level);
+        $this->assertSame($this->campus->planning_reviewer_id, $plan->reviewer_id);
         $this->assertDatabaseCount('commitment_plans', 2);
         $this->actingAs($staff)->get('/my-targets')->assertOk()->assertSee('Review and accept');
     }
 
     public function test_head_can_split_an_accepted_office_target_once_and_employee_mov_rolls_up(): void
     {
+        $this->unit->update(['planning_reviewer_id' => $this->department->head_id]);
         $draft = $this->officeDraft();
         $this->post(route('target-drafts.assign-inline', $draft), [...$this->data(), 'confirmed' => 1,
             'recipient_type' => 'upcr', 'office_shares' => [$this->unit->id => 2]])->assertSessionHasNoErrors();
         $parent = CommitmentPlan::where('level', 'upcr')->sole();
+        $this->assertSame($this->department->head_id, $parent->reviewer_id);
         $target = $parent->targets()->sole();
         $second = User::factory()->create(['office_id' => $this->unit->id, 'planning_duties' => 'Student deployments'])->assignRole('Employee');
         $another = User::factory()->create(['office_id' => $this->department->id, 'planning_duties' => 'Other duties'])->assignRole('Employee');
@@ -655,11 +658,14 @@ class CampusPlanningFlowTest extends TestCase
         $this->post(route('planning.output', $target), ['quantity' => 2, 'evidence' => $this->proofImage()])->assertStatus(422);
         $this->assertSame(2, CommitmentPlan::where('level', 'ipcr')->count());
         $this->assertEquals(0, $this->engine->summary($target)['unallocated']);
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test', 'spms.mov.connection' => 'sync']);
+        Http::fake(['api.openai.com/*' => Http::response($this->quantityAiResponse(1, true, assigned: 1))]);
         foreach ([$this->employee, $second] as $person) {
             $this->actingAs($person);
             $plan = CommitmentPlan::where('employee_id', $person->id)->sole();
             $this->assertSame($parent->id, $plan->parent_id);
             $this->assertSame('office_head_assignment', $plan->approval_method);
+            $this->assertSame($this->unit->head_id, $plan->reviewer_id);
             $this->assertSame($person->id, $plan->report->prepared_by);
             $this->assertNull($plan->agreed_at);
             $this->assertTrue($person->notifications->contains(fn ($n) => $n->data['plan_id'] === $plan->id));
@@ -671,12 +677,20 @@ class CampusPlanningFlowTest extends TestCase
             $this->get('/my-targets')->assertOk()->assertSee('Review and accept');
             $this->post(route('planning.transition', [$plan, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
             $this->post(route('planning.output', $child), ['quantity' => 1, 'evidence' => $this->proofImage()])->assertSessionHasNoErrors();
+            $this->patch(route('report-workflow.submit', ['ipcr', $plan->report_id]))->assertSessionHasNoErrors()
+                ->assertSessionHas('status', 'IPCR submitted for review. We notified '.$this->unit->head->name.'.');
+            $notices = fn (User $user) => $user->notifications()->where('type', \App\Notifications\ReportWorkflowNotification::class)
+                ->where('data->report_type', 'ipcr')->where('data->report_id', $plan->report_id);
+            $this->assertSame('IPCR report submitted', $notices($this->unit->head)->sole()->data['title']);
+            $this->assertSame(0, $notices($this->department->head)->count());
         }
         $this->assertEquals(2, $this->engine->summary($target)['reported']);
         $this->assertEquals(2, $this->engine->summary(PerformanceTarget::findOrFail($target->root_target_id))['reported']);
         $this->assertEquals(0, $this->engine->summary($target)['validated']);
         $this->actingAs($this->unit->head)->get(route('planning.show', $parent))->assertOk()
             ->assertSee($this->employee->name)->assertDontSee('Awaiting acceptance');
+        $this->get(route('notifications.recent'), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()->assertSee('IPCR report submitted');
     }
 
     public function test_delegation_validates_duties_and_capacity_and_preserves_existing_eligibility(): void
@@ -968,11 +982,11 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertNotNull($plan->fresh()->agreed_at);
     }
 
-    private function quantityAiResponse(int $verified, bool $claimSupported): array
+    private function quantityAiResponse(int $verified, bool $claimSupported, int $assigned = 2): array
     {
         return ['status' => 'completed', 'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => json_encode([
             'summary' => 'Synthetic file analysis.', 'statement' => 'Documented '.$verified.' deployments.',
-            'supported' => true, 'satisfies_target' => $verified >= 2, 'target_assessment' => 'Synthetic quantity comparison.',
+            'supported' => true, 'satisfies_target' => $verified >= $assigned, 'target_assessment' => 'Synthetic quantity comparison.',
             'source_excerpts' => ['proof.png: dated deployment records'], 'limitations' => '',
             'verified_completed_value' => $verified, 'reported_quantity_supported' => $claimSupported,
         ])]]]]];
@@ -985,7 +999,9 @@ class CampusPlanningFlowTest extends TestCase
 
     public function test_employee_accepts_planner_approved_targets_then_reports_extra_output_and_prepares_ipcr(): void
     {
+        $this->unit->update(['planning_reviewer_id' => $this->department->head_id]);
         [$document, $planner, $personal, $target] = $this->assignedEmployeeScenario();
+        $this->assertSame($this->unit->head_id, $personal->reviewer_id);
         $this->assertSame($this->employee->id, $personal->report->prepared_by);
         $this->actingAs($this->employee)->get(route('planning.show', $personal))->assertOk()
             ->assertSee('Accept assigned targets')->assertDontSee('Submit commitments for review');
@@ -1028,12 +1044,27 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertNull($output->validated_at);
         $approval = route('report-workflow.approve', ['ipcr', $personal->report_id]);
         $this->patch($approval)->assertForbidden();
+        $this->actingAs($this->department->head)->patch($approval)->assertForbidden();
         $this->actingAs($personal->reviewer)->post(route('planning.output-validate', $output))->assertRedirect();
         $this->post(route('planning.rate', $target), ['quality_rating'=>4, 'efficiency_rating'=>5, 'timeliness_rating'=>3])->assertSessionHasNoErrors()->assertRedirect();
         $this->patch($approval)->assertSessionHasNoErrors()->assertRedirect();
         $this->assertSame('approved', $personal->report->fresh()->status);
         $this->actingAs($this->employee)->get(route('reports.finished.pdf', ['ipcr', $personal->report_id]))
             ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    }
+
+    public function test_ipcr_with_no_separate_recipient_stays_editable_without_a_false_submission_record(): void
+    {
+        [, , $plan, $target] = $this->assignedEmployeeScenario();
+        $this->actingAs($this->employee)->post(route('planning.transition', [$plan, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'test', 'spms.ai.model' => 'test', 'spms.mov.connection' => 'sync']);
+        Http::fake(['api.openai.com/*' => Http::response($this->quantityAiResponse(2, true))]);
+        $this->post(route('planning.output', $target), ['quantity' => 2, 'evidence' => $this->proofImage()])->assertSessionHasNoErrors();
+        $plan->update(['reviewer_id' => $this->employee->id]);
+        $this->patch(route('report-workflow.submit', ['ipcr', $plan->report_id]))->assertSessionHasErrors('reviewer');
+        $this->assertSame('draft', $plan->report->status);
+        $this->assertNull($plan->report->submitted_at);
+        $this->assertSame(0, $plan->report->statusHistories()->count());
     }
 
     public function test_unsupported_extra_claim_blocks_ipcr_and_supplement_rechecks_all_images(): void
@@ -1047,7 +1078,8 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertFalse($output->analysis->findings['reported_quantity_supported']);
         $this->assertTrue($output->analysis->findings['satisfies_target']);
         $this->patch(route('report-workflow.submit', ['ipcr', $personal->report_id]))->assertSessionHasErrors('mov');
-        $this->actingAs($this->admin)->post(route('planning.output-validate', $output))->assertStatus(422);
+        $this->actingAs($this->admin)->post(route('planning.output-validate', $output))->assertForbidden();
+        $this->actingAs($this->unit->head)->post(route('planning.output-validate', $output))->assertStatus(422);
         $report = $personal->report->fresh();
         $report->update(['status' => 'submitted']);
         $this->patch(route('report-workflow.approve', ['ipcr', $report->id]))->assertSessionHasErrors('mov');
@@ -1103,7 +1135,8 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertEquals(2, $output->fresh()->quantity);
         $this->assertSame([], app(\App\Services\ReportEvidence::class)->issues($personal->report->fresh()));
         $this->assertTrue($personal->events()->where('action', 'Reported claim corrected before validation')->exists());
-        $this->actingAs($this->admin)->post(route('planning.output-validate', $output))->assertSessionHasNoErrors();
+        $this->actingAs($this->unit->head)->post(route('planning.output-validate', $output))->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNotNull($output->fresh()->validated_at);
         $this->actingAs($this->employee)->patch(route('planning.output-claim', $output), ['quantity' => 1])->assertStatus(422);
     }
 

@@ -17,6 +17,7 @@
 
     <div class="py-8">
         <div class="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
+            <p data-dashboard-refresh class="mb-3 text-xs text-slate-600">Last checked {{ now('Asia/Manila')->format('g:i:s A') }} PHT</p>
             @if (session('status'))
                 <div class="spms-alert mb-5" data-tone="success" role="status">
                     {{ session('status') }}

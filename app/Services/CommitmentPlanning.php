@@ -97,7 +97,11 @@ class CommitmentPlanning
             }
             abort_unless($shared || $this->organization->isOwner($actor, $office) || ($level === 'ipcr' && $employee?->is($actor)), 403);
             $reviewerId = $office->planning_reviewer_id;
-            if ($directIpcr && $office->head_id !== $employee?->id && $office->planningReviewer?->hasRole('Campus Director')) {
+            // Unit and division employees report to their own head. Keep the
+            // designated reviewer for the head's IPCR and campus-level staff.
+            if ($directIpcr && $office->head_id !== $employee?->id
+                && (($employee?->hasRole('Employee') && in_array($parent->level, ['upcr', 'dpcr'], true))
+                    || $office->planningReviewer?->hasRole('Campus Director'))) {
                 $reviewerId = $office->head_id;
             }
             if (($reviewerId === $actor->id && !$shared && !$reviewOnAssignment && !$directorIpcr) || ($employee && $reviewerId === $employee->id)) {

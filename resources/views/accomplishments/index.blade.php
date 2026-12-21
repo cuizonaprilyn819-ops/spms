@@ -104,7 +104,7 @@
                             <p>{{ $row['review'] }}</p>
                             <p>PCR · {{ $row['approval'] }} @if($row['score'] !== null) · Rating {{ $row['score'] }} @endif</p>
                         </div>
-                        <details class="tracking-detail">
+                        <details class="tracking-detail" data-tracking-key="{{ $row['key'] }}">
                             <summary aria-label="View details for {{ $row['title'] }} assigned to {{ $row['person'] }}">View details</summary>
                             <div class="tracking-body">
                                 <div>

@@ -13,6 +13,11 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
+    public function workspaceKey(): string
+    {
+        return $this->id.'-'.$this->office_id.'-'.$this->roles->pluck('id')->sort()->join('-');
+    }
+
     public function showsPersonalTargets(): bool
     {
         return ! $this->hasRole('Administrator') && $this->hasAnyRole([

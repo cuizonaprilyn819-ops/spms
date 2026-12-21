@@ -136,18 +136,32 @@ class ReportWorkflowController extends Controller
         }
         $from = $form->status;
         $to = $from === $form::STATUS_RETURNED ? $form::STATUS_RESUBMITTED : $form::STATUS_SUBMITTED;
-        $this->transition($form, $to, $request->user()->id, null, [
-            'resubmission_count' => $from === $form::STATUS_RETURNED ? $form->resubmission_count + 1 : $form->resubmission_count,
-        ]);
+        // Commit the submission and its in-app notices together, including on resubmission.
+        $reviewer = DB::transaction(function () use ($form, $to, $from, $request, $type) {
+            $this->transition($form, $to, $request->user()->id, null, [
+                'resubmission_count' => $from === $form::STATUS_RETURNED ? $form->resubmission_count + 1 : $form->resubmission_count,
+            ]);
+            if ($form->status === Opcr::STATUS_FINALIZED) {
+                return null;
+            }
+            $form->unsetRelation('commitmentPlan');
+            $reviewers = $this->reviewers($form);
+            $assigned = $form->commitmentPlan?->isPlannerAssigned();
+            if ($assigned && $reviewers->isEmpty()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['reviewer' => 'A separate reviewer is required. Ask your office to check the assigned reviewer.']);
+            }
+            $reviewers->each->notify(new ReportWorkflowNotification(strtoupper($type), $form, $to));
+
+            return $assigned ? $reviewers->first()->name : null;
+        });
         if ($form->status === Opcr::STATUS_FINALIZED) {
             return back()->with('status', 'OPCR finalized after internal review.');
         }
-        $this->reviewers($form)->each->notify(new ReportWorkflowNotification(strtoupper($type), $form, $to));
         if (config('spms.target_assistance.enabled') && ! $form->commitmentPlan) {
             DB::afterCommit(fn () => app(TargetConflictReview::class)->scan($form->fresh(), $request->user(), true, true));
         }
 
-        return back()->with('status', strtoupper($type).' submitted for review.');
+        return back()->with('status', strtoupper($type).' '.$to.' for review.'.($reviewer ? ' We notified '.$reviewer.'.' : ''));
     }
 
     public function returnForCorrection(Request $request, string $type, int $report): RedirectResponse
