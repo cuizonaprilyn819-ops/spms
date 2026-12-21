@@ -560,13 +560,50 @@ class CommitmentPlanningTest extends TestCase
     {
         [$office,$root,$target] = $this->root();
         $d = $this->office('division', $office);
+        $settings = route('planning.advanced-settings', ['target_id' => $target->id]);
+        $this->actingAs($office->head)->get(route('planning.show', $root))->assertOk()
+            ->assertDontSee('Confirm eligible offices or personnel')->assertDontSee('workload / capacity')
+            ->assertDontSee(route('planning.eligibility', $target))->assertDontSee(route('planning.driver', $target));
+        $this->get(route('planning.advanced-settings'))->assertOk()->assertSee('Target allocation settings')
+            ->assertSee('name="target_id" required', false)->assertSee($target->target)->assertDontSee('Confirm relevance');
+        $this->get($settings)->assertOk()->assertSee('Confirm eligible offices or personnel')
+            ->assertSee(route('planning.eligibility', $target))->assertSee($d->name)
+            ->assertSee('workload / capacity')->assertDontSee(route('planning.driver', $target));
         $payload = ['office_id' => $d->id, 'name' => 'Cases', 'source' => 'Approved workload forecast for this period', 'value' => 60, 'capacity' => 60, 'valid_until' => today()->addYear()->toDateString()];
         $this->actingAs($office->head)->post(route('planning.driver', $target), $payload)->assertStatus(422);
-        $this->post(route('planning.eligibility', $target), ['office_id' => $d->id, 'reason' => 'Processing division mandate'])->assertRedirect();
-        $this->post(route('planning.driver', $target), $payload)->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('planning.eligibility', $target), ['office_id' => $d->id, 'reason' => 'Processing division mandate'])->assertRedirect($settings);
+        $this->getJson(route('api.planning.advanced-settings', ['target_id' => $target->id]))->assertOk()
+            ->assertSee('Processing division mandate')->assertSee('Confirm allocation input');
+        $this->post(route('planning.driver', $target), $payload)->assertRedirect($settings)->assertSessionHasNoErrors();
+        $this->get($settings)->assertOk()->assertSee('60 requests')->assertSee('40 requests exceed the recorded capacity.');
         $s = $this->engine->suggestion($target);
         $this->assertEquals(60, array_sum($s['shares']));
         $this->assertEquals(40, $s['unallocated']);
+    }
+
+    public function test_only_current_office_targets_can_be_configured_and_rate_targets_have_no_workload(): void
+    {
+        [$office, $root, $target] = $this->root('rate', 90);
+        $division = $this->office('division', $office);
+        $settings = route('planning.advanced-settings', ['target_id' => $target->id]);
+        $eligibility = route('planning.eligibility', $target);
+        $entry = ['office_id' => $division->id, 'reason' => 'Support the parent office'];
+        $this->actingAs($division->head)->get(route('planning.advanced-settings'))->assertOk()
+            ->assertDontSee('Target allocation settings')->assertDontSee($target->target);
+        $this->get($settings)->assertForbidden();
+        $this->getJson(route('api.planning.advanced-settings', ['target_id' => $target->id]))->assertForbidden();
+        $this->post($eligibility, $entry)->assertForbidden();
+        $this->actingAs($office->head)->get($settings)->assertOk()->assertSee('Confirm relevance')->assertDontSee('workload / capacity');
+        $this->postJson(route('api.planning.driver', $target))->assertUnprocessable()->assertSee('count targets');
+        $root->increment('revision');
+        $this->get($settings)->assertForbidden();
+        $this->postJson($eligibility, $entry)->assertUnprocessable();
+        $root->decrement('revision');
+        $this->cycle->update(['status' => 'closed']);
+        $this->get($settings)->assertForbidden();
+        $this->postJson($eligibility, $entry)->assertUnprocessable();
+        $this->assertDatabaseCount('target_eligibilities', 0);
+        $this->assertDatabaseCount('planning_drivers', 0);
     }
 
     public function test_final_rating_is_separate_and_requires_validated_evidence(): void

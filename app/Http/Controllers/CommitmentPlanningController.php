@@ -106,12 +106,37 @@ class CommitmentPlanningController extends Controller
         $parentPlans = CommitmentPlan::with('office:id,name,organization_scope')
             ->whereIn('office_id', $parentOfficeIds)->whereIn('evaluation_cycle_id', $creationCycles->modelKeys())
             ->whereNull('employee_id')->whereIn('level', ['opcr', 'dpcr', 'upcr'])->latest()->get();
+        // An immediate parent may be visible for linking without granting access to its recipients.
+        $allocationOffices = $planOffices->whereIn('id', $ownedIds)->keyBy('id');
+        $periods = $creationCycles->keyBy('id');
+        $allocationPlans = $parentPlans->filter(fn ($plan) => $allocationOffices->has($plan->office_id)
+            && (!$user->secondaryOfficeAppointment || $user->office_id === $plan->office_id))
+            ->load(['report:id,status', 'targets:id,commitment_plan_id,plan_revision,target,quantity,unit,measurement,whole_numbers'])
+            ->filter(fn ($plan) => $plan->targets->isNotEmpty() && $plan->report && !$plan->report->isFinished())
+            ->each(fn ($plan) => $plan->setRelation('cycle', $periods->get($plan->evaluation_cycle_id))
+                ->setRelation('office', $allocationOffices->get($plan->office_id)));
         $people = User::with('office:id,name')->select('id', 'name', 'office_id', 'planning_duties')
             ->whereIn('office_id', $planOffices->modelKeys())->orderBy('name')
             ->when(!$user->hasRole('Administrator'), fn ($query) => $query
                 ->where(fn ($person) => $person->whereKey($user->id)->orWhereIn('office_id', $ownedIds)))->get();
-
+        $allocationTarget = null;
+        $allocationData = [];
+        if ($request->filled('target_id')) {
+            $id = $request->validate(['target_id' => ['required', 'integer', 'min:1']])['target_id'];
+            $plan = $allocationPlans->first(fn ($plan) => $plan->targets->contains((int) $id));
+            abort_unless($plan, 403);
+            $allocationTarget = $plan->targets->find($id)->setRelation('plan', $plan);
+            $this->authorizeAllocation($request, $allocationTarget);
+            $allocationData = [
+                'offices' => Office::forCampus()->where('parent_office_id', $plan->office_id)
+                    ->whereNotNull('head_id')->whereNotNull('hierarchy_verified_at')->orderBy('name')->get(['id', 'name']),
+                'personnel' => $people->where('office_id', $plan->office_id)->filter(fn ($person) => filled($person->planning_duties)),
+                'eligibilities' => DB::table('target_eligibilities')->where('performance_target_id', $id)->get(),
+                'suggestion' => $this->planning->suggestion($allocationTarget),
+            ];
+        }
         return view('planning.advanced-settings', [
+            'allocationPlans' => $allocationPlans, 'allocationTarget' => $allocationTarget, 'allocationData' => $allocationData,
             'user' => $user, 'managesPlanning' => $context['managesPlanning'],
             'planOffices' => $planOffices, 'creationCycles' => $creationCycles,
             'parentPlans' => $parentPlans, 'people' => $people,
@@ -267,7 +292,6 @@ class CommitmentPlanningController extends Controller
         $rootDraft = $draft && !$plan->parent_id;
         $lines = $this->planning->lines($plan, withEvidence: true);
         $ids = $lines->pluck('target.id');
-        $canAllocate = $canManage && $plan->level !== 'ipcr' && $ids->isNotEmpty();
 
         // The parent picker is only rendered while editing a child draft.
         $sources = $draft && $plan->parent ? $this->planning->draftSources($plan) : collect();
@@ -312,16 +336,18 @@ class CommitmentPlanningController extends Controller
         $canDelegate = $lines->contains(fn ($line) => $plan->canDelegate($r->user(), $line['target'])
             && !in_array($line['target']->id, $delegatedIds, true) && $line['summary']['outputs']->isEmpty())
             && !$plan->openAmendment();
+        $capacities = $canDelegate ? DB::table('planning_drivers')->whereIn('performance_target_id', $ids)
+            ->where('office_id', $plan->office_id)->whereNotNull('employee_id')->whereNotNull('capacity')
+            ->whereDate('valid_until', '>=', today())->get(['performance_target_id', 'employee_id', 'capacity'])
+            ->groupBy('performance_target_id') : collect();
 
         return view('planning.show', [
+            'capacities' => $capacities,
             'delegationEmployees' => $canDelegate ? app(DocumentTargetAssignment::class)->directory($r->user(), $plan->office_id) : null,
             'indicators' => $indicators, 'reviewHints' => $reviewHints, 'savedScores' => $savedScores,
             'plan' => $plan, 'lines' => $lines, 'sources' => $sources, 'canManage' => $canManage,
             'delegatedIds' => $delegatedIds, 'delegatedLines' => $delegations->groupBy('parent_target_id'),
             'needsAssignmentPublication' => $needsAssignmentPublication,
-            'offices' => $canAllocate ? Office::forCampus()->where('parent_office_id', $plan->office_id)->get(['id', 'name']) : collect(),
-            'people' => $canAllocate ? User::where('office_id', $plan->office_id)->get(['id', 'name']) : collect(),
-            'eligibilities' => $canAllocate ? DB::table('target_eligibilities')->whereIn('performance_target_id', $ids)->get() : collect(),
             'scopeDrafts' => $rootDraft ? TargetScopeDraft::where('commitment_plan_id', $plan->id)->where('plan_revision', $plan->revision)
                 ->where('created_by', $r->user()->id)->whereNull('performance_target_id')->latest()->get() : collect(),
             'recipientOffices' => $rootDraft && $lines->contains(fn ($line) => $line['target']->scope_metadata)
@@ -415,10 +441,20 @@ class CommitmentPlanningController extends Controller
         return back()->with('status', 'Draft target updated.');
     }
 
+    private function authorizeAllocation(Request $request, PerformanceTarget $target): void
+    {
+        $plan = $target->plan ?? abort(404);
+        abort_unless(!$plan->employee_id && in_array($plan->level, ['opcr', 'dpcr', 'upcr'], true)
+            && $this->planning->organization->isOwner($request->user(), $plan->office), 403);
+        $plan->cycle->ensurePcrCreationOpen();
+        abort_unless($plan->office->is_active && $plan->office->hierarchy_verified_at
+            && $plan->cycle->planning_enabled && $target->plan_revision === $plan->revision
+            && $plan->report && !$plan->report->isFinished(), 422, 'Choose a current office target in an open planning period.');
+    }
+
     public function eligibility(Request $r, PerformanceTarget $target)
     {
-        abort_unless($target->plan, 404);
-        $this->manage($r, $target->plan);
+        $this->authorizeAllocation($r, $target);
         $d = $r->validate(['office_id' => ['required', Rule::exists('offices', 'id')->where('is_active', true)], 'employee_id' => ['nullable', Rule::exists('users', 'id')], 'reason' => ['required', 'string', 'max:5000']]);
         $office = Office::findOrFail($d['office_id']);
         $this->planning->organization->verify($office);
@@ -435,13 +471,14 @@ class CommitmentPlanningController extends Controller
             ($person ?? $office->head)?->notify(new PlanningNotification($target->plan, 'A target has been confirmed as relevant to your duties. Open Commitment Planning to prepare or review your draft.', route('planning.index')));
         });
 
-        return back()->with('status', 'Target relevance confirmed.');
+        return redirect()->route('planning.advanced-settings', ['target_id' => $target->id])
+            ->with('status', 'Target relevance confirmed.');
     }
 
     public function driver(Request $r, PerformanceTarget $target)
     {
-        abort_unless($target->plan, 404);
-        $this->manage($r, $target->plan);
+        $this->authorizeAllocation($r, $target);
+        abort_unless($target->measurement === 'count', 422, 'Calculated shares apply only to count targets.');
         $d = $r->validate(['office_id' => ['required', Rule::exists('offices', 'id')->where('is_active', true)], 'employee_id' => ['nullable', Rule::exists('users', 'id')], 'name' => ['required', 'string', 'max:255'], 'source' => ['required', 'string', 'max:5000'], 'value' => ['required', 'numeric', 'gt:0', 'max:9999999999.99'], 'capacity' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'], 'valid_until' => ['required', 'date', 'after_or_equal:today']]);
         $office = Office::findOrFail($d['office_id']);
         $person = User::find($d['employee_id'] ?? null);
@@ -456,7 +493,8 @@ class CommitmentPlanningController extends Controller
             $this->planning->event($target->plan, $r->user(), 'Allocation driver recorded', $d);
         });
 
-        return back()->with('status', 'Allocation driver recorded.');
+        return redirect()->route('planning.advanced-settings', ['target_id' => $target->id])
+            ->with('status', 'Workload saved. Review the suggested shares below.');
     }
 
     public function suggest(Request $r, CommitmentPlan $plan, AiAssistant $ai)

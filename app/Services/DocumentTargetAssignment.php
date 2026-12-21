@@ -262,7 +262,7 @@ class DocumentTargetAssignment
                 throw ValidationException::withMessages(['assignment' => 'Allocated '.($allocated / 100).' of '.($total / 100).' '.$data['unit'].'. '.$correction.' before assigning.']);
             }
             if ($data['whole_numbers'] && $shares->contains(fn ($value) => floor((float) $value) !== (float) $value)) {
-                throw ValidationException::withMessages(['assignment' => 'Use whole numbers for each recipient or change the count precision in More details.']);
+                throw ValidationException::withMessages(['assignment' => 'Use whole numbers for each recipient.']);
             }
         } elseif ($shares->contains(fn ($value) => (float) $value !== (float) $data['quantity'])) {
             throw ValidationException::withMessages(['assignment' => 'Each recipient must receive the full '.$data['quantity'].'% standard. Do not split a rate.']);
@@ -321,9 +321,11 @@ class DocumentTargetAssignment
             }
             $shares = collect($allocations)->filter(fn ($value) => filled($value));
             $people = $this->directory($actor, $parent->office_id)->only($shares->keys()->all());
-            if ($shares->isEmpty() || $people->count() !== $shares->count()
-                || $people->contains(fn ($person) => blank($person->planning_duties))) {
-                throw ValidationException::withMessages(['assignment' => 'Choose employees with recorded duties in your active office.']);
+            if ($shares->isEmpty() || $people->count() !== $shares->count()) {
+                throw ValidationException::withMessages(['assignment' => 'Choose employees from your active office. Refresh the page if an appointment has changed.']);
+            }
+            if ($missing = $people->first(fn ($person) => blank($person->planning_duties))) {
+                throw ValidationException::withMessages(['assignment' => $missing->name.' has no recorded duties. Choose another employee or ask the Planning Officer to update their duties.']);
             }
             $this->validateShares($target->only(['quantity', 'measurement', 'whole_numbers', 'unit']), $shares, $people);
             if (PerformanceTarget::where('root_target_id', $target->root_target_id)
@@ -332,7 +334,7 @@ class DocumentTargetAssignment
                 throw ValidationException::withMessages(['assignment' => 'An employee already has this target under another appointment. Choose a different employee.']);
             }
             $basis = ['confirmed_by' => $actor->id, 'period_id' => $cycle->id,
-                'delegated_from' => $target->id, 'override_reason' => 'Office head confirmed employee responsibility and quantity.'];
+                'delegated_from' => $target->id, 'override_reason' => 'Office head assigned the employee and quantity. SPMS verified office membership and the presence of recorded duties.'];
             $assignments = [];
             foreach ($people as $key => $person) {
                 $assignments[] = $this->personalAssignment($parent, $target, $actor, $person, $shares[$key],

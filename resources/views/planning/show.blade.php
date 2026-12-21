@@ -44,7 +44,9 @@
             @elseif(\App\Services\ReportCorrection::wordingOnly($plan->report))
                 <a href="#report-correction" class="font-semibold underline">Correct the wording</a> without replacing your MOV.
             @elseif(in_array($plan->report->status, ['draft', 'returned'], true))
-                Open <a href="{{ route('my-targets.index', ['period' => $plan->evaluation_cycle_id]) }}" class="font-semibold underline">My Assigned Targets</a> and choose Upload MOV beside your own target.
+                Open <a href="{{ route('my-targets.index', ['period' => $plan->evaluation_cycle_id]) }}" class="font-semibold underline">My Assigned Targets</a>.
+                @if($delegationEmployees !== null)Choose Assign to employees to share an office target before recording work.@endif
+                Choose Upload MOV for work you completed yourself.
             @endif
         @endif
     </p>
@@ -145,18 +147,6 @@
 @selected($t->parent_target_id===$src['target']->id)>#{{ $src['target']->id }} {{ $src['target']->target }}</option>
 @endforeach</select></label><label>Quantity<input name="quantity" type="number" min="0.01" step="0.01" value="{{ $t->quantity }}" required></label><label>Rating weight (%)<input name="weight" type="number" min="0" max="100" step="0.01" value="{{ $t->weight }}" required></label><label>Reason<textarea name="override_reason" required></textarea></label>
 @endif<button>Save draft changes</button></form></details>
-@endif
-@if($canManage && $plan->level!=='ipcr')<details class="mt-4"><summary>Confirm eligible offices or personnel</summary><form class="planning-form" method="post" action="{{ route('planning.eligibility',$t) }}">
-@csrf
-@include('planning.recipient')<label>Supporting mandate or duty<textarea name="reason" required></textarea></label><button>Confirm relevance</button></form>
-@foreach($eligibilities->where('performance_target_id',$t->id) as $e)<p class="mt-2 text-sm">Office #{{ $e->office_id }}
-@if($e->employee_id) · Person #{{ $e->employee_id }}
-@endif — {{ $e->reason }}</p>
-@endforeach</details>
-@if($t->measurement==='count')<details class="mt-4"><summary>Optional: workload / capacity for calculated shares</summary><p>Use this only when workload-based suggestions are needed. Reviewed source allocations and manual quantities do not require these extra inputs.</p><form class="planning-form" method="post" action="{{ route('planning.driver',$t) }}">
-@csrf
-@include('planning.recipient')<label>Common driver name and unit<input name="name" placeholder="Expected applications (cases)" required></label><div class="grid gap-3 sm:grid-cols-2"><label>Recorded driver value<input name="value" type="number" min="0.01" step="0.01" required></label><label>Maximum output capacity (optional)<input name="capacity" type="number" min="0" step="0.01"></label></div><label>Data source and period<textarea name="source" required></textarea></label><label>Valid until<input name="valid_until" type="date" min="{{ today()->toDateString() }}" required></label><button>Confirm allocation input</button></form></details>
-@endif
 @endif
 @if($plan->isPlannerAssigned() && $responsible && in_array($t->id, $delegatedIds, true))
 <p class="mt-4 text-sm text-slate-600">This target is assigned to a lower level. Its reported work and validated MOV appear here automatically.</p>

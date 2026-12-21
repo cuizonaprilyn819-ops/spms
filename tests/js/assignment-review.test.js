@@ -38,6 +38,14 @@ test('rates keep their full standard for every recipient', () => {
     assert.match(check([[1, 45], [2, 45]], rate), /full 90%/);
 });
 
+test('employee limits apply to counts by person, including secondary office appointments', () => {
+    const options = { mode: 'ipcr', limits: { 1: 4, 3: 0 } };
+    assert.match(check([['1_office_2_4', 5], [2, 5]], options), /capacity of 4 sessions/);
+    assert.match(check([[3, 10]], options), /capacity of 0 sessions/);
+    assert.equal(check([[1, 4], [2, 6]], options), '');
+    assert.equal(check([[1, 10]], { ...options, measure: 'rate' }), '');
+});
+
 test('a person with two appointments and a division with its unit cannot be counted twice', () => {
     assert.match(check([['1', 5], ['1_office_3_2', 5]]), /one appointment/);
     assert.match(check([['2', 5], ['3', 5]], { mode: 'office' }), /division or its units/);

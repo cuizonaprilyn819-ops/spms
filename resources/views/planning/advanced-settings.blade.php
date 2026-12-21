@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <h1 class="text-2xl font-bold">Advanced Settings</h1>
-        <p class="mt-1 text-sm text-slate-600">Manual setup for commitment plans</p>
+        <p class="mt-1 text-sm text-slate-600">Manual setup for commitment plans{{ $allocationPlans->isNotEmpty() ? ' and target allocations' : '' }}</p>
     </x-slot>
 
     @php
@@ -27,6 +27,9 @@
 
     <div class="planning-page mx-auto max-w-5xl space-y-5 p-6">
         @include('planning.messages')
+        @if($allocationPlans->isNotEmpty())
+            @include('planning.allocation-settings', $allocationData)
+        @endif
         @if($managesPlanning)
             <p class="spms-alert" data-tone="info">
                 Assigning targets from a document?

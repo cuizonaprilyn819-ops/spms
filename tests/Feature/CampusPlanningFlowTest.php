@@ -633,13 +633,21 @@ class CampusPlanningFlowTest extends TestCase
         $this->post(route('planning.transition', [$parent, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
         $this->get('/my-targets')->assertOk()->assertSee('Assign to employees');
         $this->get(route('planning.show', $parent))->assertOk()->assertSee($url, false)
-            ->assertSee($second->name)->assertDontSee($another->name);
+            ->assertSee($second->name)->assertDontSee($another->name)
+            ->assertDontSee('Confirm eligible offices or personnel')->assertDontSee('Confirm allocation input')
+            ->assertDontSee('I checked the employees, their duties and allocations.')
+            ->assertSee('type="submit" name="confirmed" value="1" :aria-busy="sending"', false);
+        $this->assertDatabaseMissing('target_eligibilities', ['performance_target_id' => $target->id, 'employee_id' => $this->employee->id]);
+        $this->post($url, ['allocations' => $payload['allocations']])->assertSessionHasErrors('confirmed');
         foreach ([[$another->id => 2], [$this->employee->id => 1], [$this->employee->id => 3],
             [$this->employee->id => 0.5, $second->id => 1.5], [$this->unit->head_id => 2]] as $shares) {
             $this->post($url, ['confirmed' => 1, 'allocations' => $shares])->assertSessionHasErrors('assignment');
         }
         $this->assertDatabaseMissing('commitment_plans', ['level' => 'ipcr']);
         $this->post($url, $payload)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertDatabaseHas('target_eligibilities', ['performance_target_id' => $target->id, 'employee_id' => $this->employee->id,
+            'office_id' => $this->unit->id, 'confirmed_by' => $this->unit->head_id]);
+        $this->assertDatabaseCount('planning_drivers', 0);
         $this->post($url, $payload)->assertSessionHasErrors('assignment');
         $this->get(route('planning.show', $parent))->assertOk()->assertSee('Awaiting acceptance')
             ->assertSee($second->name)->assertDontSee($url, false);
@@ -669,6 +677,38 @@ class CampusPlanningFlowTest extends TestCase
         $this->assertEquals(0, $this->engine->summary($target)['validated']);
         $this->actingAs($this->unit->head)->get(route('planning.show', $parent))->assertOk()
             ->assertSee($this->employee->name)->assertDontSee('Awaiting acceptance');
+    }
+
+    public function test_delegation_validates_duties_and_capacity_and_preserves_existing_eligibility(): void
+    {
+        $draft = $this->officeDraft();
+        $this->post(route('target-drafts.assign-inline', $draft), [...$this->data(), 'confirmed' => 1,
+            'recipient_type' => 'upcr', 'office_shares' => [$this->unit->id => 2]])->assertSessionHasNoErrors();
+        $plan = CommitmentPlan::where('level', 'upcr')->sole();
+        $target = $plan->targets()->sole();
+        $url = route('api.planning.delegate', $target);
+        $payload = ['confirmed' => 1, 'allocations' => [$this->employee->id => 2]];
+        $this->actingAs($this->unit->head)->post(route('planning.transition', [$plan, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $this->employee->update(['planning_duties' => null]);
+        $this->postJson($url, $payload)->assertUnprocessable()->assertSee('no recorded duties');
+        $this->assertDatabaseMissing('target_eligibilities', ['performance_target_id' => $target->id, 'employee_id' => $this->employee->id]);
+        $this->employee->update(['planning_duties' => 'Arrange student exchanges']);
+        $settings = route('planning.advanced-settings', ['target_id' => $target->id]);
+        $this->get($settings)->assertOk()->assertSee($this->employee->name)->assertSee('Confirm relevance');
+        $recipient = ['office_id' => $this->unit->id, 'employee_id' => $this->employee->id];
+        $this->post(route('planning.eligibility', $target), $recipient + ['reason' => 'Exchange coordinator'])->assertRedirect($settings);
+        $this->post(route('planning.driver', $target), $recipient + ['name' => 'Requests', 'source' => 'Prior term',
+            'value' => 5, 'capacity' => 1, 'valid_until' => today()->addWeek()->toDateString()])->assertRedirect($settings);
+        $this->get(route('planning.show', $plan))->assertOk()->assertViewHas('capacities',
+            fn ($caps) => $caps->get($target->id)->sole()->capacity == 1);
+        $this->postJson($url, $payload)->assertUnprocessable()->assertSee('recorded capacity');
+        $this->assertDatabaseMissing('commitment_plans', ['level' => 'ipcr']);
+        DB::table('planning_drivers')->where('performance_target_id', $target->id)->update(['valid_until' => today()->subDay()->toDateString()]);
+        $this->postJson($url, $payload)->assertSuccessful();
+        $this->assertDatabaseHas('target_eligibilities', $recipient + ['performance_target_id' => $target->id, 'reason' => 'Exchange coordinator']);
+        $this->assertDatabaseCount('planning_drivers', 1);
+        $ipcr = CommitmentPlan::where('level', 'ipcr')->sole();
+        $this->get(route('planning.advanced-settings', ['target_id' => $ipcr->targets()->sole()->id]))->assertForbidden();
     }
 
     public function test_campus_office_receives_opcr_without_personal_assignment_and_can_delegate_a_rate(): void

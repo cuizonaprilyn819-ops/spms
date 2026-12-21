@@ -1,5 +1,5 @@
 // Mirror server validation in hundredths so that e.g. 0.1 + 0.2 matches 0.3.
-export function allocationWarning({ mode, rows, issues, parents, measure, quantity, whole, unit }) {
+export function allocationWarning({ mode, rows, issues, parents, measure, quantity, whole, unit, limits = {} }) {
     const recipients = rows[mode].filter(row => row.id);
     if (!recipients.length) return 'Choose a recipient to assign this target.';
     const ids = recipients.map(row => String(row.id));
@@ -24,7 +24,13 @@ export function allocationWarning({ mode, rows, issues, parents, measure, quanti
     }
     if (measure !== 'count') return 'Use Commitment Planning to review shared or narrative targets.';
     if (Number(whole) && recipients.some(row => !Number.isInteger(Number(row.qty)))) {
-        return 'Use whole numbers for each recipient or change the count precision in More details.';
+        return 'Use whole numbers for each recipient.';
+    }
+    for (const [index, row] of recipients.entries()) {
+        const limit = limits[String(row.id).split('_office_')[0]];
+        if (limit != null && Number(row.qty) > Number(limit)) {
+            return 'Allocation ' + (index + 1) + ' exceeds the recorded capacity of ' + Number(limit) + ' ' + unit + '. Reduce the quantity or split the work.';
+        }
     }
     const total = Math.round(quantity * 100);
     const allocated = recipients.reduce((sum, row) => sum + Math.round(row.qty * 100), 0);
@@ -34,13 +40,13 @@ export function allocationWarning({ mode, rows, issues, parents, measure, quanti
         adjustment + Math.abs(allocated - total) / 100 + ' before assigning.';
 }
 
-export function assignmentReview(mode, rows, issues, parents) {
+export function assignmentReview(mode, rows, issues, parents, limits = {}) {
     return {
         mode, rows, issues, parents, sending: false, warning: '',
         check() {
             const fields = this.$root.elements;
             this.warning = allocationWarning({
-                mode: this.mode, rows: this.rows, issues: this.issues, parents: this.parents,
+                mode: this.mode, rows: this.rows, issues: this.issues, parents: this.parents, limits,
                 measure: fields.measurement.value, quantity: fields.quantity.value,
                 whole: fields.whole_numbers.value, unit: fields.unit.value.trim(),
             });
