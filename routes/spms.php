@@ -90,6 +90,7 @@ Route::middleware(['auth', \App\Http\Middleware\TargetAssistanceWorkflow::class]
     Route::post('planning/proposals/{proposal}/review', [CommitmentPlanningController::class, 'reviewProposal'])->name('planning.proposal-review');
     Route::post('planning/proposals/{proposal}/resubmit', [CommitmentPlanningController::class, 'resubmitProposal'])->name('planning.proposal-resubmit');
     Route::post('planning/targets/{target}/rate', [CommitmentPlanningController::class, 'rate'])->name('planning.rate');
+    Route::post('planning/{plan}/rating-suggestions', [CommitmentPlanningController::class, 'ratingSuggestions'])->middleware('throttle:30,1')->name('planning.rating-suggestions');
     Route::get('planning/{plan}/approval/{event}/download', [CommitmentPlanningController::class, 'approvalEvidence'])->name('planning.approval-download');
     Route::post('planning/targets/{target}/update', [CommitmentPlanningController::class, 'updateTarget'])->name('planning.target-update');
     Route::post('planning/targets/{target}/eligibility', [CommitmentPlanningController::class, 'eligibility'])->name('planning.eligibility');

@@ -40,6 +40,7 @@ class PcrModesTest extends TestCase
         $hint = $ai::validate($review, $score, true);
         $this->assertNull($hint['e']);
         $this->assertNotSame($score['reason'], $hint['reason']);
+        $this->assertNull($ai::validate(['validated' => 5, 'allocation' => 5], [...$score, 't' => 5], true)['t']);
     }
 
     public function test_background_ai_reuses_approved_numbers_and_does_not_write_scores(): void

@@ -10,6 +10,7 @@ import { installDashboardRefresh } from './dashboard-refresh';
 import { notificationMenu } from './notification-menu';
 import { aiChat } from './ai-chat';
 import { planningParentSelection } from './planning-parent-selection';
+import { pcrRatings } from './pcr-ratings';
 import { assignmentReview, assignmentStatus } from './assignment-review';
 import { installWorkspaceUi } from './workspace-ui';
 import { installActionButtons } from './action-buttons';
@@ -21,6 +22,7 @@ window.Alpine = Alpine;
 Alpine.data('aiChat', aiChat);
 Alpine.data('notificationMenu', notificationMenu);
 Alpine.data('planningParentSelection', planningParentSelection);
+Alpine.data('pcrRatings', pcrRatings);
 Alpine.data('assignmentReview', assignmentReview);
 Alpine.data('assignmentStatus', assignmentStatus);
 

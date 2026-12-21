@@ -68,6 +68,9 @@ class PcrSuggestions
                 return [];
             }
             $valid = $check->validated();
+            if (empty($input['deadline'])) {
+                $valid['t'] = null;
+            }
             if ($input['validated'] === null || $input['validated'] < $input['allocation']) {
                 // Do not suggest an efficiency score or a completion claim for a shortfall.
                 $valid['e'] = null;
@@ -186,49 +189,66 @@ class PcrSuggestions
         return rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
     }
 
-    public function reviews(Collection $lines): array
+    public function reviews(Collection $lines, bool $enqueue = true, ?int $retryId = null): array
     {
         $inputs = [];
+        $states = [];
         foreach ($lines as $line) {
             $target = $line['target'];
             $summary = $line['summary'];
             $outputs = $summary['outputs'];
             if ($target->needs_reconciliation || $target->contributes_only || $outputs->isEmpty()
-                || $outputs->contains(fn ($out) => ! $out->validated_at || ! $out->analysis?->isReady()
-                    || ($out->analysis->findings['supported'] ?? false) !== true
-                    || ($out->analysis->findings['reported_quantity_supported'] ?? true) === false)) {
+                || $outputs->contains(fn ($out) => ! $out->validated_at)) {
+                $states[$target->id] = ['status' => 'waiting'];
+                continue;
+            }
+            if (! self::enabled()) {
+                $states[$target->id] = ['status' => 'disabled'];
+                continue;
+            }
+            if ($outputs->contains(fn ($out) => ! $out->analysis?->isReady()
+                || ($out->analysis->findings['supported'] ?? false) !== true
+                || ($out->analysis->findings['reported_quantity_supported'] ?? true) === false)) {
+                $states[$target->id] = ['status' => 'evidence'];
                 continue;
             }
 
-            $limit = max(60, min(500, intdiv(10000, $outputs->count())));
+            $limit = max(60, min(1500, intdiv(10000, $outputs->count())));
             $inputs[$target->id] = [
                 'level' => $target->plan->level, 'target' => $target->target, 'standards' => mb_substr((string) $target->standards, 0, 800),
+                'success_indicator' => mb_substr((string) $target->success_indicator, 0, 1000),
                 'allocation' => $target->quantity, 'measure' => $target->measurement, 'unit' => $target->unit,
                 'deadline' => $target->deadline?->toDateString(), 'validated' => $summary['validated'],
-                'findings' => $outputs->map(fn ($out) => mb_substr(implode(' ', [
-                    $out->analysis->statement, $out->analysis->evidenceRemarks(),
-                ]), 0, $limit))->values()->all(),
+                'findings' => $outputs->sortBy('id')->map(fn ($out) => mb_substr(implode("\n", array_filter([
+                    $out->analysis->evidenceRemarks(), $out->analysis->statement,
+                    $out->analysis->findings['target_assessment'] ?? null,
+                    implode(' ', array_filter((array) ($out->analysis->findings['source_excerpts'] ?? []), 'is_string')),
+                ])), 0, $limit))->values()->all(),
             ];
         }
 
-        return $this->fetch($inputs, true, true);
+        return $states + $this->fetch($inputs, true, $enqueue, $retryId);
     }
 
-    private function fetch(array $inputs, bool $review, bool $enqueue): array
+    private function fetch(array $inputs, bool $review, bool $enqueue, ?int $retryId = null): array
     {
         if (! $inputs || ! self::enabled()) {
             return [];
         }
         $keys = [];
         foreach ($inputs as $id => $input) {
-            $keys[$id] = 'pcr-'.hash('sha256', json_encode([3, config('spms.ai.model'), $review ? $id : null, $input], JSON_THROW_ON_ERROR));
+            $keys[$id] = 'pcr-'.hash('sha256', json_encode([$review ? 4 : 3, config('spms.ai.model'), $review ? $id : null, $input], JSON_THROW_ON_ERROR));
         }
         $cached = Cache::many(array_values(array_unique($keys)));
         $missing = $results = [];
         foreach ($keys as $id => $key) {
-            if (isset($cached[$key])) {
+            $retry = $review && $id === $retryId && empty($cached[$key]);
+            if (isset($cached[$key]) && ! $retry) {
                 $results[$id] = $cached[$key];
-            } elseif ($enqueue && ! isset($missing[$key]) && Cache::add($key.'-pending', true, 600)) {
+            } elseif (($enqueue || $retry) && ! isset($missing[$key]) && Cache::add($key.'-pending', true, 600)) {
+                if ($retry && Cache::get($key) === []) {
+                    Cache::forget($key);
+                }
                 $missing[$key] = $inputs[$id];
             }
         }
@@ -236,7 +256,26 @@ class PcrSuggestions
             try {
                 PreparePcrSuggestions::dispatch($batch, $review);
             } catch (\Throwable $e) {
+                foreach ($batch as $key => $_) {
+                    Cache::forget($key.'-pending');
+                }
                 report($e);
+            }
+        }
+
+        if ($review) {
+            // Polling reads the existing batch. It must never start another paid request.
+            $pendingKeys = array_map(fn ($key) => $key.'-pending', array_diff_key($keys, $results));
+            $pending = $pendingKeys ? Cache::many(array_values($pendingKeys)) : [];
+            foreach ($keys as $id => $key) {
+                $row = $results[$id] ?? null;
+                if ($row === null && ! empty($pending[$key.'-pending'])) {
+                    $results[$id] = ['status' => 'pending'];
+                    continue;
+                }
+                // A synchronous worker or a worker finishing between cache reads may already be done.
+                $row ??= Cache::get($key);
+                $results[$id] = $row ? ['status' => 'ready', ...$row] : ['status' => 'failed'];
             }
         }
 

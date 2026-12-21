@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\PreparePcrSuggestions;
 use App\Jobs\ScanTargetConflicts;
 use App\Models\Campus;
 use App\Models\CommitmentPlan;
@@ -822,6 +823,91 @@ class CampusPlanningFlowTest extends TestCase
         $personal = CommitmentPlan::where('employee_id', $this->employee->id)->sole();
 
         return [$document, $planner, $personal, $personal->targets()->sole()];
+    }
+
+    private function readyForReview(): array
+    {
+        [, , $plan, $target] = $this->assignedEmployeeScenario();
+        $this->actingAs($this->employee)->post(route('planning.transition', [$plan, 'agree']), ['confirmed' => 1])->assertSessionHasNoErrors();
+        $output = $target->outputs()->create([
+            'root_target_id' => $target->root_target_id, 'submitted_by' => $this->employee->id,
+            'details' => 'Synthetic deployments', 'reference' => 'synthetic-1',
+            'quantity' => 2, 'submission_mode' => 'cumulative',
+            'evidence' => ['name' => 'proof.png', 'path' => 'planning-outputs/proof.png'],
+        ]);
+        Storage::disk('local')->put('planning-outputs/proof.png', file_get_contents(public_path('images/logoslsu.png')));
+        $output->analysis()->create(['status' => 'completed', 'statement' => 'Two students deployed on June 12, 2027.',
+            'findings' => ['supported' => true, 'satisfies_target' => true, 'reported_quantity_supported' => true,
+                'verified_completed_value' => 2, 'source_excerpts' => ['Two signed deployment records dated June 12.'],
+                'target_assessment' => 'Both records show completed deployments.']]);
+        $this->patch(route('report-workflow.submit', ['ipcr', $plan->report_id]))->assertSessionHasNoErrors();
+        $this->actingAs($plan->reviewer);
+        return [$plan, $target, $output];
+    }
+
+    public function test_reviewer_gets_ai_draft_after_validation_and_verifies_edited_scores_before_saving(): void
+    {
+        [$plan, $target, $output] = $this->readyForReview();
+        $url = route('planning.rating-suggestions', $plan);
+        $context = ['workspace' => $plan->reviewer->workspaceKey(), 'revision' => $plan->revision];
+        $status = "drafts.{$target->id}.status";
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'mock', 'spms.ai.model' => 'test']);
+        Queue::fake([PreparePcrSuggestions::class]);
+        $this->postJson($url, $context)->assertOk()->assertJsonPath($status, 'waiting');
+        $this->post(route('planning.output-validate', $output))->assertRedirect()->assertSessionHasNoErrors();
+        $this->get(route('planning.show', $plan))->assertOk()->assertSee('AI is preparing scores');
+        $this->postJson($url, $context)->assertOk()->assertJsonPath($status, 'pending');
+        $this->postJson($url, [...$context, 'workspace' => 'other'])->assertStatus(409);
+        $this->postJson($url, [...$context, 'retry_id' => 99999])->assertStatus(422);
+        $this->actingAs($this->employee)->postJson($url, $context)->assertForbidden();
+        $this->actingAs($plan->reviewer);
+
+        Http::fake(['api.openai.com/*' => Http::response(['status' => 'completed', 'output' => [[
+            'type' => 'message', 'content' => [['type' => 'output_text',
+                'text' => '{"rows":[{"key":"t0","q":4.25,"e":4,"t":5,"reason":"Both signed deployments were early."}]}']],
+        ]]])]);
+        $jobs = Queue::pushed(PreparePcrSuggestions::class)->filter(fn ($job) => $job->review);
+        $job = $jobs->sole();
+        $job->handle(app(\App\Services\TargetDocumentAi::class));
+        Http::assertSent(fn ($request) => $request['text']['format']['name'] === 'draft_pcr_ratings'
+            && str_contains($request['input'][0]['content'][0]['text'], 'Two signed deployment records')
+            && !str_contains($request['input'][0]['content'][0]['text'], 'proof.png'));
+        $this->postJson($url, $context)->assertOk()->assertJsonPath($status, 'ready')
+            ->assertJsonPath("drafts.{$target->id}.q", 4.25);
+        $this->get(route('planning.show', $plan))->assertSee('Quality 4.25')->assertSee('I checked the scores');
+        $scores = ['quality_rating' => 3.75, 'efficiency_rating' => 4, 'timeliness_rating' => 5, 'remarks' => 'My verified remarks'];
+        $this->postJson(route('planning.rate', $target), $scores)->assertJsonValidationErrors('verified_ratings');
+        $this->assertDatabaseCount('evaluations', 0);
+        $this->post(route('planning.rate', $target), [...$scores, 'verified_ratings' => 1])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('evaluations', ['performance_target_id' => $target->id, 'quality_rating' => 3.75, 'rated_by' => $plan->reviewer_id]);
+        $this->assertTrue($plan->events()->latest('id')->first()->data['ai_draft_verified']);
+        $this->postJson($url, $context)->assertExactJson(['drafts' => []]);
+        $this->get(route('planning.show', $plan))->assertSee('My verified remarks')->assertDontSee('Both signed deployments were early.');
+        Http::assertSentCount(1);
+    }
+
+    public function test_failed_rating_can_be_retried_without_saving_or_repeating_successful_calls(): void
+    {
+        [$plan, $target, $output] = $this->readyForReview();
+        $this->post(route('planning.output-validate', $output))->assertRedirect()->assertSessionHasNoErrors();
+        config(['spms.ai.enabled' => true, 'spms.ai.api_key' => 'mock', 'spms.ai.model' => 'test',
+            'queue.connections.target-assistance' => ['driver' => 'sync']]);
+        Http::fake(['api.openai.com/*' => Http::sequence()->pushStatus(503)->push(['status' => 'completed', 'output' => [[
+            'type' => 'message', 'content' => [['type' => 'output_text',
+                'text' => '{"rows":[{"key":"t0","q":4,"e":4,"t":null,"reason":"Check the completion date."}]}']],
+        ]]])]);
+        $url = route('planning.rating-suggestions', $plan);
+        $context = ['workspace' => $plan->reviewer->workspaceKey(), 'revision' => $plan->revision];
+        $this->postJson($url, [...$context, 'retry_id' => $target->id])->assertJsonPath("drafts.{$target->id}.status", 'failed');
+        $this->postJson($url, $context)->assertJsonPath("drafts.{$target->id}.status", 'failed');
+        Http::assertSentCount(1);
+        foreach ([1, 2] as $attempt) {
+            $this->postJson($url, [...$context, 'retry_id' => $target->id])->assertOk()
+                ->assertJsonPath("drafts.{$target->id}.status", 'ready')
+                ->assertJsonPath("drafts.{$target->id}.t", null);
+        }
+        Http::assertSentCount(2);
+        $this->assertDatabaseCount('evaluations', 0);
     }
 
     public function test_document_assignment_queues_one_review_and_notifies_only_affected_accounts(): void

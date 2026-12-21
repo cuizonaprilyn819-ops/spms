@@ -5,15 +5,13 @@
     $planLabel = $officeUpcr ? 'UPCR' : $plan->level_label;
 @endphp
 <x-slot name="header"><div class="flex flex-wrap items-center justify-between gap-3"><div><h1 class="text-2xl font-bold">{{ $planLabel }} · {{ $plan->office->name }}</h1><p class="text-sm text-gray-600">@if($plan->employee){{ $plan->employee->name }} · @endif{{ $plan->cycle->label }} · Revision {{ $plan->revision }}</p></div><a class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50" href="{{ route('planning.index') }}">All plans</a></div></x-slot>
-<div class="planning-page mx-auto max-w-7xl space-y-6 p-6">
+<div class="planning-page mx-auto max-w-7xl space-y-6 p-6"
+    @if($reviewHints) x-data="pcrRatings" data-ratings-url="{{ route('planning.rating-suggestions', $plan) }}" data-revision="{{ $plan->revision }}" @endif>
 @include('planning.messages')
 @if($needsAssignmentPublication ?? false)<p class="spms-alert" data-tone="info">The Planning Officer needs to activate approval for these older assignments once, using Approve existing assigned commitments on the uploaded document. You do not need to submit another commitment review. After activation, accept your targets and upload your accomplishment with MOV.</p>@endif
 @php
     $campusReview = $plan->level === 'opcr' && $plan->report->internalReviewOnly();
     $canReviewOffice = !auth()->user()->hasRole('Campus Director') || app(\App\Services\TargetHierarchy::class)->isParentOfficeHead(auth()->user(), $plan->office);
-    $canRateTargets = ($plan->isPlannerAssigned() ? $plan->isAssignedReviewer(auth()->user()) : auth()->id() === $plan->reviewer_id)
-        && $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isFinished()
-        && $canReviewOffice && (!auth()->user()->hasRole('Campus Director') || \App\Models\User::officeHeads()->whereKey($plan->employee_id ?: $plan->office->head_id)->exists());
     $canApproveCommitment = auth()->id() === $plan->reviewer_id && $plan->state === 'submitted' && $canReviewOffice;
 @endphp
 <x-plan-lineage :plan="$plan" />
@@ -197,20 +195,31 @@
 @if($canRateTargets && ($plan->openAmendment()?->data['target_id'] ?? null) === $t->id)
     <a class="mt-4 block font-semibold underline" href="#amendment">Review the requested amendment before rating this target</a>
 @elseif($canRateTargets && $plan->report->status !== 'returned')
-@php($hint = $reviewHints[$t->id] ?? [])
 @php($score = $savedScores->get($t->id))
-<details class="mt-4"><summary>Record reviewer ratings</summary>
+@php($hint = $reviewHints[$t->id] ?? [])
+@php($status = $score ? 'saved' : ($hint['status'] ?? 'waiting'))
+<details class="mt-4" @if(in_array($status, ['ready', 'pending', 'failed', 'evidence'])) open @endif>
+<summary>{{ $score ? 'Review saved ratings' : 'Review AI ratings' }}</summary>
 @if($campusReview && ($plan->report->status === 'returned' || ($plan->isPlannerAssigned() && !$plan->agreed_at) || !app(\App\Services\PcrDecisions::class)->validatedMov($s)))
     <p>Waiting for the accepted commitments, validated MOV or a corrected submission.</p>
 @else
-@if($score)<p>Saved reviewer ratings. @unless($campusReview)Saving a change requires a new approval.@endunless</p>
-@elseif($hint)<p>AI suggestions for review. Edit the scores before confirming.</p><p>{{ $hint['reason'] }}</p>
-@elseif($s['outputs']->isNotEmpty() && !$s['outputs']->whereNull('validated_at')->count())<p>Scores without AI suggestions can be entered manually. Reopen this plan to check for new suggestions.</p>@endif
-<form class="planning-form" method="post" action="{{ route('planning.rate',$t) }}">
+<form class="planning-form" method="post" action="{{ route('planning.rate',$t) }}"
+    @if(!$score) data-rating-target="{{ $t->id }}" data-state="{{ $status }}" @input="$event.target.dataset.edited = '1'" @endif>
+@if($score)
+    <p>Saved reviewer ratings. @unless($campusReview)Saving a change requires a new approval.@endunless</p>
+@else
+    @include('planning.rating-draft')
+@endif
 @csrf<div class="grid gap-3 sm:grid-cols-3">
 @foreach(['quality_rating'=>'Quality','efficiency_rating'=>'Efficiency','timeliness_rating'=>'Timeliness'] as $field=>$label)<label>{{ $label }} (0–5)<input name="{{ $field }}" type="number" min="0" max="5" step="0.01" value="{{ $score ? $score->$field : ($hint[$field[0]] ?? '') }}" required></label>
 @endforeach</div>
-<label>Rating remarks<textarea name="remarks">{{ $score?->remarks }}</textarea></label>
+<label>Rating remarks<textarea name="remarks" maxlength="5000">{{ $score ? $score->remarks : ($hint['reason'] ?? '') }}</textarea></label>
+@unless($score)
+    <label data-rating-check @if($status !== 'ready') hidden @endif>
+        <input type="checkbox" name="verified_ratings" value="1" required @disabled($status !== 'ready')>
+        I checked the scores and remarks against the MOV.
+    </label>
+@endunless
 <button>{{ $campusReview ? 'Save review and ratings' : 'Save reviewer ratings' }}</button>
 @if($campusReview)
     <p class="mt-2 text-sm">Save ratings after validating MOV. The last completed review finalizes this OPCR automatically.</p>

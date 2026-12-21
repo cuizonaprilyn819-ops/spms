@@ -74,6 +74,19 @@ final class SpmsAiFormat
         ]);
     }
 
+    public static function draftRatings(): array
+    {
+        $score = ['type' => ['number', 'null']];
+
+        return self::format('draft_pcr_ratings', [
+            'rows' => ['type' => 'array', 'items' => self::object([
+                'key' => ['type' => 'string'],
+                'q' => $score, 'e' => $score, 't' => $score,
+                'reason' => ['type' => 'string'],
+            ])],
+        ]);
+    }
+
     private static function format(string $name, array $fields): array
     {
         return ['type' => 'json_schema', 'name' => $name, 'strict' => true, 'schema' => self::object($fields)];

@@ -29,6 +29,7 @@ use App\Services\PcrDecisions;
 use App\Services\PcrSuggestions;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -319,11 +320,12 @@ class CommitmentPlanningController extends Controller
 
         $suggestions = app(PcrSuggestions::class);
         $indicators = $plan->state === 'approved' ? $suggestions->indicators($plan, $lines->pluck('target')) : [];
-        $reviewer = $plan->isPlannerAssigned() ? $plan->isAssignedReviewer($r->user()) : $plan->reviewer_id === $r->user()->id;
-        $reviewHints = $reviewer && $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isFinished()
-            ? $suggestions->reviews($lines) : [];
-        $savedScores = $reviewer ? Evaluation::whereIn('performance_target_id', $ids)
+        $canRateTargets = $plan->state === 'approved' && $plan->cycle->isOpen() && !$plan->report->isFinished()
+            && $this->isRatingReviewer($r->user(), $plan);
+        $savedScores = $canRateTargets ? Evaluation::whereIn('performance_target_id', $ids)
             ->where('employee_id', $plan->responsibleUserId())->get()->keyBy('performance_target_id') : collect();
+        $reviewHints = $canRateTargets && $plan->report->status !== 'returned'
+            ? $this->ratingDrafts($plan, $lines, enqueue: true) : [];
 
         $events = $plan->events()->select('planning_events.*')
             ->selectSub(User::select('name')->whereColumn('users.id', 'planning_events.actor_id'), 'actor_name')
@@ -344,7 +346,7 @@ class CommitmentPlanningController extends Controller
         return view('planning.show', [
             'capacities' => $capacities,
             'delegationEmployees' => $canDelegate ? app(DocumentTargetAssignment::class)->directory($r->user(), $plan->office_id) : null,
-            'indicators' => $indicators, 'reviewHints' => $reviewHints, 'savedScores' => $savedScores,
+            'indicators' => $indicators, 'reviewHints' => $reviewHints, 'savedScores' => $savedScores, 'canRateTargets' => $canRateTargets,
             'plan' => $plan, 'lines' => $lines, 'sources' => $sources, 'canManage' => $canManage,
             'delegatedIds' => $delegatedIds, 'delegatedLines' => $delegations->groupBy('parent_target_id'),
             'needsAssignmentPublication' => $needsAssignmentPublication,
@@ -802,26 +804,62 @@ class CommitmentPlanningController extends Controller
         return back()->with('status', 'Contribution recorded; the output is still counted once.');
     }
 
+    private function isRatingReviewer(User $actor, CommitmentPlan $plan): bool
+    {
+        $ownerId = $plan->responsibleUserId();
+        if (!$ownerId || $actor->id === $ownerId || $plan->reviewer_id !== $actor->id
+            || ($plan->isPlannerAssigned() && !$plan->isAssignedReviewer($actor))) {
+            return false;
+        }
+
+        return !$actor->hasRole('Campus Director') || (app(\App\Services\TargetHierarchy::class)->isParentOfficeHead($actor, $plan->office)
+            && User::officeHeads()->whereKey($ownerId)->exists());
+    }
+
+    private function ratingDrafts(CommitmentPlan $plan, Collection $lines, bool $enqueue, ?int $retryId = null): array
+    {
+        $amending = $plan->openAmendment()?->data['target_id'] ?? null;
+        $eligible = $lines->reject(fn ($line) => $line['target']->evaluations_exists || $line['target']->id === $amending);
+        abort_if($retryId && !$eligible->contains('target.id', $retryId), 422);
+
+        return app(PcrSuggestions::class)->reviews($eligible, $enqueue, $retryId);
+    }
+
+    public function ratingSuggestions(Request $r, CommitmentPlan $plan)
+    {
+        $this->viewPlan($r, $plan);
+        abort_unless($this->isRatingReviewer($r->user(), $plan), 403);
+        $data = $r->validate([
+            'workspace' => ['required', 'string'],
+            'revision' => ['required', 'integer'],
+            'retry_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+        abort_unless($data['workspace'] === $r->user()->workspaceKey() && (int) $data['revision'] === $plan->revision
+            && $plan->state === 'approved' && $plan->cycle->isOpen()
+            && !$plan->report->isFinished() && $plan->report->status !== 'returned', 409);
+
+        $drafts = $this->ratingDrafts($plan, $this->planning->lines($plan, withEvidence: true), false, $r->integer('retry_id') ?: null);
+
+        return response()->json(['drafts' => $drafts])->header('Cache-Control', 'private, no-store');
+    }
+
     public function rate(Request $r, PerformanceTarget $target)
     {
         $plan = $target->plan;
         abort_unless($plan, 404);
-        $employeeId = $plan->employee_id ?: $plan->office->head_id;
-        abort_unless(($plan->isPlannerAssigned() ? $plan->isAssignedReviewer($r->user()) : $plan->reviewer_id === $r->user()->id) && $employeeId !== $r->user()->id, 403);
-        if ($r->user()->hasRole('Campus Director')) {
-            abort_unless(app(\App\Services\TargetHierarchy::class)->isParentOfficeHead($r->user(), $plan->office)
-                && \App\Models\User::officeHeads()->whereKey($employeeId)->exists(), 403);
-        }
+        $employeeId = $plan->responsibleUserId();
+        abort_unless($this->isRatingReviewer($r->user(), $plan), 403);
         abort_unless($plan->state === 'approved' && $plan->cycle->isOpen() && $target->plan_revision === $plan->revision && ! $target->needs_reconciliation, 422);
         $data = $r->validate([
             'quality_rating' => ['required', 'numeric', 'min:0', 'max:5'],
             'efficiency_rating' => ['required', 'numeric', 'min:0', 'max:5'],
             'timeliness_rating' => ['required', 'numeric', 'min:0', 'max:5'],
+            'verified_ratings' => ['sometimes', 'accepted'],
             'remarks' => ['nullable', 'string', 'max:5000'],
             'approve_target' => ['sometimes', 'accepted'],
         ]);
         $approve = $r->boolean('approve_target');
-        unset($data['approve_target']);
+        unset($data['approve_target'], $data['verified_ratings']);
         $message = DB::transaction(function () use ($target, $plan, $r, $data, $approve, $employeeId) {
             $this->planning->lockRoot($plan);
             $plan = CommitmentPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
@@ -837,6 +875,17 @@ class CommitmentPlanningController extends Controller
             abort_if($outputs->whereNull('validated_at')->isNotEmpty() || ($outputs->isEmpty()
                 && max($data['quality_rating'], $data['efficiency_rating'], $data['timeliness_rating']) > 0),
                 422, 'Validate supporting output before recording a positive rating.');
+            // Check the current evidence on the server, even if a client omits the draft controls.
+            $draft = null;
+            if (PcrSuggestions::enabled() && $outputs->isNotEmpty() && !$target->evaluations()->exists()) {
+                (new \Illuminate\Database\Eloquent\Collection($outputs->all()))->loadMissing('analysis');
+                $target->setRelation('plan', $plan);
+                $hints = app(PcrSuggestions::class)->reviews(collect([compact('target', 'summary')]), enqueue: false);
+                $draft = $hints[$target->id] ?? null;
+                if (($draft['status'] ?? null) === 'ready' && !$r->boolean('verified_ratings')) {
+                    throw ValidationException::withMessages(['verified_ratings' => 'Check the AI scores and remarks against the MOV before saving.']);
+                }
+            }
             $campus = $report instanceof Opcr && $report->internalReviewOnly();
             $decisions = app(PcrDecisions::class);
             if ($campus) {
@@ -862,6 +911,9 @@ class CommitmentPlanningController extends Controller
                     'computed_rating' => Evaluation::computeRating($average, $target->weight),
                     'adjectival_rating' => Evaluation::adjectivalRating($average)]);
             $event = ['target_id' => $target->id, 'ratings' => $data];
+            if (($draft['status'] ?? null) === 'ready') {
+                $event['ai_draft_verified'] = true;
+            }
             if ($campus || $approve) $event['fingerprint'] = $decisions->fingerprint($target, $score->fresh(), $summary);
             $action = $campus ? PcrDecisions::REVIEWED : ($approve ? PcrDecisions::APPROVED : PcrDecisions::RATED);
             $this->planning->event($plan, $r->user(), $action, $event);

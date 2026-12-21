@@ -28,6 +28,8 @@ class PreparePcrSuggestions implements ShouldBeEncrypted, ShouldQueue
         foreach ($this->inputs as $key => $input) {
             if (! Cache::has($key)) {
                 $batch[] = ['key' => $key, ...$input];
+            } else {
+                Cache::forget($key.'-pending');
             }
         }
         if (! $batch) {
@@ -37,13 +39,21 @@ class PreparePcrSuggestions implements ShouldBeEncrypted, ShouldQueue
         try {
             $rows = $ai->pcrSuggestions($batch, $this->review);
         } catch (\RuntimeException) {
-            // Keep the verified values available. Reopening after the cooldown may retry.
+            // Cache a temporary failure. A reviewer can also explicitly retry the draft.
             $rows = [];
         }
         foreach ($batch as $input) {
             $key = $input['key'];
             $safe = PcrSuggestions::validate($input, $rows[$key] ?? [], $this->review);
             Cache::put($key, $safe ?: [], $safe ? now()->addDays(30) : now()->addMinutes(10));
+            Cache::forget($key.'-pending');
+        }
+    }
+
+    public function failed(?\Throwable $exception): void
+    {
+        foreach (array_keys($this->inputs) as $key) {
+            Cache::add($key, [], now()->addMinutes(10));
             Cache::forget($key.'-pending');
         }
     }
