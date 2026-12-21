@@ -146,6 +146,9 @@ class DashboardTest extends TestCase
         $this->actingAs($administrator)->get(route('dashboard'))
             ->assertOk()
             ->assertSee('All SPMS records at a glance')
+            ->assertDontSee('My Assigned Targets')
+            ->assertDontSee(route('my-targets.index'))
+            ->assertSee('Office Targets')
             ->assertSee('System totals')
             ->assertSee('System distributions')
             ->assertSee('Performance records')
@@ -181,6 +184,65 @@ class DashboardTest extends TestCase
         $this->assertSame(User::count(), $response->viewData('counts')['Employees']);
         $this->assertSame(1, $charts['Employees by role']['Administrator']);
         $this->assertSame(1, $charts['Employees by role']['Employee']);
+    }
+
+    public function test_switching_between_same_role_offices_changes_the_welcome_and_personal_totals(): void
+    {
+        $role = Role::firstOrCreate(['name' => 'Unit Head']);
+        $primary = Office::factory()->activeForCampus()->create(['name' => 'CISA']);
+        $other = Office::factory()->activeForCampus()->create(['name' => "Registrar's Office (Hinunangan)"]);
+        $user = User::factory()->create(['office_id' => $primary->id, 'name' => 'CISA Head'])->assignRole($role);
+        $user->secondaryOfficeAppointment()->create(['office_id' => $other->id, 'role_id' => $role->id]);
+        $legacy = Ipcr::factoryLike()->create(['employee' => $user]);
+        $line = PerformanceTarget::factoryLike()->create(['targetable' => $legacy, 'target' => 'Primary help desk tasks']);
+        Accomplishment::factoryLike()->create([
+            'performance_target' => $line, 'submitted_by_user' => $user, 'completion_percentage' => 100,
+        ]);
+        $secondary = Ipcr::create(['office_id' => $other->id, 'employee_id' => $user->id,
+            'prepared_by' => $user->id, 'title' => 'Registrar commitments', 'status' => 'draft']);
+        foreach (range(1, 2) as $index) {
+            PerformanceTarget::factoryLike()->create(['targetable' => $secondary, 'target' => 'Secondary registrar task '.$index]);
+        }
+
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()
+            ->assertSee('Primary office · Unit Head workspace')->assertSee('Welcome to CISA')
+            ->assertSee('Switch to secondary office')->assertSee('My Assigned Targets')
+            ->assertViewHas('personalDashboard', fn ($data) => $data['assignedTargets'] === 1
+                && $data['submittedAccomplishments'] === 1 && $data['accomplishedTargets'] === 1);
+        $this->post(route('office-appointment.update'), ['secondary' => 1])->assertRedirect(route('dashboard'));
+        $this->get(route('dashboard'))->assertOk()
+            ->assertSee('Switched to your secondary office.')->assertSee("Welcome to {$other->name}")
+            ->assertSee('Secondary office · Unit Head workspace')->assertDontSee('Welcome to CISA')
+            ->assertSee('Switch to primary office')->assertSee('My Assigned Targets')
+            ->assertViewHas('personalDashboard', fn ($data) => $data['assignedTargets'] === 2
+                && $data['submittedAccomplishments'] === 0 && $data['accomplishedTargets'] === 0);
+        $this->get(route('my-targets.index', ['period' => 'all']))->assertOk()->assertSee('Secondary office · Active')
+            ->assertSee('Switch to primary office')->assertSee($user->email)
+            ->assertSee('Secondary registrar task 1')->assertDontSee('Primary help desk tasks');
+        $this->post(route('office-appointment.update'), ['secondary' => 0])->assertRedirect(route('dashboard'));
+        $this->get(route('dashboard'))->assertOk()->assertSee('Switched to your primary office.')
+            ->assertSee('Welcome to CISA')->assertSee('Switch to secondary office');
+        $this->assertSame($primary->id, $user->fresh()->office_id);
+        $this->assertSame('CISA Head', $user->fresh()->name);
+    }
+
+    public function test_admin_shortcuts_follow_the_active_role_and_a_revoked_appointment_cannot_be_used(): void
+    {
+        Role::create(['name' => 'Administrator']);
+        $employee = Role::create(['name' => 'Employee']);
+        $primary = Office::factory()->activeForCampus()->create();
+        $other = Office::factory()->activeForCampus()->create();
+        $user = User::factory()->create(['office_id' => $primary->id])->assignRole('Administrator');
+        $user->secondaryOfficeAppointment()->create(['office_id' => $other->id, 'role_id' => $employee->id]);
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertDontSee('My Assigned Targets')
+            ->assertSee('Manage personnel')->assertSee('Switch to secondary office');
+        $this->post(route('office-appointment.update'), ['secondary' => 1])->assertRedirect(route('dashboard'));
+        $this->get(route('dashboard'))->assertOk()->assertSee('Secondary office · Employee workspace')
+            ->assertSee('My Assigned Targets')->assertDontSee('Manage personnel')->assertDontSee('System totals');
+        $other->update(['is_active' => false]);
+        $this->get(route('dashboard'))->assertOk()->assertSessionMissing('use_secondary_office')
+            ->assertDontSee('Switch to secondary office')->assertDontSee('My Assigned Targets')->assertSee('Manage personnel');
+        $this->post(route('office-appointment.update'), ['secondary' => 1])->assertForbidden();
     }
 
     public function test_non_administrator_keeps_the_standard_dashboard(): void

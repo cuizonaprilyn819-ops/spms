@@ -6,6 +6,7 @@
 <x-remaining-targets />
 @php
     $user = auth()->user();
+    $showMyTargets = $user->showsPersonalTargets() && ($user->usesMyReports() || $assignedOfficeTargets->total());
     $canPropose = $openPlanningCycles->isNotEmpty() && $user->office?->is_active && $user->office->hierarchy_verified_at;
     $plansToReview = $plans->filter(fn ($plan) => $plan->reviewer_id === $user->id && ($plan->state === 'submitted' || $plan->lastAmendment?->action === \App\Services\PlanAmendment::REQUESTED) && $plan->cycle->isOpen());
     $hasReviews = $plansToReview->isNotEmpty() || $reviewProposals->isNotEmpty();
@@ -14,10 +15,10 @@
 @endphp
 <div class="flex flex-wrap items-center justify-between gap-2">
 <nav class="spms-section-nav" aria-label="Planning sections">
-    @if($user->usesMyReports() || $assignedOfficeTargets->total())
+    @if($showMyTargets)
         <a href="#assigned-targets" aria-current="location">My Targets</a>
     @endif
-    <a href="#plans" @if(!$user->usesMyReports() && !$assignedOfficeTargets->total()) aria-current="location" @endif>My commitments</a>
+    <a href="#plans" @if(!$showMyTargets) aria-current="location" @endif>My commitments</a>
     @if($canUploadOpcr)<a href="#target-entry">Prepare targets</a>@endif
     @if($canPropose)<a href="#proposals">Propose a target</a>@endif
     @if($hasReviews)<a href="#reviews">Targets to review</a>@endif
@@ -36,7 +37,7 @@
 @if($canUploadOpcr)
     @include('planning.target-entry')
 @endif
-@if($user->usesMyReports() || $assignedOfficeTargets->total())
+@if($showMyTargets)
 <section id="assigned-targets" class="planning-card">
     <h2>My Targets</h2>
     <p class="text-sm text-slate-500">This list shows office assignments. Open <a class="font-semibold underline" href="{{ route('my-targets.index') }}">My Assigned Targets</a> for your commitments, acceptance and MOV uploads.</p>

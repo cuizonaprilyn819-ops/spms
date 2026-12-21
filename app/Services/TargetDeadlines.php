@@ -62,6 +62,11 @@ class TargetDeadlines
         $targets = PerformanceTarget::query()->where($window)->currentPlanningRevision()
             ->where('needs_reconciliation', false)
             ->whereHasMorph('targetable', array_values(PcrCompliance::REPORTS), function ($q, $model) use ($user) {
+                if ($user->secondaryOfficeAppointment && $model !== Opcr::class) {
+                    // For legacy reports without office_id use the employee's recorded primary office.
+                    $q->where(fn ($scope) => $scope->whereNotNull('performance_targets.commitment_plan_id')
+                        ->orWhere(fn ($legacy) => $legacy->forReportOffices([$user->office_id])));
+                }
                 $q->whereIn('status', ['draft', 'returned'])
                     ->where(function ($owner) use ($user, $model) {
                         $owner->where('prepared_by', $user->id);

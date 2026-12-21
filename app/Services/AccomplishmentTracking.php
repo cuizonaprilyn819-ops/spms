@@ -233,7 +233,12 @@ class AccomplishmentTracking
                     }
                 });
                 if ($viewer->secondaryOfficeAppointment && ! $viewer->hasRole('Planning Officer')) {
-                    $q->where(fn ($r) => $r->whereNull('office_id')->orWhereIn('office_id', array_unique([...$offices, $viewer->office_id])));
+                    $scope = array_unique([...$offices, $viewer->office_id]);
+                    if ($type === Opcr::class) {
+                        $q->whereIn('office_id', $scope);
+                    } else {
+                        $q->forReportOffices($scope);
+                    }
                 }
             });
     }
@@ -244,7 +249,9 @@ class AccomplishmentTracking
             ->when($personal, fn ($q) => $q->whereHasMorph('targetable', array_values(PcrCompliance::REPORTS),
                 fn ($r, $type) => $type === Opcr::class
                     ? $r->whereHas('office', fn ($o) => $o->where('head_id', $user->id))
-                    : $r->where('employee_id', $user->id)))
+                        ->when($user->secondaryOfficeAppointment, fn ($q) => $q->where('office_id', $user->office_id))
+                    : $r->where('employee_id', $user->id)
+                        ->when($user->secondaryOfficeAppointment, fn ($q) => $q->forReportOffices([$user->office_id]))))
             ->with(['targetable' => fn (MorphTo $morph) => $morph->morphWith([
                 Opcr::class => ['office.head', 'evaluationCycle'],
                 Dpcr::class => ['employee.office', 'reportOffice', 'opcr.evaluationCycle'],

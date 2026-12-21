@@ -24,6 +24,11 @@ export function installDashboardRefresh(Alpine) {
             const fresh = page.querySelector('[data-dashboard-refresh]')?.closest('main');
             if (!fresh) throw new Error('Please sign in again');
             if (location.href !== url || !marker.isConnected || document.hidden || interacting()) return;
+            // Switching offices in another tab also changes the menu, permissions and CSRF token.
+            if (main.dataset?.workspace !== fresh.dataset?.workspace) {
+                location.reload();
+                return;
+            }
             Alpine.mutateDom(() => {
                 Alpine.destroyTree(main);
                 main.replaceChildren(...fresh.childNodes);

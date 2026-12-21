@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Jobs\EmailStoredNotification;
 use App\Models\EvaluationCycle;
+use App\Models\SecondaryOfficeAppointment;
 use App\Notifications\TargetConflictNotification;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Pagination\Paginator;
@@ -53,7 +54,7 @@ class AppServiceProvider extends ServiceProvider
         });
         // One live query for the shared header. Keep the count available even
         // when no period is open. Nothing is shared between requests.
-        View::composer(['layouts.navigation', 'components.account-menu', 'components.period-reference'], function ($view) {
+        View::composer(['dashboard', 'layouts.navigation', 'components.account-menu', 'components.period-reference'], function ($view) {
             $request = request();
             $user = $request->user();
             $key = 'workspace.header.'.$user?->id.'.'.$user?->office_id;
@@ -63,16 +64,26 @@ class AppServiceProvider extends ServiceProvider
                 $header = DB::query()->fromSub(DB::query()->selectRaw('1 as marker'), 'workspace')
                     ->leftJoinSub($period, 'period', fn ($join) => $join->where('workspace.marker', 1))
                     ->select('period.*');
+                $primary = $request->attributes->get('primary_office_user');
                 if ($user) {
-                    $header->selectSub($user->unreadNotifications()->getQuery()->reorder()->selectRaw('count(*)'), 'unread')
-                        ->selectSub($user->secondaryOfficeAppointment()->getQuery()
+                    $header->selectSub($user->unreadNotifications()->getQuery()->reorder()->selectRaw('count(*)'), 'unread');
+                    if (! $primary) {
+                        $secondary = $user->secondaryOfficeAppointment()->getQuery()
                             ->join('offices', 'offices.id', '=', 'secondary_office_appointments.office_id')
-                            ->where('offices.is_active', true)->select('offices.name')->limit(1), 'secondary_name');
+                            ->join('roles', 'roles.id', '=', 'secondary_office_appointments.role_id')
+                            ->where('offices.is_active', true)->where('offices.id', '!=', (int) $user->office_id)
+                            ->whereIn('roles.name', SecondaryOfficeAppointment::ROLES)
+                            ->select('offices.name as office', 'roles.name as role')->limit(1);
+                        $header->leftJoinSub($secondary, 'appointment', fn ($join) => $join->where('workspace.marker', 1))
+                            ->addSelect('appointment.office as secondary_name', 'appointment.role as secondary_role');
+                    }
                 }
                 $data = $header->first();
                 $request->attributes->set($key, [
                     'unreadCount' => (int) ($data->unread ?? 0),
-                    'secondaryOfficeName' => $data->secondary_name ?? null,
+                    'officeMode' => $primary ? 'Secondary' : (isset($data->secondary_name) ? 'Primary' : null),
+                    'switchOffice' => $primary ? $primary->office?->name : ($data->secondary_name ?? null),
+                    'switchRole' => $primary ? $primary->roles->pluck('name')->join(', ') : ($data->secondary_role ?? null),
                     'currentPeriod' => $data->id ? (new EvaluationCycle)->newFromBuilder((array) $data) : null,
                 ]);
             }

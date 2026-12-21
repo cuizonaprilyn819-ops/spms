@@ -13,6 +13,13 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
+    public function showsPersonalTargets(): bool
+    {
+        return ! $this->hasRole('Administrator') && $this->hasAnyRole([
+            'Planning Officer', 'HR', 'HR Head', 'Campus Director', 'Supervisor', 'Division Head', 'Unit Head', 'Employee',
+        ]);
+    }
+
     /** Menu access does not grant access to any particular scan or reviewer decision. */
     public function canMonitorTargetConflicts(): bool
     {

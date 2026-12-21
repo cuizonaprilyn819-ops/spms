@@ -170,16 +170,12 @@ class DashboardController extends Controller
     {
         // Cascaded targets use planning outputs. Only legacy targets use the accomplishment table.
         $targetQuery = PerformanceTarget::whereNull('commitment_plan_id')->where(function ($query) use ($user): void {
-            $query->where(function ($formQuery) use ($user): void {
-                $formQuery->where('targetable_type', Dpcr::class)
-                    ->whereIn('targetable_id', Dpcr::where('employee_id', $user->id)->select('id'));
-            })->orWhere(function ($formQuery) use ($user): void {
-                $formQuery->where('targetable_type', Upcr::class)
-                    ->whereIn('targetable_id', Upcr::where('employee_id', $user->id)->select('id'));
-            })->orWhere(function ($formQuery) use ($user): void {
-                $formQuery->where('targetable_type', Ipcr::class)
-                    ->whereIn('targetable_id', Ipcr::where('employee_id', $user->id)->select('id'));
-            });
+            foreach ([Dpcr::class, Upcr::class, Ipcr::class] as $type) {
+                $forms = $type::where('employee_id', $user->id)
+                    ->when($user->secondaryOfficeAppointment, fn ($q) => $q->forReportOffices([$user->office_id]));
+                $query->orWhere(fn ($q) => $q->where('targetable_type', $type)
+                    ->whereIn('targetable_id', $forms->select('id')));
+            }
 
             if ($user->hasAnyRole(['Supervisor', 'Division Head', 'Unit Head', 'HR Head']) && $user->office_id) {
                 $query->orWhere(function ($formQuery) use ($user): void {
@@ -189,7 +185,7 @@ class DashboardController extends Controller
             }
         });
 
-        $progress = $targetQuery->select('performance_targets.id')
+        $progress = (clone $targetQuery)->select('performance_targets.id')
             ->selectSub(Accomplishment::query()->selectRaw('MAX(completion_percentage)')
                 ->whereColumn('performance_target_id', 'performance_targets.id'), 'progress');
 
@@ -203,7 +199,7 @@ class DashboardController extends Controller
         } elseif ($user->hasRole('Campus Director')) {
             $officeTargets->where('created_by', $user->id);
         } else {
-            $officeTargets->whereHas('assignedEmployees', fn ($q) => $q->whereKey($user->id));
+            $officeTargets->assignedTo($user);
         }
         $movQuery = TargetMov::whereIn('office_target_id', (clone $officeTargets)->select('id'));
         if (count($managedOffices) > 0) {
@@ -212,13 +208,17 @@ class DashboardController extends Controller
                 if ($user->hasRole('Campus Director')) $query->orWhereHas('target', fn ($q) => $q->where('created_by', $user->id));
             });
         } elseif (! $user->hasRole('Campus Director')) {
-            $movQuery->where('user_id', $user->id);
+            $movQuery->where('user_id', $user->id)
+                ->when($user->secondaryOfficeAppointment, fn ($q) => $q->where('office_id', $user->office_id));
         }
+        $accomplishments = Accomplishment::where('submitted_by', $user->id)
+            ->when($user->secondaryOfficeAppointment, fn ($q) =>
+                $q->whereIn('performance_target_id', $targetQuery->select('performance_targets.id')));
         $totals = DB::query()->fromSub($progress, 'progress_by_target')
             ->selectRaw('COUNT(*) as assigned, COUNT(CASE WHEN progress >= 100 THEN 1 END) as completed,
                 COUNT(CASE WHEN progress > 0 AND progress < 100 THEN 1 END) as in_progress')
             ->selectSub($officeTargets->selectRaw('COUNT(*)'), 'office_targets')
-            ->selectSub(Accomplishment::where('submitted_by', $user->id)->selectRaw('COUNT(*)'), 'accomplishments')
+            ->selectSub($accomplishments->selectRaw('COUNT(*)'), 'accomplishments')
             ->selectSub(DB::query()->fromSub($movQuery->select('office_target_id', 'user_id')->distinct(), 'submissions')
                 ->selectRaw('COUNT(*)'), 'mov_submissions')
             ->first();

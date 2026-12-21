@@ -57,7 +57,7 @@ class TargetHierarchy
             return true;
         }
 
-        return $target->assignedEmployees()->whereKey($user->id)->exists();
+        return OfficeTarget::whereKey($target->id)->assignedTo($user)->exists();
     }
 
     public function reportingOfficeIds(array $officeIds): array

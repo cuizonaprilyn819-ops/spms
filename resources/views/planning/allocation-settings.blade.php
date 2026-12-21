@@ -1,9 +1,15 @@
 <section class="planning-card" aria-labelledby="allocation-title">
     <h2 id="allocation-title">Target allocation settings</h2>
     <p class="mt-1 text-sm text-slate-600">
-        Use these tools for manual plans or workload estimates. To assign an accepted office target, go to
-        <a href="{{ route('my-targets.index') }}" class="font-semibold underline">My Assigned Targets</a>
-        and choose <strong>Assign to employees</strong>. SPMS checks eligibility automatically.
+        Use these tools for manual plans or workload estimates.
+        @if(auth()->user()->showsPersonalTargets())
+            To assign an accepted office target, go to
+            <a href="{{ route('my-targets.index') }}" class="font-semibold underline">My Assigned Targets</a>
+            and choose <strong>Assign to employees</strong>.
+        @else
+            Office heads can assign accepted targets to employees in their own workspace.
+        @endif
+        SPMS checks eligibility automatically.
     </p>
     <form class="planning-form flex flex-wrap items-end gap-3" action="{{ route('planning.advanced-settings') }}" method="get">
         <label class="min-w-0 flex-1">Office target

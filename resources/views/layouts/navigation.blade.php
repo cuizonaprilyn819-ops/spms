@@ -15,9 +15,9 @@
             <div class="spms-sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3">
                 <p class="spms-nav-heading">Workspace</p>
                 <x-responsive-nav-link :href="route('dashboard')" :active="$routeIs('dashboard')">Dashboard</x-responsive-nav-link>
-                @hasanyrole('Administrator|Planning Officer|HR|HR Head|Campus Director|Supervisor|Division Head|Unit Head|Employee')
+                @if($navigationUser->showsPersonalTargets())
                     <x-responsive-nav-link :href="route('my-targets.index')" :active="$routeIs('my-targets.*')">My Assigned Targets</x-responsive-nav-link>
-                @endhasanyrole
+                @endif
                 <x-responsive-nav-link :href="route('reports.index')" :active="$routeIs('reports.*', 'opcrs.*', 'dpcrs.*', 'upcrs.*', 'ipcrs.*', 'report-workflow.*')">My Reports</x-responsive-nav-link>
                 <x-responsive-nav-link :href="route('notifications.index')" :active="$routeIs('notifications.*')"><span class="flex items-center justify-between gap-2">Notifications @if($unreadCount)<span class="spms-nav-count">{{ $unreadCount > 99 ? '99+' : $unreadCount }}</span>@endif</span></x-responsive-nav-link>
                 <p class="spms-nav-heading">Performance work</p>
@@ -51,7 +51,19 @@
                     <x-responsive-nav-link :href="route('strategic-goals.index')" :active="$routeIs('strategic-goals.*', 'strategic-objectives.*')">Strategy</x-responsive-nav-link>
                 @endhasanyrole
             </div>
-            <div class="spms-sidebar-footer mx-5 border-t border-white/15 py-4"><a href="{{ route('profile.edit') }}" class="flex items-center gap-3"><span class="spms-account-avatar" aria-hidden="true">{{ mb_substr($navigationUser->name, 0, 1) }}</span><span class="min-w-0"><span class="block truncate text-xs font-semibold text-white">{{ $navigationUser->name }}</span><span class="block truncate text-[11px] text-white/65">{{ $navigationUser->roles->pluck('name')->join(', ') }}</span></span></a><p class="mt-3 text-[11px] text-white/60">{{ $navigationUser->office?->name ?? 'Southern Leyte State University' }}</p></div>
+            <div class="spms-sidebar-footer mx-5 border-t border-white/15 py-4">
+                <a href="{{ route('profile.edit') }}" class="flex items-center gap-3">
+                    <span class="spms-account-avatar" aria-hidden="true">{{ mb_substr($navigationUser->name, 0, 1) }}</span>
+                    <span class="min-w-0">
+                        <span class="block truncate text-xs font-semibold text-white">{{ $navigationUser->name }}</span>
+                        <span class="block truncate text-[11px] text-white/65">{{ $navigationUser->roles->pluck('name')->join(', ') }}</span>
+                    </span>
+                </a>
+                @if($officeMode)
+                    <p class="mt-3 text-[11px] font-semibold text-cyan-300">{{ $officeMode }} office</p>
+                @endif
+                <p class="{{ $officeMode ? 'mt-1' : 'mt-3' }} text-[11px] text-white/80">{{ $navigationUser->office?->name ?? 'Southern Leyte State University' }}</p>
+            </div>
         </div>
     </div>
 </nav>

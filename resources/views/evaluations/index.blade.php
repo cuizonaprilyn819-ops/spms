@@ -22,7 +22,12 @@
             <div class="mb-5 rounded-lg border border-gray-200 bg-white p-5 text-sm">
                 <p><strong>Q</strong> = Quality · <strong>E</strong> = Efficiency · <strong>T</strong> = Timeliness · <strong>A</strong> = Average of Q, E and T.</p>
                 <p class="mt-1">Weighted score = average × target weight. For example, a 4.00 average at 20% contributes 0.80.</p>
-                <p class="mt-2">To submit your own evidence, open <a class="font-semibold underline" href="{{ route('my-targets.index') }}">My Assigned Targets</a>. For targets assigned through <a class="font-semibold underline" href="{{ route('planning.index') }}">Commitment Planning</a>, the designated reviewer records ratings on the plan.</p>
+                <p class="mt-2">
+                    @if(auth()->user()->showsPersonalTargets())
+                        To submit your own evidence, open <a class="font-semibold underline" href="{{ route('my-targets.index') }}">My Assigned Targets</a>.
+                    @endif
+                    For targets assigned through <a class="font-semibold underline" href="{{ route('planning.index') }}">Commitment Planning</a>, the designated reviewer records ratings on the plan.
+                </p>
             </div>
             <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
                 <div class="overflow-x-auto">

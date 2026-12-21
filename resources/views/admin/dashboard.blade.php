@@ -20,7 +20,7 @@
     <header class="ao-banner">
         @include('admin.campus')
         <div class="ao-intro">
-            <p class="ao-kicker">Administrator dashboard</p>
+            <p class="ao-kicker">@if($officeMode){{ $officeMode }} office · @endif Administrator dashboard</p>
             <h1>Welcome back, {{ auth()->user()->name }}!</h1>
             <p>All SPMS records at a glance</p>
         </div>

@@ -170,6 +170,17 @@ class TargetDeadlineTest extends TestCase
         $this->assertSame('IPCR', $service->pending($head)->sole()['type']);
     }
 
+    public function test_legacy_ipcr_deadline_stays_in_the_primary_office(): void
+    {
+        $other = Office::factory()->activeForCampus()->create();
+        $role = $this->staff->roles()->sole();
+        $this->staff->secondaryOfficeAppointment()->create(['office_id' => $other->id, 'role_id' => $role->id]);
+        $this->line($this->ipcr($this->staff), 'Primary office deadline');
+        $this->actingAs($this->staff)->get('/dashboard')->assertOk()->assertSee('Primary office deadline');
+        $this->post(route('office-appointment.update'), ['secondary' => 1])->assertRedirect(route('dashboard'));
+        $this->get('/dashboard')->assertOk()->assertDontSee('Primary office deadline');
+    }
+
     public function test_secondary_assignment_is_only_shown_in_the_right_office_and_reminded_once(): void
     {
         $other = Office::factory()->create(['campus' => 6, 'is_active' => true, 'name' => 'Alternate office']);

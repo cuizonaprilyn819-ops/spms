@@ -43,7 +43,7 @@
                 @endisset
 
                 <!-- Page Content -->
-                <main id="main-content" tabindex="-1">
+                <main id="main-content" tabindex="-1" data-workspace="{{ auth()->id() }}-{{ auth()->user()?->office_id }}-{{ auth()->user()?->roles->pluck('id')->sort()->join('-') }}">
                     {{ $slot }}
                     <x-target-assistance />
                 </main>

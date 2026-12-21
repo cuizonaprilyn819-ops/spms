@@ -47,6 +47,19 @@ test('refreshes dashboard content without replacing the page', async t => {
     assert.equal(h.replacements(), 1);
 });
 
+test('reloads the whole workspace when another tab switched offices', async t => {
+    const h = harness(t);
+    h.main.dataset = { workspace: '1-3-2' };
+    let reloads = 0;
+    location.reload = () => reloads++;
+    globalThis.DOMParser = class {
+        parseFromString() { return { querySelector: () => ({ closest: () => ({ dataset: { workspace: '1-4-2' } }) }) }; }
+    };
+    await h.tick();
+    assert.equal(reloads, 1);
+    assert.equal(h.replacements(), 0);
+});
+
 test('skips hidden pages and focused dashboard controls', async t => {
     const h = harness(t);
     document.hidden = true;

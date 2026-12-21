@@ -509,9 +509,14 @@ class CommitmentPlanning
         $plans = $this->organization->visiblePlans($actor)->where('evaluation_cycle_id', $period->id)
             ->where(fn ($q) => $q->where('state', 'approved')->orWhereNotNull('approved_revision'))
             ->when($actor->usesMyReports(), fn ($q) => $q->where('employee_id', $actor->id)->where('office_id', $actor->office_id))
-            ->when(!$actor->hasRole('Administrator') && $actor->secondaryOfficeAppointment, fn ($q) =>
+            ->when(!$actor->hasRole('Administrator') && $actor->secondaryOfficeAppointment, function ($q) use ($actor) {
+                // A named reviewer or preparer may also have records from their other appointment.
+                if (! $actor->hasAnyRole(['Planning Officer', 'Campus Director'])) {
+                    $q->whereIn('office_id', app(TargetHierarchy::class)->managedOfficeIds($actor) ?: [$actor->office_id]);
+                }
                 $q->where(fn ($q) => $q->whereNull('employee_id')->orWhere('employee_id', '!=', $actor->id)
-                    ->orWhere('office_id', $actor->office_id)))
+                    ->orWhere('office_id', $actor->office_id));
+            })
             ->select('commitment_plans.*')
             ->addSelect(['responsibility' => Office::select('name')->whereColumn('offices.id', 'commitment_plans.office_id'),
                 'head_id' => Office::select('head_id')->whereColumn('offices.id', 'commitment_plans.office_id'),

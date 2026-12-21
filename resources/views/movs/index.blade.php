@@ -1,12 +1,14 @@
 <x-app-layout>
     <x-slot name="header">
         <h2 class="text-xl font-bold text-spms-ink">Means of Verification (MOV)</h2>
-        <p class="mt-1 text-sm text-gray-500">Open My Assigned Targets to accept a commitment and upload its evidence.</p>
+        <p class="mt-1 text-sm text-gray-500">{{ auth()->user()->showsPersonalTargets() ? 'Open My Assigned Targets to accept a commitment and upload its evidence.' : 'View evidence submitted for performance targets.' }}</p>
     </x-slot>
     <div class="py-8">
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             @if(session('status'))<p role="status" class="mb-4 rounded-lg bg-blue-50 p-4 text-sm">{{ session('status') }}</p>@endif
-            <a class="spms-button spms-button-primary mb-5 inline-flex" href="{{ route('my-targets.index') }}">My Assigned Targets</a>
+            @if(auth()->user()->showsPersonalTargets())
+                <a class="spms-button spms-button-primary mb-5 inline-flex" href="{{ route('my-targets.index') }}">My Assigned Targets</a>
+            @endif
             <section class="mb-6 rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
                 <div class="flex flex-wrap items-center justify-between gap-4">
                     <h3 class="text-lg font-bold text-spms-ink">My Report Evidence</h3>

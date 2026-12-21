@@ -26,6 +26,8 @@ class UseOfficeAppointment
             return $next($request);
         }
 
+        // Keep the original identity available to the office switcher only for this request.
+        $request->attributes->set('primary_office_user', $primary);
         $actor = clone $primary;
         $actor->setAttribute('office_id', $appointment->office_id)->syncOriginalAttribute('office_id');
         $actor->setRelation('office', $appointment->office);

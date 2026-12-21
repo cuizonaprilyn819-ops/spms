@@ -119,6 +119,26 @@ class AccomplishmentMonitorTest extends TestCase
             ->assertSee('Quality')->assertSee('Timeliness')->assertSee('My Assigned Targets');
     }
 
+    public function test_another_appointment_does_not_inherit_primary_plans_or_office_assignments(): void
+    {
+        $line = $this->planLine();
+        $line->plan->update(['reviewer_id' => $this->employee->id]);
+        $assignment = $this->assignment($this->employee, 2, 'Primary event allocation');
+        $other = $this->office('Unit Head', $this->division);
+        $this->employee->secondaryOfficeAppointment()->create([
+            'office_id' => $other->id, 'role_id' => $other->head->roles->sole()->id,
+        ]);
+        $this->actingAs($this->employee)->get('/dashboard')->assertOk()
+            ->assertSee('Help desk requests')->assertSee('Primary event allocation');
+        $this->post(route('office-appointment.update'), ['secondary' => 1])->assertRedirect(route('dashboard'));
+        $this->get('/dashboard')->assertOk()->assertDontSee('Help desk requests')->assertDontSee('Primary event allocation')
+            ->assertViewHas('monitor', fn ($monitor) => $monitor['rows']->isEmpty());
+        $this->get('/my-targets')->assertOk()->assertDontSee('Help desk requests')->assertDontSee('Primary event allocation');
+        $this->get('/planning')->assertOk()->assertDontSee('Primary event allocation');
+        $this->get(route('office-targets.index'))->assertOk()->assertDontSee('Primary event allocation');
+        $this->get(route('office-targets.show', $assignment))->assertForbidden();
+    }
+
     public function test_legacy_office_assignments_link_only_the_active_recipient_to_mov_upload(): void
     {
         $this->cycle->update(['planning_enabled' => false]);

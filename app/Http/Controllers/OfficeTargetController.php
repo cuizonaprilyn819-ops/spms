@@ -38,8 +38,8 @@ class OfficeTargetController extends Controller
         $query = OfficeTarget::with(['evaluationCycle', 'offices', 'createdBy'])->latest();
         if (! $request->user()->hasAnyRole(['Administrator', 'Planning Officer', 'Campus Director'])) {
             $managed = app(TargetHierarchy::class)->managedOfficeIds($request->user());
-            $query->where(fn ($q) => $q->whereHas('offices', fn ($office) => $office->whereIn('offices.id', $managed))
-                ->orWhereHas('assignedEmployees', fn ($person) => $person->whereKey($request->user()->id)));
+            $query->where(fn ($q) => $q->assignedTo($request->user())
+                ->orWhereHas('offices', fn ($office) => $office->whereIn('offices.id', $managed)));
         }
 
         $officeIds = app(PlanningOrganization::class)->accessibleOfficeIds($request->user());

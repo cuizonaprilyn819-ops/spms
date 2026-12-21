@@ -22,7 +22,7 @@ class OfficeTargetProgress
         } elseif ($director) {
             $query->where('created_by', $user->id);
         } elseif (! $user->hasAnyRole(['Administrator', 'Planning Officer'])) {
-            $query->whereHas('assignedEmployees', fn ($q) => $q->whereKey($user->id));
+            $query->assignedTo($user);
         }
         $personal = ! $head && ! $director && ! $user->hasAnyRole(['Administrator', 'Planning Officer']);
 
@@ -32,7 +32,8 @@ class OfficeTargetProgress
             }
         }])->orderBy('deadline')->get()->map(function ($target) use ($head, $director, $personal, $user, $managed) {
             $scopedHead = $head && ! ($director && (int) $target->created_by === $user->id);
-            $people = $target->assignedEmployees->filter(fn ($person) => $target->offices->contains('id', $person->office_id));
+            $people = $target->assignedEmployees->filter(fn ($person) =>
+                $target->offices->contains('id', $personal ? $user->office_id : $person->office_id));
             if ($scopedHead) $people = $people->whereIn('office_id', $managed);
             $required = $personal ? $people->first()?->pivot->allocated_target_value
                 : ($scopedHead ? $target->offices->whereIn('id', $managed)->sum(fn ($office) => (float) $office->pivot->allocated_target_value) : $target->target_value);

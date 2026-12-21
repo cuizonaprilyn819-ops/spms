@@ -1,4 +1,11 @@
 <x-app-layout>
+    @if($officeMode && session('office_switched'))
+        <p role="status" class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            Switched to your {{ strtolower($officeMode) }} office.
+            <strong>{{ auth()->user()->office?->name ?? 'Southern Leyte State University' }}</strong>
+            · {{ auth()->user()->roles->pluck('name')->join(', ') }}
+        </p>
+    @endif
     @if (isset($counts))
         @include('admin.dashboard')
     @else
@@ -23,17 +30,21 @@
             <header class="ao-banner" data-action-plain>
                 @include('admin.campus')
                 <div class="ao-intro">
-                    <p class="ao-kicker">{{ $primaryRole }} workspace</p>
-                    <h1>Welcome, {{ $user->name }}.</h1>
+                    <p class="ao-kicker">@if($officeMode){{ $officeMode }} office · @endif{{ $primaryRole }} workspace</p>
+                    @if($officeMode && $user->office)
+                        <h1>Welcome to {{ $user->office->name }}</h1>
+                    @else
+                        <h1>Welcome, {{ $user->name }}.</h1>
+                    @endif
                     <p>{{ $roleDescriptions[$primaryRole] ?? 'See your assignments and the work you submitted.' }}</p>
                 </div>
                 <nav aria-label="My shortcuts">
                     @hasanyrole('Campus Director|Planning Officer|Supervisor|Division Head|Unit Head')
                         <a href="{{ route('office-targets.index') }}">View office targets <span aria-hidden="true">→</span></a>
                     @endhasanyrole
-                    @hasanyrole('Planning Officer|Campus Director|Supervisor|Division Head|Unit Head|Employee|HR|HR Head')
+                    @if($user->showsPersonalTargets())
                         <a href="{{ route('my-targets.index') }}">My targets &amp; MOV <span aria-hidden="true">→</span></a>
-                    @endhasanyrole
+                    @endif
                     @hasanyrole('HR|HR Head|HRM Office II')
                         <a href="{{ route('reports.index') }}">Review reports <span aria-hidden="true">→</span></a>
                     @endhasanyrole

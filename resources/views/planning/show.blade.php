@@ -43,7 +43,7 @@
                 Accept your targets before recording accomplishments. No additional commitment review is needed.
             @elseif(\App\Services\ReportCorrection::wordingOnly($plan->report))
                 <a href="#report-correction" class="font-semibold underline">Correct the wording</a> without replacing your MOV.
-            @elseif(in_array($plan->report->status, ['draft', 'returned'], true))
+            @elseif(auth()->user()->showsPersonalTargets() && in_array($plan->report->status, ['draft', 'returned'], true))
                 Open <a href="{{ route('my-targets.index', ['period' => $plan->evaluation_cycle_id]) }}" class="font-semibold underline">My Assigned Targets</a>.
                 @if($delegationEmployees !== null)Choose Assign to employees to share an office target before recording work.@endif
                 Choose Upload MOV for work you completed yourself.

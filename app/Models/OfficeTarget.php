@@ -48,7 +48,9 @@ class OfficeTarget extends Model
 
     public function scopeAssignedTo(Builder $query, User $user): Builder
     {
-        return $query->whereHas('assignedEmployees', fn ($employees) => $employees->whereKey($user->id));
+        return $query->whereHas('assignedEmployees', fn ($employees) => $employees->whereKey($user->id))
+            ->when($user->secondaryOfficeAppointment, fn ($q) =>
+                $q->whereHas('offices', fn ($offices) => $offices->whereKey($user->office_id)));
     }
 
     public function assignedEmployees(): BelongsToMany
